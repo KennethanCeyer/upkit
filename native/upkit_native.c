@@ -551,9 +551,7 @@ UPKIT_EXPORT int64_t upkit_app_reset(void) {
     up_app_shutdown_all();
     memset(&g_app, 0, sizeof(g_app));
     g_app.font_size = 13;
-    g_app.lightbox_zoom = 100;
     g_app.last_time_bucket = -1;
-    g_app.shell_menu_hover = -1;
     g_app.session_start_ms = up_now_ms();
     return 0;
 }

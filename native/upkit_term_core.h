@@ -26,10 +26,12 @@ extern int64_t upkit_pty_close(int64_t sid);
 #define UP_MAX_SHELLS    16
 #define UP_MAX_TABS      16
 #define UP_MAX_PANES     8
+#define UP_MAX_WINDOWS   12
 #define UP_VT_MAX_COLS   240
 #define UP_VT_MAX_ROWS   96
 #define UP_VT_SCROLLBACK 600
 #define UP_MEM_CAP       8192
+#define UP_PANE_HDR_H    20
 
 typedef struct {
     char id[64];
@@ -170,6 +172,77 @@ typedef struct {
     int tab_x, tab_w;
 } UpTab;
 
+typedef enum {
+    UP_DRAG_NONE = 0,
+    UP_DRAG_TAB  = 1,
+    UP_DRAG_PANE = 2
+} UpDragKind;
+
+typedef enum {
+    UP_DROP_NONE    = 0,
+    UP_DROP_TABBAR  = 1,
+    UP_DROP_LEFT    = 2,
+    UP_DROP_RIGHT   = 3,
+    UP_DROP_TOP     = 4,
+    UP_DROP_BOTTOM  = 5,
+    UP_DROP_CENTER  = 6,
+    UP_DROP_DETACH  = 7
+} UpDropZone;
+
+typedef struct {
+    int pending;
+    int active;
+    UpDragKind kind;
+    int src_win_idx;
+    int src_tab_idx;
+    int src_pane_idx;
+    int prev_active_tab;
+    int start_x, start_y;
+    int cur_screen_x, cur_screen_y;
+    int cur_client_x, cur_client_y;
+    char label[128];
+    int icon_kind;
+    /* Live drop target */
+    int dst_win_idx;
+    int dst_pane_idx;
+    int dst_tab_insert_idx;
+    UpDropZone drop_zone;
+    int preview_x, preview_y, preview_w, preview_h;
+} UpDragState;
+
+typedef struct {
+    int in_use;
+    int id;
+    UpTab tabs[UP_MAX_TABS];
+    int tab_count;
+    int active_tab;
+    int win_w;
+    int win_h;
+    int settings_open;
+    int theme_dd_open;
+    int theme_dd_scroll;
+    int theme_dd_hover;
+    int zoomed_pane_active;
+    int shell_menu_open;
+    int shell_menu_x;
+    int shell_menu_hover;
+    int lightbox_open;
+    int lightbox_zoom;
+    int clip_open;
+    int clip_sel;
+    int search_open;
+    int fzf_open;
+    /* Hit-test layout rects in titlebar (populated on paint) */
+    int plus_x, plus_w;
+    int shell_btn_x, shell_btn_w;
+    int more_x, more_w;
+    int min_x, max_x, close_x, cap_btn_w;
+    int hover_zone;
+    /* Native OS window handles */
+    void* os_win;
+    void* os_view;
+} UpWindow;
+
 typedef struct {
     UpTheme themes[UP_MAX_THEMES];
     int theme_count;
@@ -179,9 +252,8 @@ typedef struct {
     int shell_count;
     int default_shell;
 
-    UpTab tabs[UP_MAX_TABS];
-    int tab_count;
-    int active_tab;
+    UpWindow windows[UP_MAX_WINDOWS];
+    int active_win_idx;
     int next_id;
 
     int font_size;
@@ -189,29 +261,16 @@ typedef struct {
     char custom_icon_path[512];
     char initial_cwd[512];
 
-    int settings_open;
-    int theme_dd_open;
-    int theme_dd_scroll;
-    int theme_dd_hover;
     int alt_hints_visible;
-    int zoomed_pane_active;
-    int shell_menu_open;
-    int shell_menu_x;
-    int shell_menu_hover;
     int at_bar_open;
     char at_input[512];
     int at_input_len;
-    int lightbox_open;
-    int lightbox_zoom; /* 25..400 */
 
     /* Clipboard History (Alt+Shift+V, newest at index 0) */
     UpClipEntry clip_history[UP_MAX_CLIP_HIST];
     int clip_count;
-    int clip_open;
-    int clip_sel;
 
     /* Terminal Search (Ctrl+F) */
-    int search_open;
     char search_query[128];
     int search_len;
     UpSearchHit search_hits[UP_MAX_SEARCH_HITS];
@@ -221,7 +280,6 @@ typedef struct {
     /* fzf-style Fuzzy Command History Search (Ctrl+Shift+F) + Auto-suggestion */
     char cmd_history[UP_MAX_CMD_HIST][256];
     int cmd_hist_count;
-    int fzf_open;
     char fzf_query[128];
     int fzf_len;
     int fzf_indices[UP_MAX_CMD_HIST];
@@ -240,19 +298,64 @@ typedef struct {
     int64_t session_start_ms;
     int last_time_bucket;
 
-    /* Hit-test layout rects in titlebar (populated on paint) */
-    int plus_x, plus_w;
-    int shell_btn_x, shell_btn_w;
-    int more_x, more_w;
-    int min_x, max_x, close_x, cap_btn_w;
-    int hover_zone; /* 0=none, 1=plus, 2=shell, 3=more, 4=min, 5=max, 6=close, 100+i=tab i, 200+i=tab close i */
+    /* Global cross-window tab / split-pane drag & docking state */
+    UpDragState drag;
 
-    /* Host notification callback */
+    /* Host callbacks */
     void (*on_notify)(void* userdata);
     void* notify_userdata;
+    int (*on_spawn_window)(int win_idx, int screen_x, int screen_y, int w, int h);
+    void (*on_close_window)(int win_idx);
 } UpAppState;
 
 static UpAppState g_app;
+
+static int up_open_window_count(void) {
+    int c = 0;
+    for (int i = 0; i < UP_MAX_WINDOWS; i++) if (g_app.windows[i].in_use) c++;
+    return c;
+}
+
+static int up_win_alloc(int w, int h) {
+    for (int i = 0; i < UP_MAX_WINDOWS; i++) {
+        if (!g_app.windows[i].in_use) {
+            memset(&g_app.windows[i], 0, sizeof(UpWindow));
+            g_app.windows[i].in_use = 1;
+            g_app.windows[i].id = ++g_app.next_id;
+            g_app.windows[i].win_w = w > 400 ? w : 1120;
+            g_app.windows[i].win_h = h > 300 ? h : 720;
+            g_app.windows[i].lightbox_zoom = 100;
+            g_app.windows[i].theme_dd_hover = -1;
+            g_app.windows[i].shell_menu_hover = -1;
+            g_app.active_win_idx = i;
+            return i;
+        }
+    }
+    return -1;
+}
+
+static UpWindow* up_win_at(int idx) {
+    if (idx < 0 || idx >= UP_MAX_WINDOWS || !g_app.windows[idx].in_use) return NULL;
+    return &g_app.windows[idx];
+}
+
+static UpWindow* up_active_win(void) {
+    UpWindow* w = up_win_at(g_app.active_win_idx);
+    if (w) return w;
+    for (int i = 0; i < UP_MAX_WINDOWS; i++) {
+        if (g_app.windows[i].in_use) { g_app.active_win_idx = i; return &g_app.windows[i]; }
+    }
+    int idx = up_win_alloc(1120, 720);
+    return idx >= 0 ? &g_app.windows[idx] : NULL;
+}
+
+static int up_win_find_by_os(void* os_win) {
+    if (!os_win) return -1;
+    for (int i = 0; i < UP_MAX_WINDOWS; i++) {
+        if (g_app.windows[i].in_use && g_app.windows[i].os_win == os_win) return i;
+    }
+    return -1;
+}
 
 static uint32_t up_parse_hex(const char* hex, uint32_t fallback) {
     if (!hex || !hex[0]) return fallback;
@@ -805,25 +908,28 @@ static void up_pane_destroy(UpPane* p) {
     free(p);
 }
 
-static UpTab* up_active_tab(void) {
-    if (g_app.tab_count <= 0) return NULL;
-    if (g_app.active_tab < 0 || g_app.active_tab >= g_app.tab_count) g_app.active_tab = 0;
-    return &g_app.tabs[g_app.active_tab];
+static UpTab* up_win_active_tab(UpWindow* w) {
+    if (!w || w->tab_count <= 0) return NULL;
+    if (w->active_tab < 0 || w->active_tab >= w->tab_count) w->active_tab = 0;
+    return &w->tabs[w->active_tab];
 }
 
-static UpPane* up_active_pane(void) {
-    UpTab* t = up_active_tab();
+static UpPane* up_win_active_pane(UpWindow* w) {
+    UpTab* t = up_win_active_tab(w);
     if (!t || t->pane_count <= 0) return NULL;
     if (t->active_pane_idx < 0 || t->active_pane_idx >= t->pane_count) t->active_pane_idx = 0;
     return t->panes[t->active_pane_idx];
 }
 
-static int up_create_tab(int shell_idx, int cols, int rows) {
-    if (g_app.tab_count >= UP_MAX_TABS) return -1;
+static UpTab* up_active_tab(void) { return up_win_active_tab(up_active_win()); }
+static UpPane* up_active_pane(void) { return up_win_active_pane(up_active_win()); }
+
+static int up_win_create_tab(UpWindow* w, int shell_idx, int cols, int rows) {
+    if (!w || w->tab_count >= UP_MAX_TABS) return -1;
     if (shell_idx < 0 || shell_idx >= g_app.shell_count) shell_idx = g_app.default_shell;
     UpPane* p = up_pane_create(shell_idx, cols, rows);
     if (!p) return -1;
-    UpTab* t = &g_app.tabs[g_app.tab_count];
+    UpTab* t = &w->tabs[w->tab_count];
     memset(t, 0, sizeof(*t));
     t->in_use = 1;
     t->id = ++g_app.next_id;
@@ -832,13 +938,17 @@ static int up_create_tab(int shell_idx, int cols, int rows) {
     t->panes[0] = p;
     t->pane_count = 1;
     t->active_pane_idx = 0;
-    g_app.active_tab = g_app.tab_count;
-    g_app.tab_count++;
-    return g_app.active_tab;
+    w->active_tab = w->tab_count;
+    w->tab_count++;
+    return w->active_tab;
 }
 
-static int up_split_active_tab(int vertical, int cols, int rows) {
-    UpTab* t = up_active_tab();
+static int up_create_tab(int shell_idx, int cols, int rows) {
+    return up_win_create_tab(up_active_win(), shell_idx, cols, rows);
+}
+
+static int up_win_split_active_tab(UpWindow* w, int vertical, int cols, int rows) {
+    UpTab* t = up_win_active_tab(w);
     if (!t || t->pane_count >= UP_MAX_PANES) return -1;
     t->split_vertical = vertical;
     UpPane* p = up_pane_create(g_app.default_shell, cols, rows);
@@ -849,31 +959,50 @@ static int up_split_active_tab(int vertical, int cols, int rows) {
     return t->active_pane_idx;
 }
 
-static void up_close_tab_idx(int idx) {
-    if (idx < 0 || idx >= g_app.tab_count) return;
-    UpTab* t = &g_app.tabs[idx];
+static int up_split_active_tab(int vertical, int cols, int rows) {
+    return up_win_split_active_tab(up_active_win(), vertical, cols, rows);
+}
+
+static void up_win_close_tab_idx(UpWindow* w, int idx) {
+    if (!w || idx < 0 || idx >= w->tab_count) return;
+    UpTab* t = &w->tabs[idx];
     for (int i = 0; i < t->pane_count; i++) {
         up_pane_destroy(t->panes[i]);
         t->panes[i] = NULL;
     }
-    for (int i = idx; i < g_app.tab_count - 1; i++) g_app.tabs[i] = g_app.tabs[i + 1];
-    g_app.tab_count--;
-    if (g_app.active_tab >= g_app.tab_count) g_app.active_tab = g_app.tab_count - 1;
+    for (int i = idx; i < w->tab_count - 1; i++) w->tabs[i] = w->tabs[i + 1];
+    w->tab_count--;
+    if (w->active_tab >= w->tab_count) w->active_tab = w->tab_count - 1;
 }
 
-static int up_close_active_pane(void) {
-    UpTab* t = up_active_tab();
-    if (!t || t->pane_count <= 0) return 0;
-    int idx = t->active_pane_idx;
-    up_pane_destroy(t->panes[idx]);
-    for (int i = idx; i < t->pane_count - 1; i++) t->panes[i] = t->panes[i + 1];
+static void up_close_tab_idx(int idx) {
+    up_win_close_tab_idx(up_active_win(), idx);
+}
+
+static int up_win_close_pane_idx(UpWindow* w, int tab_idx, int pane_idx) {
+    if (!w || tab_idx < 0 || tab_idx >= w->tab_count) return 0;
+    UpTab* t = &w->tabs[tab_idx];
+    if (pane_idx < 0 || pane_idx >= t->pane_count) return w->tab_count;
+    up_pane_destroy(t->panes[pane_idx]);
+    for (int i = pane_idx; i < t->pane_count - 1; i++) t->panes[i] = t->panes[i + 1];
     t->pane_count--;
     if (t->pane_count == 0) {
-        up_close_tab_idx(g_app.active_tab);
+        up_win_close_tab_idx(w, tab_idx);
     } else if (t->active_pane_idx >= t->pane_count) {
         t->active_pane_idx = t->pane_count - 1;
     }
-    return g_app.tab_count;
+    return w->tab_count;
+}
+
+static int up_win_close_active_pane(UpWindow* w) {
+    if (!w) return 0;
+    UpTab* t = up_win_active_tab(w);
+    if (!t || t->pane_count <= 0) return 0;
+    return up_win_close_pane_idx(w, w->active_tab, t->active_pane_idx);
+}
+
+static int up_close_active_pane(void) {
+    return up_win_close_active_pane(up_active_win());
 }
 
 static void up_apply_theme_idx(int idx) {
@@ -882,19 +1011,23 @@ static void up_apply_theme_idx(int idx) {
     uint32_t ofg = old_t->term_fg, obg = old_t->term_bg;
     g_app.active_theme = idx;
     const UpTheme* nt = up_cur_theme();
-    for (int ti = 0; ti < g_app.tab_count; ti++) {
-        for (int pi = 0; pi < g_app.tabs[ti].pane_count; pi++) {
-            UpPane* p = g_app.tabs[ti].panes[pi];
-            if (!p) continue;
+    for (int wi = 0; wi < UP_MAX_WINDOWS; wi++) {
+        UpWindow* w = &g_app.windows[wi];
+        if (!w->in_use) continue;
+        for (int ti = 0; ti < w->tab_count; ti++) {
+            for (int pi = 0; pi < w->tabs[ti].pane_count; pi++) {
+                UpPane* p = w->tabs[ti].panes[pi];
+                if (!p) continue;
 #if defined(UPKIT_WINDOWS)
-            EnterCriticalSection(&p->lock);
-            up_vt_apply_theme_defaults(&p->vt, ofg, obg, nt->term_fg, nt->term_bg);
-            LeaveCriticalSection(&p->lock);
+                EnterCriticalSection(&p->lock);
+                up_vt_apply_theme_defaults(&p->vt, ofg, obg, nt->term_fg, nt->term_bg);
+                LeaveCriticalSection(&p->lock);
 #else
-            pthread_mutex_lock(&p->lock);
-            up_vt_apply_theme_defaults(&p->vt, ofg, obg, nt->term_fg, nt->term_bg);
-            pthread_mutex_unlock(&p->lock);
+                pthread_mutex_lock(&p->lock);
+                up_vt_apply_theme_defaults(&p->vt, ofg, obg, nt->term_fg, nt->term_bg);
+                pthread_mutex_unlock(&p->lock);
 #endif
+            }
         }
     }
 }
@@ -962,7 +1095,8 @@ static void up_handle_at_command(const char* raw, int cols, int rows) {
     const char* rest = raw + 1;
 
     if (strncmp(rest, "config", 6) == 0 && (rest[6] == '\0' || rest[6] == ' ')) {
-        g_app.settings_open = !g_app.settings_open;
+        UpWindow* aw = up_active_win();
+        if (aw) aw->settings_open = !aw->settings_open;
         return;
     }
     if (strncmp(rest, "theme ", 6) == 0) {
@@ -1057,8 +1191,19 @@ static void up_handle_at_command(const char* raw, int cols, int rows) {
     }
 }
 
+static void up_win_destroy_tabs(UpWindow* w) {
+    if (!w) return;
+    while (w->tab_count > 0) up_win_close_tab_idx(w, w->tab_count - 1);
+    w->in_use = 0;
+    w->os_win = NULL;
+    w->os_view = NULL;
+}
+
 static void up_app_shutdown_all(void) {
-    while (g_app.tab_count > 0) up_close_tab_idx(g_app.tab_count - 1);
+    for (int wi = 0; wi < UP_MAX_WINDOWS; wi++) {
+        if (g_app.windows[wi].in_use) up_win_destroy_tabs(&g_app.windows[wi]);
+    }
+    memset(&g_app.drag, 0, sizeof(g_app.drag));
     for (int i = 0; i < g_app.clip_count; i++) {
         for (int j = 0; j < g_app.clip_history[i].img_count; j++) {
             if (g_app.clip_history[i].imgs[j].bgra) {

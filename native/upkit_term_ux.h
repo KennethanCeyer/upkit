@@ -353,8 +353,8 @@ static void up_search_recompute(const UpPane* p) {
     if (g_app.search_active_idx >= g_app.search_hit_count) g_app.search_active_idx = 0;
 }
 
-static int up_cell_search_match(int r, int c) {
-    if (!g_app.search_open || g_app.search_hit_count <= 0) return 0;
+static int up_cell_search_match(int search_open, int r, int c) {
+    if (!search_open || g_app.search_hit_count <= 0) return 0;
     for (int i = 0; i < g_app.search_hit_count; i++) {
         if (g_app.search_hits[i].row == r && c >= g_app.search_hits[i].col_start && c <= g_app.search_hits[i].col_end) {
             return (i == g_app.search_active_idx) ? 2 : 1;
@@ -575,6 +575,386 @@ static int up_is_whitespace_only(const char* s, int len) {
         if (s[i] != ' ' && s[i] != '\t') return 0;
     }
     return 1;
+}
+
+/* --- Cross-Window Tab & Split-Pane Drag, Dock-to-Split, Tear-Off, and Merge Engine --- */
+static const char* up_drop_zone_label(UpDropZone z) {
+    switch (z) {
+        case UP_DROP_LEFT:   return "Split Left";
+        case UP_DROP_RIGHT:  return "Split Right";
+        case UP_DROP_TOP:    return "Split Top";
+        case UP_DROP_BOTTOM: return "Split Bottom";
+        case UP_DROP_TABBAR: return "Move / Merge Tab";
+        case UP_DROP_CENTER: return "Merge Tab";
+        case UP_DROP_DETACH: return "New Window";
+        default: return "";
+    }
+}
+
+static void up_drag_cancel(void) {
+    if (g_app.drag.active && g_app.drag.kind == UP_DRAG_TAB) {
+        UpWindow* sw = up_win_at(g_app.drag.src_win_idx);
+        if (sw && g_app.drag.src_tab_idx >= 0 && g_app.drag.src_tab_idx < sw->tab_count) {
+            sw->active_tab = g_app.drag.src_tab_idx;
+        }
+    }
+    memset(&g_app.drag, 0, sizeof(g_app.drag));
+}
+
+static void up_drag_begin_tab(int win_idx, int tab_idx, int cx, int cy) {
+    UpWindow* w = up_win_at(win_idx);
+    if (!w || tab_idx < 0 || tab_idx >= w->tab_count) return;
+    memset(&g_app.drag, 0, sizeof(g_app.drag));
+    g_app.drag.pending = 1;
+    g_app.drag.kind = UP_DRAG_TAB;
+    g_app.drag.src_win_idx = win_idx;
+    g_app.drag.src_tab_idx = tab_idx;
+    g_app.drag.src_pane_idx = -1;
+    g_app.drag.prev_active_tab = w->active_tab;
+    g_app.drag.start_x = cx;
+    g_app.drag.start_y = cy;
+    g_app.drag.dst_win_idx = -1;
+    snprintf(g_app.drag.label, sizeof(g_app.drag.label), "%s", w->tabs[tab_idx].title);
+    g_app.drag.icon_kind = w->tabs[tab_idx].icon_kind;
+}
+
+static void up_drag_begin_pane(int win_idx, int tab_idx, int pane_idx, int cx, int cy) {
+    UpWindow* w = up_win_at(win_idx);
+    if (!w || tab_idx < 0 || tab_idx >= w->tab_count) return;
+    UpTab* t = &w->tabs[tab_idx];
+    if (pane_idx < 0 || pane_idx >= t->pane_count || !t->panes[pane_idx]) return;
+    memset(&g_app.drag, 0, sizeof(g_app.drag));
+    g_app.drag.pending = 1;
+    g_app.drag.kind = UP_DRAG_PANE;
+    g_app.drag.src_win_idx = win_idx;
+    g_app.drag.src_tab_idx = tab_idx;
+    g_app.drag.src_pane_idx = pane_idx;
+    g_app.drag.prev_active_tab = w->active_tab;
+    g_app.drag.start_x = cx;
+    g_app.drag.start_y = cy;
+    g_app.drag.dst_win_idx = -1;
+    snprintf(g_app.drag.label, sizeof(g_app.drag.label), "%s", t->panes[pane_idx]->title);
+    g_app.drag.icon_kind = t->panes[pane_idx]->icon_kind;
+}
+
+static void up_drag_update(int dst_win_idx, int dst_cx, int dst_cy, int sx, int sy, int titlebar_h) {
+    if (!g_app.drag.pending) return;
+    g_app.drag.cur_screen_x = sx;
+    g_app.drag.cur_screen_y = sy;
+    g_app.drag.cur_client_x = dst_cx;
+    g_app.drag.cur_client_y = dst_cy;
+
+    if (!g_app.drag.active) {
+        int dx = dst_cx - g_app.drag.start_x;
+        int dy = dst_cy - g_app.drag.start_y;
+        if (dst_win_idx == g_app.drag.src_win_idx && (dx * dx + dy * dy) < 64) return;
+        g_app.drag.active = 1;
+        /* When dragging a tab out of its own bar in a multi-tab window, reveal the sibling tab behind the drag */
+        if (g_app.drag.kind == UP_DRAG_TAB) {
+            UpWindow* sw = up_win_at(g_app.drag.src_win_idx);
+            if (sw && sw->tab_count > 1 && sw->active_tab == g_app.drag.src_tab_idx) {
+                int other = (g_app.drag.prev_active_tab != g_app.drag.src_tab_idx && g_app.drag.prev_active_tab >= 0 && g_app.drag.prev_active_tab < sw->tab_count)
+                    ? g_app.drag.prev_active_tab
+                    : (g_app.drag.src_tab_idx == 0 ? 1 : g_app.drag.src_tab_idx - 1);
+                sw->active_tab = other;
+            }
+        }
+    }
+
+    UpWindow* dw = up_win_at(dst_win_idx);
+    if (!dw) {
+        g_app.drag.dst_win_idx = -1;
+        g_app.drag.drop_zone = UP_DROP_DETACH;
+        g_app.drag.preview_w = 0;
+        g_app.drag.preview_h = 0;
+        return;
+    }
+
+    g_app.drag.dst_win_idx = dst_win_idx;
+
+    /* 1. Cursor in target window's titlebar -> Tab Reorder / Cross-Window Merge */
+    if (dst_cy < titlebar_h) {
+        g_app.drag.drop_zone = UP_DROP_TABBAR;
+        int ins = dw->tab_count;
+        int bar_x = 8;
+        for (int i = 0; i < dw->tab_count; i++) {
+            int mid = dw->tabs[i].tab_x + dw->tabs[i].tab_w / 2;
+            if (dst_cx < mid) { ins = i; bar_x = dw->tabs[i].tab_x; break; }
+            bar_x = dw->tabs[i].tab_x + dw->tabs[i].tab_w + 1;
+        }
+        g_app.drag.dst_tab_insert_idx = ins;
+        g_app.drag.preview_x = bar_x - 1;
+        g_app.drag.preview_y = 6;
+        g_app.drag.preview_w = 3;
+        g_app.drag.preview_h = titlebar_h - 8;
+        return;
+    }
+
+    /* 2. Cursor in target window's viewport -> Positional Split Drop Zone (Left / Right / Top / Bottom / Center) */
+    UpTab* dt = up_win_active_tab(dw);
+    if (!dt || dt->pane_count <= 0) {
+        g_app.drag.drop_zone = UP_DROP_TABBAR;
+        g_app.drag.dst_tab_insert_idx = dw->tab_count;
+        return;
+    }
+    int pi = 0;
+    for (int i = 0; i < dt->pane_count; i++) {
+        UpPane* p = dt->panes[i];
+        if (p && p->rect_w > 0 && dst_cx >= p->rect_x && dst_cx < p->rect_x + p->rect_w &&
+            dst_cy >= p->rect_y && dst_cy < p->rect_y + p->rect_h) {
+            pi = i;
+            break;
+        }
+    }
+    UpPane* dp = dt->panes[pi];
+    if (!dp || dp->rect_w <= 0) {
+        g_app.drag.drop_zone = UP_DROP_CENTER;
+        return;
+    }
+    g_app.drag.dst_pane_idx = pi;
+    double rx = (double)(dst_cx - dp->rect_x) / (double)(dp->rect_w > 0 ? dp->rect_w : 1);
+    double ry = (double)(dst_cy - dp->rect_y) / (double)(dp->rect_h > 0 ? dp->rect_h : 1);
+    if (rx < 0.28) {
+        g_app.drag.drop_zone = UP_DROP_LEFT;
+        g_app.drag.preview_x = dp->rect_x + 4;
+        g_app.drag.preview_y = dp->rect_y + 4;
+        g_app.drag.preview_w = dp->rect_w / 2 - 6;
+        g_app.drag.preview_h = dp->rect_h - 8;
+    } else if (rx > 0.72) {
+        g_app.drag.drop_zone = UP_DROP_RIGHT;
+        g_app.drag.preview_x = dp->rect_x + dp->rect_w / 2 + 2;
+        g_app.drag.preview_y = dp->rect_y + 4;
+        g_app.drag.preview_w = dp->rect_w / 2 - 6;
+        g_app.drag.preview_h = dp->rect_h - 8;
+    } else if (ry < 0.28) {
+        g_app.drag.drop_zone = UP_DROP_TOP;
+        g_app.drag.preview_x = dp->rect_x + 4;
+        g_app.drag.preview_y = dp->rect_y + 4;
+        g_app.drag.preview_w = dp->rect_w - 8;
+        g_app.drag.preview_h = dp->rect_h / 2 - 6;
+    } else if (ry > 0.72) {
+        g_app.drag.drop_zone = UP_DROP_BOTTOM;
+        g_app.drag.preview_x = dp->rect_x + 4;
+        g_app.drag.preview_y = dp->rect_y + dp->rect_h / 2 + 2;
+        g_app.drag.preview_w = dp->rect_w - 8;
+        g_app.drag.preview_h = dp->rect_h / 2 - 6;
+    } else {
+        g_app.drag.drop_zone = UP_DROP_CENTER;
+        g_app.drag.preview_x = dp->rect_x + 6;
+        g_app.drag.preview_y = dp->rect_y + 6;
+        g_app.drag.preview_w = dp->rect_w - 12;
+        g_app.drag.preview_h = dp->rect_h - 12;
+    }
+}
+
+/* Remove a tab from w without destroying its live PTY panes */
+static int up_win_extract_tab(UpWindow* w, int idx, UpTab* out) {
+    if (!w || !out || idx < 0 || idx >= w->tab_count) return 0;
+    *out = w->tabs[idx];
+    for (int i = idx; i < w->tab_count - 1; i++) w->tabs[i] = w->tabs[i + 1];
+    w->tab_count--;
+    if (w->active_tab >= w->tab_count) w->active_tab = w->tab_count - 1;
+    if (w->active_tab < 0) w->active_tab = 0;
+    return 1;
+}
+
+/* Insert an existing UpTab (with live PTY panes) at slot ins in w */
+static int up_win_insert_tab(UpWindow* w, int ins, const UpTab* tab) {
+    if (!w || !tab || w->tab_count >= UP_MAX_TABS) return -1;
+    if (ins < 0) ins = 0;
+    if (ins > w->tab_count) ins = w->tab_count;
+    for (int i = w->tab_count; i > ins; i--) w->tabs[i] = w->tabs[i - 1];
+    w->tabs[ins] = *tab;
+    w->tab_count++;
+    w->active_tab = ins;
+    return ins;
+}
+
+/* Detach a single live UpPane from w->tabs[tab_idx] without destroying it */
+static UpPane* up_win_extract_pane(UpWindow* w, int tab_idx, int pane_idx) {
+    if (!w || tab_idx < 0 || tab_idx >= w->tab_count) return NULL;
+    UpTab* t = &w->tabs[tab_idx];
+    if (pane_idx < 0 || pane_idx >= t->pane_count) return NULL;
+    UpPane* p = t->panes[pane_idx];
+    for (int i = pane_idx; i < t->pane_count - 1; i++) t->panes[i] = t->panes[i + 1];
+    t->pane_count--;
+    if (t->pane_count == 0) {
+        UpTab dummy;
+        up_win_extract_tab(w, tab_idx, &dummy);
+    } else if (t->active_pane_idx >= t->pane_count) {
+        t->active_pane_idx = t->pane_count - 1;
+    }
+    return p;
+}
+
+static UpTab up_make_tab_from_pane(UpPane* p) {
+    UpTab t;
+    memset(&t, 0, sizeof(t));
+    t.in_use = 1;
+    t.id = ++g_app.next_id;
+    snprintf(t.title, sizeof(t.title), "%s", p ? p->title : "Shell");
+    t.icon_kind = p ? p->icon_kind : 0;
+    t.panes[0] = p;
+    t.pane_count = p ? 1 : 0;
+    t.active_pane_idx = 0;
+    return t;
+}
+
+static int up_drag_finish(void) {
+    if (!g_app.drag.pending) return 0;
+    int was_active = g_app.drag.active;
+    UpDragState d = g_app.drag;
+    memset(&g_app.drag, 0, sizeof(g_app.drag));
+    if (!was_active) return 0;
+
+    UpWindow* sw = up_win_at(d.src_win_idx);
+    if (!sw) return 0;
+
+    /* 1. Tear off outside all windows -> Spawn brand-new native OS window with live PTY intact! */
+    if (d.drop_zone == UP_DROP_DETACH) {
+        if (d.kind == UP_DRAG_TAB && sw->tab_count <= 1) return 0;
+        if (d.kind == UP_DRAG_PANE && sw->tab_count <= 1 && sw->tabs[0].pane_count <= 1) return 0;
+        int nw_idx = up_win_alloc(sw->win_w, sw->win_h);
+        if (nw_idx < 0) return 0;
+        UpWindow* nw = &g_app.windows[nw_idx];
+        UpTab moved;
+        if (d.kind == UP_DRAG_TAB) {
+            if (!up_win_extract_tab(sw, d.src_tab_idx, &moved)) { nw->in_use = 0; return 0; }
+        } else {
+            UpPane* p = up_win_extract_pane(sw, d.src_tab_idx, d.src_pane_idx);
+            if (!p) { nw->in_use = 0; return 0; }
+            moved = up_make_tab_from_pane(p);
+        }
+        up_win_insert_tab(nw, 0, &moved);
+        sw->zoomed_pane_active = 0;
+        if (g_app.on_spawn_window) {
+            g_app.on_spawn_window(nw_idx, d.cur_screen_x - 90, d.cur_screen_y - 18, sw->win_w, sw->win_h);
+        }
+        if (sw->tab_count == 0 && g_app.on_close_window) g_app.on_close_window(d.src_win_idx);
+        return 1;
+    }
+
+    UpWindow* dw = up_win_at(d.dst_win_idx);
+    if (!dw) return 0;
+
+    /* 2. Drop on Titlebar -> Reorder tab, promote split pane to tab, or merge across windows */
+    if (d.drop_zone == UP_DROP_TABBAR || (d.drop_zone == UP_DROP_CENTER && sw != dw)) {
+        int ins = (d.drop_zone == UP_DROP_TABBAR) ? d.dst_tab_insert_idx : dw->tab_count;
+        if (d.kind == UP_DRAG_TAB) {
+            if (sw == dw) {
+                if (ins > d.src_tab_idx) ins--;
+                UpTab moved;
+                if (up_win_extract_tab(sw, d.src_tab_idx, &moved)) {
+                    up_win_insert_tab(dw, ins, &moved);
+                }
+            } else if (dw->tab_count < UP_MAX_TABS) {
+                UpTab moved;
+                if (up_win_extract_tab(sw, d.src_tab_idx, &moved)) {
+                    up_win_insert_tab(dw, ins, &moved);
+                    g_app.active_win_idx = d.dst_win_idx;
+                    if (sw->tab_count == 0 && g_app.on_close_window) g_app.on_close_window(d.src_win_idx);
+                }
+            }
+        } else {
+            if (dw->tab_count < UP_MAX_TABS) {
+                UpPane* p = up_win_extract_pane(sw, d.src_tab_idx, d.src_pane_idx);
+                if (p) {
+                    UpTab nt = up_make_tab_from_pane(p);
+                    up_win_insert_tab(dw, ins, &nt);
+                    g_app.active_win_idx = d.dst_win_idx;
+                    if (sw->tab_count == 0 && g_app.on_close_window) g_app.on_close_window(d.src_win_idx);
+                }
+            }
+        }
+        return 1;
+    }
+
+    /* 3. Drop on Center of same window -> restore tab or swap two split panes */
+    if (d.drop_zone == UP_DROP_CENTER && sw == dw) {
+        if (d.kind == UP_DRAG_TAB) {
+            if (d.src_tab_idx >= 0 && d.src_tab_idx < sw->tab_count) sw->active_tab = d.src_tab_idx;
+        } else if (d.kind == UP_DRAG_PANE) {
+            UpTab* dt = up_win_active_tab(dw);
+            if (dt && d.src_pane_idx >= 0 && d.src_pane_idx < dt->pane_count &&
+                d.dst_pane_idx >= 0 && d.dst_pane_idx < dt->pane_count && d.src_pane_idx != d.dst_pane_idx) {
+                UpPane* tmp = dt->panes[d.src_pane_idx];
+                dt->panes[d.src_pane_idx] = dt->panes[d.dst_pane_idx];
+                dt->panes[d.dst_pane_idx] = tmp;
+                dt->active_pane_idx = d.dst_pane_idx;
+            }
+        }
+        return 1;
+    }
+
+    /* 4. Drop on Left / Right / Top / Bottom -> Dock into Horizontal or Vertical Split View! */
+    if (d.drop_zone == UP_DROP_LEFT || d.drop_zone == UP_DROP_RIGHT ||
+        d.drop_zone == UP_DROP_TOP  || d.drop_zone == UP_DROP_BOTTOM) {
+        int vertical = (d.drop_zone == UP_DROP_TOP || d.drop_zone == UP_DROP_BOTTOM);
+        int before = (d.drop_zone == UP_DROP_LEFT || d.drop_zone == UP_DROP_TOP);
+
+        if (d.kind == UP_DRAG_TAB) {
+            /* Guard: cannot dock a tab onto itself when it is the only tab in the same window */
+            if (sw == dw && sw->tab_count <= 1) return 0;
+            int target_tab_idx = dw->active_tab;
+            if (sw == dw && target_tab_idx == d.src_tab_idx) return 0;
+            UpTab moved;
+            if (!up_win_extract_tab(sw, d.src_tab_idx, &moved)) return 0;
+            if (sw == dw && d.src_tab_idx < target_tab_idx) target_tab_idx--;
+            if (target_tab_idx < 0 || target_tab_idx >= dw->tab_count) target_tab_idx = 0;
+            UpTab* dt = &dw->tabs[target_tab_idx];
+            int ins = before ? d.dst_pane_idx : (d.dst_pane_idx + 1);
+            if (ins < 0) ins = 0;
+            if (ins > dt->pane_count) ins = dt->pane_count;
+            dt->split_vertical = vertical;
+            for (int k = 0; k < moved.pane_count && dt->pane_count < UP_MAX_PANES; k++) {
+                for (int j = dt->pane_count; j > ins; j--) dt->panes[j] = dt->panes[j - 1];
+                dt->panes[ins] = moved.panes[k];
+                dt->pane_count++;
+                dt->active_pane_idx = ins;
+                ins++;
+            }
+            dw->active_tab = target_tab_idx;
+            dw->zoomed_pane_active = 0;
+            g_app.active_win_idx = d.dst_win_idx;
+            if (sw->tab_count == 0 && g_app.on_close_window) g_app.on_close_window(d.src_win_idx);
+            return 1;
+        }
+
+        if (d.kind == UP_DRAG_PANE) {
+            UpTab* dt = up_win_active_tab(dw);
+            if (!dt) return 0;
+            if (sw == dw && d.src_tab_idx == dw->active_tab && dt->pane_count <= 1) return 0;
+            int dst_tab_id = dt->id;
+            UpPane* p = up_win_extract_pane(sw, d.src_tab_idx, d.src_pane_idx);
+            if (!p) return 0;
+            /* Re-locate destination tab by id in case tab array shifted */
+            dt = NULL;
+            for (int ti = 0; ti < dw->tab_count; ti++) {
+                if (dw->tabs[ti].id == dst_tab_id) { dt = &dw->tabs[ti]; dw->active_tab = ti; break; }
+            }
+            if (!dt) dt = up_win_active_tab(dw);
+            if (!dt || dt->pane_count >= UP_MAX_PANES) {
+                UpTab fallback = up_make_tab_from_pane(p);
+                up_win_insert_tab(dw, dw->tab_count, &fallback);
+                return 1;
+            }
+            int adj_dst = d.dst_pane_idx;
+            if (sw == dw && d.src_pane_idx < adj_dst) adj_dst--;
+            int ins = before ? adj_dst : (adj_dst + 1);
+            if (ins < 0) ins = 0;
+            if (ins > dt->pane_count) ins = dt->pane_count;
+            dt->split_vertical = vertical;
+            for (int j = dt->pane_count; j > ins; j--) dt->panes[j] = dt->panes[j - 1];
+            dt->panes[ins] = p;
+            dt->pane_count++;
+            dt->active_pane_idx = ins;
+            dw->zoomed_pane_active = 0;
+            g_app.active_win_idx = d.dst_win_idx;
+            if (sw->tab_count == 0 && g_app.on_close_window) g_app.on_close_window(d.src_win_idx);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 #endif /* UPKIT_TERM_UX_H */
