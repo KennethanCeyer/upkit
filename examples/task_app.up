@@ -1,0 +1,178 @@
+# upkit/examples/task_app.up - Minimal runnable task workspace sample app built with upkit
+
+import os
+import file
+import UiNode from src.core.node
+import StateStore from src.core.reactive
+import TabSpec, uiColumn, uiRow, uiHeading, uiText, uiBadge, uiSpacer, uiDivider, uiKbd, uiButton, uiTextInput, uiCheckbox, uiToggle, uiTabBar, uiSplitView, uiProgressBar, uiIcon from src.widgets.widgets
+import HeadlessDriver from src.platform.headless
+
+func stylePane(pane: UiNode, isSidebar: bool) -> UiNode {
+    pane.setStyle("flex", "1")
+    pane.setStyle("padding", "20px")
+    pane.setStyle("min-width", "0")
+    if isSidebar {
+        pane.setStyle("border-right", "1px solid var(--border-subtle)")
+    }
+    return pane
+}
+
+func makeTaskRow(id: str, title: str, tag: str, done: bool) -> UiNode {
+    row = uiRow(id, 10)
+    row.setStyle("align-items", "center")
+    row.setStyle("padding", "10px 12px")
+    row.setStyle("border-radius", "8px")
+    row.setStyle("background", "var(--bg-subtle)")
+    row.setStyle("border", "1px solid var(--border-subtle)")
+
+    iconName = "ri-checkbox-blank-circle-line"
+    if done { iconName = "ri-checkbox-circle-fill" }
+    row.addChild(uiIcon(id + "-ic", iconName, 16))
+
+    lbl = uiText(id + "-lbl", title, "primary")
+    lbl.setStyle("font-size", "13px")
+    if done { lbl.setStyle("color", "var(--text-tertiary)") }
+    row.addChild(lbl)
+    row.addChild(uiSpacer(id + "-sp"))
+
+    tagNode = uiKbd(id + "-tag", tag)
+    row.addChild(tagNode)
+    return row
+}
+
+func buildTaskWorkspace(store: StateStore, darkMode: bool) -> UiNode {
+    draft = store.get("draft", "")
+    activeTab = store.get("tab", "tasks")
+
+    tabs = [
+        TabSpec("tasks", "Tasks", "ri-checkbox-multiple-line", false),
+        TabSpec("archive", "Done", "ri-archive-line", false),
+        TabSpec("settings", "Settings", "ri-settings-3-line", false)
+    ]
+
+    # Left pane: task entry and list
+    left = stylePane(uiColumn("leftPane", 12), true)
+    leftHdr = uiRow("leftHdr", 8)
+    leftHdr.setStyle("align-items", "center")
+    leftHdr.addChild(uiHeading("title", 2, "My Tasks"))
+    badge = uiBadge("countBadge", "3 open")
+    badge.setStyle("font-size", "11px")
+    badge.setStyle("padding", "2px 8px")
+    badge.setStyle("border-radius", "9999px")
+    badge.setStyle("background", "var(--bg-elevated)")
+    badge.setStyle("color", "var(--text-secondary)")
+    leftHdr.addChild(badge)
+    leftHdr.addChild(uiSpacer("hdrSp"))
+    leftHdr.addChild(uiKbd("newHint", "Mod+N"))
+    left.addChild(leftHdr)
+
+    inputRow = uiRow("inputRow", 8)
+    inputRow.setStyle("align-items", "center")
+    inp = uiTextInput("taskInput", draft, "Add a new task...", "task:draft")
+    inp.setStyle("flex", "1")
+    inputRow.addChild(inp)
+    inputRow.addChild(uiButton("addBtn", "Add", "primary", "task:add"))
+    left.addChild(inputRow)
+
+    left.addChild(makeTaskRow("t1", "Design split-pane workspace layout", "UI", true))
+    left.addChild(makeTaskRow("t2", "Connect native PTY bridge on Linux", "Core", false))
+    left.addChild(makeTaskRow("t3", "Verify Light and Dark theme tokens", "Theme", false))
+    left.addChild(makeTaskRow("t4", "Run headless E2E tests in CI", "Test", false))
+
+    # Right pane: selected item details and progress
+    right = stylePane(uiColumn("rightPane", 14), false)
+    detailHdr = uiRow("detailHdr", 8)
+    detailHdr.setStyle("align-items", "center")
+    detailHdr.addChild(uiHeading("detailTitle", 3, "Verify Light and Dark theme tokens"))
+    detailHdr.addChild(uiSpacer("detailSp"))
+    detailHdr.addChild(uiKbd("themeTag", "Theme"))
+    right.addChild(detailHdr)
+
+    desc = uiText("detailDesc", "Audit contrast, spacing rhythm, and flat monochrome borders across both built-in themes before release.", "secondary")
+    desc.setStyle("color", "var(--text-secondary)")
+    desc.setStyle("font-size", "13px")
+    right.addChild(desc)
+
+    right.addChild(uiDivider("detailDiv", false))
+
+    progLbl = uiRow("progLbl", 8)
+    progLbl.setStyle("align-items", "center")
+    pText = uiText("progText", "Sprint progress", "secondary")
+    pText.setStyle("color", "var(--text-secondary)")
+    pText.setStyle("font-size", "12px")
+    progLbl.addChild(pText)
+    progLbl.addChild(uiSpacer("progSp"))
+    progLbl.addChild(uiKbd("progPct", "25%"))
+    right.addChild(progLbl)
+
+    barTrack = uiRow("progTrack", 0)
+    barTrack.setStyle("height", "6px")
+    barTrack.setStyle("border-radius", "9999px")
+    barTrack.setStyle("background", "var(--bg-elevated)")
+    barTrack.setStyle("overflow", "hidden")
+    barFill = uiProgressBar("progBar", 1.0, 4.0)
+    barFill.setStyle("width", "25%")
+    barFill.setStyle("height", "100%")
+    barFill.setStyle("background", "var(--accent)")
+    barTrack.addChild(barFill)
+    right.addChild(barTrack)
+
+    toggleWrap = uiRow("toggleWrap", 8)
+    toggleWrap.setStyle("align-items", "center")
+    toggleWrap.setStyle("padding", "10px 12px")
+    toggleWrap.setStyle("border-radius", "8px")
+    toggleWrap.setStyle("background", "var(--bg-subtle)")
+    toggleWrap.setStyle("border", "1px solid var(--border-subtle)")
+    toggleWrap.addChild(uiToggle("darkToggle", "Use Dark Theme (mono-dark)", darkMode, "theme:toggle"))
+    right.addChild(toggleWrap)
+
+    actions = uiRow("detailActions", 8)
+    actions.addChild(uiButton("completeBtn", "Mark Complete", "primary", "task:complete"))
+    actions.addChild(uiButton("switchThemeBtn", "Toggle Theme", "secondary", "theme:toggle"))
+    right.addChild(actions)
+
+    split = uiSplitView("workspaceSplit", "horizontal", 0.54, left, right)
+    split.setStyle("display", "flex")
+    split.setStyle("flex", "1")
+    split.setStyle("min-height", "0")
+
+    root = uiColumn("appRoot", 0)
+    root.setStyle("height", "100vh")
+    root.addChild(uiTabBar("topTabs", tabs, activeTab, "tab:select", "tab:close"))
+    root.addChild(split)
+    return root
+}
+
+func main() {
+    store = StateStore()
+    store.set("tab", "tasks")
+    store.set("draft", "Write sample app guide")
+
+    drv = HeadlessDriver("linux")
+    drv.shortcuts.register("Mod+N", "task:new", "New Task", "global")
+
+    # Mount and render Dark theme
+    drv.setTheme("mono-dark")
+    drv.mount(buildTaskWorkspace(store, true))
+    darkHtml = drv.renderHtml("upkit Tasks")
+    darkIssues = drv.auditDesignCompliance()
+
+    # Simulate user interaction
+    clickAct = drv.click("addBtn")
+    keyAct = drv.pressKey("appRoot", "n", true, false, false, false, "global")
+
+    # Switch to Light theme and re-mount
+    drv.setTheme("mono-light")
+    drv.mount(buildTaskWorkspace(store, false))
+    lightHtml = drv.renderHtml("upkit Tasks")
+    lightIssues = drv.auditDesignCompliance()
+
+    # Optional HTML dump when arguments are provided
+    args = os.args()
+    if len(args) >= 4 && args[1] == "--dump-html" {
+        file.writeAll(args[2], darkHtml)
+        file.writeAll(args[3], lightHtml)
+    }
+
+    print("upkit task_app | dark:", len(darkHtml), "B | light:", len(lightHtml), "B | click:", clickAct, "| key:", keyAct, "| design issues:", len(darkIssues) + len(lightIssues))
+}
