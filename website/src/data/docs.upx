@@ -1,14 +1,28 @@
+export const DOC_GROUPS = [
+    "Getting Started",
+    "UI & Layout",
+    "Styling & Platform",
+    "Extensions & Testing"
+]
+
 export const DOC_CHAPTERS = [
     {
-        slug: "native-host",
-        group: "Core",
-        title: "Native Host & Windows",
-        description: "Open native OS windows on Linux (GTK3 + Cairo), Windows (Win32 + DWM), and macOS (AppKit) directly from pure up using built-in import c ABI bindings.",
+        slug: "getting-started",
+        group: "Getting Started",
+        title: "Sample App & Quick Start",
+        subtitle: "Build, run, and package a 405 KB native desktop app",
+        description: "Open a real native desktop window with a sidebar, monospace editor, window icon, and system tray in under 20 lines of pure up.",
         sections: [
             {
-                id: "direct-abi",
-                heading: "Zero C Wrapper Architecture",
-                body: "upkit binds platform desktop frameworks directly in up through @c.extern, @c.struct, and @c.callback. Standard GUI applications require no external wrapper .so or .dll file during development or distribution, and OS shared libraries are resolved lazily on first use.",
+                id: "first-window",
+                heading: "Your First Native Desktop App",
+                body: "`upkit` compiles desktop applications straight to GTK3 + Cairo on Linux, Win32 + DWM on Windows, and AppKit on macOS through `up`'s built-in `import c` ABI. No browser engine and no C wrapper files are required.",
+                demo: {
+                    dark: "/images/sample_app_dark.png",
+                    light: "/images/sample_app_light.png",
+                    alt: "Real native GTK3 window capture of examples/notes_app.up",
+                    caption: "Real native GTK3 window rendered directly by examples/notes_app.up with HeaderBar, split sidebar, and status bar."
+                },
                 codeTitle: "examples/notes_app.up",
                 codeLang: "up",
                 studioPreset: "notes",
@@ -17,18 +31,41 @@ export const DOC_CHAPTERS = [
 func main() {
     host = NativeHost("native")
     host.setWindowIcon("docs/assets/app_icon.png")
+    tray = host.trayCreate("upkit-notes", "docs/assets/app_icon.png", "upkit Notes")
 
     host.desktopReset()
     host.desktopAddItem("release-notes.md", "docs/   1.4 KB", "# upkit 0.1\\nNative desktop UI in up.\\n")
     host.desktopAddItem("upkg.toml", "root/   112 B", "[dependencies]\\nupkit = \\"../upkit\\"\\n")
 
-    host.desktopRun("Notes | upkit", "~/workspace/upkit", "dark", 920, 560, 0, "GTK3 Native")
+    host.desktopRun("Notes — upkit", "~/workspace/upkit", "dark", 920, 560, 0, "GTK3 Native   Tray Ready")
+    if tray > 0 { host.trayDestroy(tray) }
 }`
             },
             {
+                id: "single-binary",
+                heading: "Run Directly or Build a Single Binary",
+                body: "Iterate with `up run` during development, or compile a single self-contained native executable (`~405 KB` stripped on Linux x86_64) with no runtime bundle.",
+                codeTitle: "shell",
+                codeLang: "bash",
+                code: `# Run directly during development
+up run examples/notes_app.up
+
+# Build a single standalone native binary (~405 KB)
+./scripts/build_single.sh examples/notes_app.up dist/notes-app -O3`
+            }
+        ]
+    },
+    {
+        slug: "native-host",
+        group: "Getting Started",
+        title: "Native Host & Captures",
+        subtitle: "GTK3, Win32, AppKit backends & CI window snapshots",
+        description: "Understand how NativeHost binds platform desktop APIs lazily via import c and renders deterministic PNG captures in CI.",
+        sections: [
+            {
                 id: "platform-backends",
-                heading: "Platform Backends",
-                body: "Each target operating system uses its native windowing stack and hardware compositor rather than bundling Chromium or an embedded web engine.",
+                heading: "Direct OS Backends",
+                body: "Every target operating system binds its native windowing and drawing stack lazily on first call. Temporary widget trees and layout buffers free deterministically on lexical scope exit with zero GC pauses.",
                 table: {
                     headers: ["Platform", "Windowing & Graphics", "Native Libraries"],
                     rows: [
@@ -41,32 +78,39 @@ func main() {
             {
                 id: "desktop-capture",
                 heading: "Deterministic Window Captures",
-                body: "Call host.desktopCapture to render a native window in Light or Dark mode and write a PNG snapshot directly from CI or release scripts.",
+                body: "Use `host.desktopCapture` to open a native window with a chosen active item and theme mode, capture a pixel-accurate PNG, and close cleanly for automated visual regression checks.",
+                demo: {
+                    dark: "/images/guide_sample_selected_dark.png",
+                    light: "/images/guide_sample_selected_light.png",
+                    alt: "upkit Notes window capture with tray-config.up selected",
+                    caption: "Deterministic PNG capture generated by host.desktopCapture with item index 3 selected."
+                },
                 codeTitle: "capture.up",
                 codeLang: "up",
                 code: `rc = host.desktopCapture(
-    "Notes | upkit",
+    "Notes — upkit",
     "~/workspace/upkit",
-    "light",
+    "dark",
     920,
     560,
-    0,
-    "GTK3 Native   Mono Light",
-    "dist/capture_light.png"
+    3,
+    "GTK3 Native   Tray Ready",
+    "dist/capture_dark.png"
 )`
             }
         ]
     },
     {
         slug: "layouts-widgets",
-        group: "Core",
-        title: "Layouts & Declarative Widgets",
-        description: "Compute exact pixel rectangles with pure-up Flexbox, Grid, SplitView, and VirtualWindow solvers, and compose declarative UiNode widget trees.",
+        group: "UI & Layout",
+        title: "Layouts, Splits & Virtual Scroll",
+        subtitle: "Flexbox, Grid, recursive SplitView & VirtualWindow",
+        description: "Compute exact pixel geometry in pure up with Flexbox, Grid, arbitrary recursive SplitView panes, pointer hit-testing, and virtualized 10,000+ row lists.",
         sections: [
             {
                 id: "flex-and-grid",
                 heading: "Flexbox & Grid Solvers",
-                body: "layoutComputeFlex arranges fixed sidebars beside growing content panes, while layoutComputeGrid places equal-width cards across columns with exact gap rhythm.",
+                body: "`layoutComputeFlex` positions fixed sidebars beside growing content panes using `LayoutItem(id, basis, grow, minSize, maxSize, crossSize)`. `layoutComputeGrid` arranges equal-width cards across columns with consistent spacing rhythm.",
                 codeTitle: "layout.up",
                 codeLang: "up",
                 studioPreset: "dashboard",
@@ -79,18 +123,17 @@ func computePageLayout() {
         LayoutItem("content", 400.0, 1.0, 320.0, 0.0, 600.0)
     ]
     flexBoxes = layoutComputeFlex(bounds, FlexDirection.Row, JustifyContent.Start, AlignItems.Stretch, 1.0, items)
-
     gridBoxes = layoutComputeGrid(Rect(0.0, 0.0, 900.0, 400.0), 3, 120.0, 12.0, 12.0, ["c1", "c2", "c3", "c4", "c5", "c6"])
-    print("content width:", flexBoxes[1].rect.width, "| card 0:", gridBoxes[0].rect.width)
+    print("content:", flexBoxes[1].rect.width, "| card 0:", gridBoxes[0].rect.width)
 }`
             },
             {
                 id: "split-panes",
-                heading: "Recursive Split Panes & Hit-Testing",
-                body: "Combine SplitNode leaves with splitMakeBranch along SplitAxis.Horizontal or SplitAxis.Vertical, compute every leaf Rect with layoutComputeSplit, and resolve pointer coordinates via layoutHitTest.",
+                heading: "Recursive Split Panes & Virtual Lists",
+                body: "Compose arbitrary horizontal and vertical splits with `SplitNode` and `splitMakeBranch`, compute leaf rectangles with `layoutComputeSplit`, resolve mouse hits with `layoutHitTest`, and slice 10,000+ list rows to visible bounds via `layoutVirtualWindow`.",
                 codeTitle: "splits.up",
                 codeLang: "up",
-                code: `import Rect, SplitAxis, SplitNode, splitMakeBranch, layoutComputeSplit, layoutHitTest from upkit.core.layout
+                code: `import Rect, SplitAxis, SplitNode, splitMakeBranch, layoutComputeSplit, layoutHitTest, layoutVirtualWindow from upkit.core.layout
 
 func computeWorkspaceSplits() {
     left = SplitNode("n-main", "pane-editor")
@@ -98,17 +141,33 @@ func computeWorkspaceSplits() {
     rootSplit = splitMakeBranch("split-root", SplitAxis.Horizontal, 0.5, left, rightCol)
 
     boxes = layoutComputeSplit(rootSplit, Rect(0.0, 0.0, 1200.0, 800.0), 4.0)
-    print("Clicked pane:", layoutHitTest(boxes, 920.0, 640.0))
+    win = layoutVirtualWindow(10000, 36.0, 600.0, 14400.0, 4)
+    print("Hit:", layoutHitTest(boxes, 920.0, 640.0), "| visible rows:", win.startIndex, "..", win.endIndex)
 }`
-            },
+            }
+        ]
+    },
+    {
+        slug: "widgets-and-forms",
+        group: "UI & Layout",
+        title: "Widgets, Forms & Ctrl+K Palette",
+        subtitle: "Declarative UiNode, validation & fuzzy command palette",
+        description: "Assemble accessible desktop controls, validate form fields before commit, and wire keyboard-first Ctrl+K fuzzy command palettes.",
+        sections: [
             {
-                id: "widgets-and-palette",
-                heading: "Widgets, Forms, and Command Palette",
-                body: "upkit.widgets.widgets provides declarative flat controls, form validators (validateRequired, validateLength, validateRange), virtual scrolling via layoutVirtualWindow, and fuzzy-ranked uiCommandPalette popups.",
+                id: "widgets-and-validation",
+                heading: "Validated Forms & Quick Actions Popup",
+                body: "`upkit.widgets.widgets` ships declarative flat controls with automatic ARIA roles, validated Remix Icons (`ri-*`), form validators (`validateRequired`, `validateLength`, `validateRange`), and fuzzy-ranked `uiCommandPalette` popups.",
+                demo: {
+                    dark: "/images/guide_widgets_dark.png",
+                    light: "/images/guide_widgets_light.png",
+                    alt: "upkit validated settings form and Ctrl+K Quick Actions popup",
+                    caption: "Real rendered upkit validated settings form alongside a live-filtered Ctrl+K Quick Actions popup."
+                },
                 codeTitle: "palette.up",
                 codeLang: "up",
                 studioPreset: "palette",
-                code: `import PaletteItem, uiColumn, uiHeading, uiTextInput, uiCommandPalette from upkit.widgets.widgets
+                code: `import PaletteItem, uiColumn, uiHeading, uiTextInput, uiCommandPalette, validateRequired, validateRange from upkit.widgets.widgets
 
 func buildLauncher(query: str) -> UiNode {
     items = [
@@ -122,33 +181,85 @@ func buildLauncher(query: str) -> UiNode {
     pane.addChild(uiCommandPalette("cmdPal", true, query, items, "pal:run"))
     return pane
 }`
+            }
+        ]
+    },
+    {
+        slug: "reactive-state-routing",
+        group: "UI & Layout",
+        title: "State, Undo, Shortcuts & Router",
+        subtitle: "StateStore batching, HistoryStack, Mod+ chords & i18n",
+        description: "Manage batched reactive state, multi-step undo/redo history, cross-platform Mod+ keybindings, parameterized path routing, and localization.",
+        sections: [
+            {
+                id: "state-and-history",
+                heading: "Batched StateStore & Bounded HistoryStack",
+                body: "Wrap related state mutations in `beginBatch()` and `commitBatch()` so subscribed views re-render once per transaction. Pair `StateStore` with `HistoryStack` for bounded undo and redo snapshots.",
+                codeTitle: "state.up",
+                codeLang: "up",
+                code: `import StateStore, HistoryStack from upkit.core.reactive
+
+func updateDocument() {
+    store = StateStore()
+    store.subscribe("title", "header")
+    store.subscribe("dirty", "header")
+
+    store.beginBatch()
+    store.set("title", "Release Checklist")
+    store.setBool("dirty", true)
+    notified = store.commitBatch()
+
+    history = HistoryStack(100)
+    history.push("Initial draft")
+    history.push("Updated draft")
+    print("Notified:", len(notified), "| Undo:", history.undo())
+}`
             },
             {
-                id: "reactive-state",
-                heading: "Reactive StateStore & HistoryStack",
-                body: "Batch state mutations with StateStore.beginBatch / commitBatch so subscribers fire once per transaction, and wire undo/redo snapshots with HistoryStack.",
-                table: {
-                    headers: ["Module", "Key Exports", "Responsibility"],
-                    rows: [
-                        ["core.node", "UiNode, uiDiffTrees, uiFindById, uiFindIdsByRole", "Declarative tree representation and structural diffing"],
-                        ["core.reactive", "StateStore, HistoryStack, StateChange", "Batched reactive state, subscriptions, and undo/redo"],
-                        ["core.layout", "layoutComputeFlex, layoutComputeGrid, layoutComputeSplit, layoutVirtualWindow", "Deterministic pixel layout and virtualized list ranges"],
-                        ["core.events", "ShortcutRegistry, shortcutNormalizeChord, makeKeyEvent", "Cross-platform Mod+ key normalization (Cmd/Ctrl)"]
-                    ]
-                }
+                id: "shortcuts-router-i18n",
+                heading: "Cross-Platform Shortcuts, Routing & I18n",
+                body: "`ShortcutRegistry` maps `Mod+` automatically to `Cmd` on macOS and `Ctrl` on Linux/Windows. `Router` handles parameterized routes with Back/Forward stacks, and `I18nCatalog` interpolates localized strings.",
+                codeTitle: "routing.up",
+                codeLang: "up",
+                code: `import ShortcutRegistry, makeKeyEvent from upkit.core.events
+import Router, I18nCatalog from upkit.core.router
+
+func wireNavigation() {
+    shortcuts = ShortcutRegistry("macos")
+    shortcuts.register("Mod+T", "tab:new", "New Tab", "global")
+    print("Label:", shortcuts.displayChord("Mod+T"))
+
+    router = Router("/")
+    router.register("/projects/:id")
+    match = router.navigate("/projects/notes")
+    print("Matched:", match.pattern, "id=", match.params["id"])
+
+    i18n = I18nCatalog("en", "en")
+    i18n.define("en", "welcome", "Welcome back, {name}")
+    params = Map<str, str>()
+    params["name"] = "upkit"
+    print(i18n.translate("welcome", params))
+}`
             }
         ]
     },
     {
         slug: "icons-tray",
-        group: "Platform",
+        group: "Styling & Platform",
         title: "App Icons & System Tray",
-        description: "Configure window and taskbar icons, manage OS system tray icons with live tooltip updates, and validate in-app Remix Icons.",
+        subtitle: "Window icons, OS tray lifecycle & Remix Icons",
+        description: "Set native window and taskbar icons, manage background system tray indicators with live tooltips, and enforce Remix Icon hygiene.",
         sections: [
             {
                 id: "window-icons",
-                heading: "Setting Window & Taskbar Icons",
-                body: "Call host.setWindowIcon(path) before host.desktopRun. On Linux GTK3 it loads the PNG into both the taskbar switcher and GtkHeaderBar; on Windows Win32 it sets ICON_SMALL and ICON_BIG via WM_SETICON.",
+                heading: "Window, HeaderBar & Taskbar Icons",
+                body: "Call `host.setWindowIcon(path)` before `host.desktopRun`. On Linux GTK3 it sets both the taskbar icon and GtkHeaderBar emblem; on Windows Win32 it attaches `ICON_SMALL` and `ICON_BIG` via `WM_SETICON`.",
+                demo: {
+                    dark: "/images/guide_icon_header_dark.png",
+                    light: "/images/guide_icon_header_light.png",
+                    alt: "Native GTK3 HeaderBar showing custom app icon and controls",
+                    caption: "Close-up of the native GTK3 HeaderBar rendered with host.setWindowIcon and flat monochrome controls."
+                },
                 table: {
                     headers: ["Platform", "Runtime Format", "Distribution Packaging"],
                     rows: [
@@ -160,8 +271,8 @@ func buildLauncher(query: str) -> UiNode {
             },
             {
                 id: "system-tray",
-                heading: "System Tray Lifecycle",
-                body: "Register a tray handle with trayCreate, update status hover text via traySetTooltip, and always call trayDestroy on exit so Windows does not leave a stale tray icon.",
+                heading: "System Tray Lifecycle & Remix Icons",
+                body: "Create a tray handle with `trayCreate`, update hover text dynamically with `traySetTooltip`, and release it via `trayDestroy` on shutdown. Inside widget trees, `uiIcon` and `uiIconButton` validate Remix Icon (`ri-*`) names and reject emojis automatically.",
                 codeTitle: "tray.up",
                 codeLang: "up",
                 studioPreset: "notes",
@@ -176,104 +287,75 @@ func runWithTray() {
         host.traySetTooltip(tray, "upkit Notes | All files synced")
     }
 
-    host.desktopReset()
-    host.desktopAddItem("notes.md", "docs/   240 B", "System tray icon active.\\n")
-    host.desktopRun("Notes | upkit", "~/workspace", "dark", 920, 560, 0, "Tray Active")
-
-    if tray > 0 {
-        host.trayDestroy(tray)
-    }
-}`
-            },
-            {
-                id: "in-app-icons",
-                heading: "Validated Remix Icons Inside Widgets",
-                body: "uiIcon and uiIconButton enforce Remix Icon naming (ri-*) and reject emoji characters automatically, substituting a safe fallback glyph if an invalid name is supplied.",
-                codeTitle: "toolbar.up",
-                codeLang: "up",
-                code: `import uiRow, uiIcon, uiIconButton from upkit.widgets.widgets
-
-func buildToolbar() -> UiNode {
-    bar = uiRow("toolbar", 8)
-    bar.addChild(uiIcon("syncIc", "ri-checkbox-circle-line", 16))
-    bar.addChild(uiIconButton("newBtn", "ri-add-line", "New File", "file:new"))
-    bar.addChild(uiIconButton("themeBtn", "ri-contrast-2-line", "Toggle Theme", "theme:toggle"))
-    return bar
+    host.desktopRun("Notes — upkit", "~/workspace", "dark", 920, 560, 0, "Tray Active")
+    if tray > 0 { host.trayDestroy(tray) }
 }`
             }
         ]
     },
     {
         slug: "themes",
-        group: "Styling",
-        title: "88 Themes & .colortheme",
-        description: "Switch across 88 built-in Light and Dark palettes, import or export plain-text .colortheme files, and audit emitted CSS automatically.",
+        group: "Styling & Platform",
+        title: "88 Themes & Inline Media",
+        subtitle: "ThemeRegistry, .colortheme import, image Lightbox & audio",
+        description: "Switch across 88 Light and Dark palettes at runtime, load custom .colortheme files, audit emitted CSS, and render inline images and audio controls.",
         sections: [
             {
                 id: "theme-registry",
-                heading: "ThemeRegistry & Built-In Palettes",
-                body: "ThemeRegistry ships 88 ready-to-use themes: flat monochrome defaults (mono-dark, mono-light, up-minimal-dark, up-minimal-light, monochrome-ink, nord-slate) plus 82 popular developer palettes including tokyo-night, dracula, one-dark, catppuccin-mocha, kanagawa, rose-pine, vesper, and flexoki-dark.",
+                heading: "88 Built-In Palettes & .colortheme Files",
+                body: "`ThemeRegistry` includes flat monochrome defaults (`mono-dark`, `mono-light`, `up-dark`, `up-light`) plus 84 popular developer themes (`tokyo-night`, `dracula`, `nord`, `catppuccin-mocha`, `rose-pine`, `kanagawa`, `gruvbox-dark`, `vesper`). Export tokens as CSS variables or import user `.colortheme` files live.",
+                demo: {
+                    dark: "/images/guide_themes_dark.png",
+                    light: "/images/guide_themes_light.png",
+                    alt: "Six built-in upkit ThemeRegistry palettes rendered live",
+                    caption: "Six built-in ThemeRegistry palettes rendered directly from their token values."
+                },
                 codeTitle: "themes.up",
                 codeLang: "up",
-                code: `import ThemeRegistry, themeEmitCssVariables from upkit.theme.tokens
-
-func inspectThemes() {
-    reg = ThemeRegistry()
-    print("Built-in themes:", len(reg.listIds()))
-
-    dark = reg.get("mono-dark")
-    light = reg.get("mono-light")
-    cssVars = themeEmitCssVariables(dark)
-    print("mono-dark:", dark.bgCanvas, "| mono-light:", light.bgCanvas, "| bytes:", len(cssVars))
-}`
-            },
-            {
-                id: "colortheme-files",
-                heading: "Plain-Text .colortheme Import & Export",
-                body: "Let users share or customize palettes without recompiling using key-value .colortheme files or JSON. Pass generated CSS to designAuditCss to verify zero drop shadows and zero emojis.",
-                codeTitle: "slate-day.colortheme",
-                codeLang: "bash",
-                code: `# slate-day.colortheme
-id = slate-day
-name = Slate Day
-mode = light
-bgCanvas = #FFFFFF
-bgSubtle = #F5F5F6
-textPrimary = #111113
-textSecondary = #5E5E66`
-            },
-            {
-                id: "audit-and-media",
-                heading: "Loading, Auditing & Clipboard Media",
-                body: "loadColorThemeFile and loadFromJson return safe empty/nil fallbacks on malformed input. Pair theming with platformClipboardFromDataUri, uiImageView, uiMediaLightbox, and uiAudioPlayer for inline media workflows.",
-                codeTitle: "audit.up",
-                codeLang: "up",
-                code: `import ThemeRegistry, designAuditCss, themeEmitCssVariables from upkit.theme.tokens
+                code: `import ThemeRegistry, themeEmitCssVariables, designAuditCss from upkit.theme.tokens
 
 func loadAndAudit() {
     reg = ThemeRegistry()
-    loadedId = reg.loadColorThemeFile("./themes/slate-day.colortheme")
-    if loadedId != "" {
-        t = reg.get(loadedId)
-        issues = designAuditCss(themeEmitCssVariables(t))
-        print("Loaded:", t.name, "| compliance issues:", len(issues))
-    }
-    exported = reg.exportColorTheme("nord")
-    print("Exported bytes:", len(exported))
+    theme = reg.get("tokyo-night")
+    issues = designAuditCss(themeEmitCssVariables(theme))
+    print("Loaded:", theme.name, "| total themes:", len(reg.listIds()), "| audit issues:", len(issues))
 }`
+            },
+            {
+                id: "inline-media",
+                heading: "Inline Image Cards, Lightbox & Audio Controls",
+                body: "Render inline images with `uiImageView`, inspect them at `25%–400%` zoom inside `uiMediaLightbox`, accept clipboard image URIs with `platformClipboardFromDataUri`, and embed native audio playback via `uiAudioPlayer`.",
+                demo: {
+                    dark: "/images/guide_media_dark.png",
+                    light: "/images/guide_media_light.png",
+                    alt: "upkit inline image card and native audio player controls",
+                    caption: "Rendered uiImageView card with click-to-zoom Lightbox hint alongside uiAudioPlayer controls."
+                }
             }
         ]
     },
     {
         slug: "pty-js",
-        group: "Extensions",
+        group: "Extensions & Testing",
         title: "Optional PTY & FastJsRuntime",
-        description: "Opt into interactive POSIX/ConPTY terminal sessions and in-process JavaScriptCore FTL JIT plugins without pulling overhead into standard GUI apps.",
+        subtitle: "forkpty / ConPTY shells, JSC FTL JIT & upterm showcase",
+        description: "Opt into native pseudo-terminals and in-process JavaScriptCore FTL JIT scripting only when building terminals, IDEs, or extensible desktop tools.",
         sections: [
+            {
+                id: "real-usecase",
+                heading: "Real-World Use Case: upterm",
+                body: "`upterm` is built entirely on `upkit`, combining native CSD titlebars, recursive `layoutComputeSplit` panes, `ThemeRegistry` palettes, `NativeHost.ptySpawn`, and embedded plugin execution.",
+                demo: {
+                    dark: "/images/usecase_upterm_dark.png",
+                    light: "/images/usecase_upterm_light.png",
+                    alt: "Real native GTK3+Cairo window capture of upterm built on upkit",
+                    caption: "Real native GTK3 + Cairo capture of upterm built on upkit with split panes and the Settings drawer."
+                }
+            },
             {
                 id: "pty-module",
                 heading: "Cross-Platform Pseudo-Terminal (PTY)",
-                body: "Applications such as terminals, IDEs, or task runners can spawn interactive shells through NativeHost.ptySpawn (POSIX forkpty on Linux/macOS and Win32 CreatePseudoConsole on Windows). Always validate command arguments before launching external shells.",
+                body: "Spawn interactive shells through `NativeHost.ptySpawn` (POSIX `forkpty` on Linux/macOS and Win32 `CreatePseudoConsole` on Windows). Standard GUI apps never load the PTY module unless invoked.",
                 codeTitle: "pty_session.up",
                 codeLang: "up",
                 code: `import time
@@ -292,60 +374,38 @@ func runInteractiveShell() {
         if !host.ptyIsAlive(sid) { break }
         time.sleepMs(15)
     }
-
-    print("Exit code:", host.ptyExitCode(sid))
-    print(output.str())
+    print("Exit:", host.ptyExitCode(sid), output.str())
     host.ptyClose(sid)
 }`
             },
             {
                 id: "fast-js-runtime",
                 heading: "Embedded JavaScript Plugins (FastJsRuntime)",
-                body: "FastJsRuntime runs user scripts in-process on JavaScriptCore FTL JIT with automatic V8 fallback. Thrown JS exceptions are isolated inside JsEvalResult.error so plugin failures never terminate the host window.",
+                body: "`FastJsRuntime` executes user extensions in-process on JavaScriptCore FTL JIT (with V8 fallback on Windows) and isolates thrown exceptions inside `JsEvalResult.error` so plugin errors never crash the host window.",
                 codeTitle: "plugin_eval.up",
                 codeLang: "up",
                 code: `import FastJsRuntime from upkit.platform.native_host
 
 func runPluginScript() {
     js = FastJsRuntime("native")
-    print("Engine:", js.engineName)
-
-    okRes = js.eval("JSON.stringify({ total: [10, 20, 30].reduce((a, b) => a + b, 0) })")
-    if okRes.ok {
-        print("Result:", okRes.output, "in", okRes.elapsedUs, "us")
-    }
-
-    errRes = js.eval("throw new Error('bad plugin input')")
-    if !errRes.ok {
-        print("Caught safely:", errRes.error)
-    }
+    res = js.eval("JSON.stringify({ total: [10, 20, 30].reduce((a, b) => a + b, 0) })")
+    if res.ok { print("Output:", res.output, "in", res.elapsedUs, "us") }
     js.shutdown()
 }`
-            },
-            {
-                id: "isolation-notes",
-                heading: "Security & Runtime Scope",
-                body: "Standard upkit GUI apps never load PTY or JavaScript engines unless your code calls them. When enabling optional modules, apply standard application-level isolation.",
-                table: {
-                    headers: ["Optional Module", "Platform Implementation", "Isolation Guidance"],
-                    rows: [
-                        ["NativeHost.ptySpawn", "POSIX forkpty / Win32 ConPTY", "Spawned shells inherit current user OS permissions; validate arguments before spawning."],
-                        ["FastJsRuntime", "JavaScriptCore FTL JIT (V8 fallback)", "JS exceptions are caught in JsEvalResult.error; untrusted third-party scripts still require OS sandboxing."]
-                    ]
-                }
             }
         ]
     },
     {
         slug: "headless-testing",
-        group: "Testing",
-        title: "Headless Testing",
-        description: "Run deterministic UI interaction, keyboard shortcut, accessibility role, and design-style compliance tests in CI without a display server.",
+        group: "Extensions & Testing",
+        title: "Headless Testing & Benchmarks",
+        subtitle: "CI E2E HeadlessDriver, zero-leak checks & GUI benchmarks",
+        description: "Test widget interactions, keyboard chords, ARIA roles, and design compliance in CI without a display server, and inspect measured desktop GUI benchmarks.",
         sections: [
             {
                 id: "headless-driver",
                 heading: "Testing Widgets with HeadlessDriver",
-                body: "HeadlessDriver mounts your real UiNode tree in memory, simulates text input, button clicks, clipboard paste events, and normalized Mod+ shortcuts, and audits ARIA roles plus CSS rules in milliseconds.",
+                body: "`HeadlessDriver` mounts real `UiNode` trees in memory, simulates typing, button clicks, and `Mod+` chords, and verifies accessibility roles plus monochrome compliance in milliseconds. Every `up test` block enforces `memLive() == 0` on scope teardown.",
                 codeTitle: "tests/toolbar_test.up",
                 codeLang: "up",
                 code: `import HeadlessDriver from upkit.platform.headless
@@ -364,14 +424,19 @@ test "toolbar interaction and design compliance" {
     assertEq(drv.input("search", "notes"), "search:change")
     assertEq(drv.click("apply"), "filter:apply")
     assertEq(drv.pressKey("root", "k", true, false, false, false, "global"), "palette:open")
-    assertEq(len(drv.queryByRole("button")), 1)
     assertEq(len(drv.auditDesignCompliance()), 0)
 }`
             },
             {
-                id: "ci-commands",
-                heading: "Zero-Leak Verification in CI",
-                body: "Every test block run by up test asserts memLive() == 0 upon scope teardown, verifying deterministic zero-leak memory cleanup across UI trees, themes, and native handles.",
+                id: "measured-benchmarks",
+                heading: "Measured Desktop GUI Benchmarks",
+                body: "Measured across 7 peer desktop frameworks opening an identical `800x520` split-pane window on native Linux ext4 (`DISPLAY=:0`): `upkit` ships a `0.40 MB` single binary with `42.0 MB` peak tree RSS and `310.0 ms` 60-frame redraw, matching hand-written C GTK3.",
+                demo: {
+                    dark: "/images/bench_gui_dark.svg",
+                    light: "/images/bench_gui_light.svg",
+                    alt: "Measured GUI toolkit benchmark chart comparing upkit against GTK3, PyQt6, WebKit2GTK, Avalonia, and Electron",
+                    caption: "Measured cold start, 60-frame redraw, peak process-tree RSS, and binary size across 7 desktop GUI frameworks."
+                },
                 codeTitle: "shell",
                 codeLang: "bash",
                 code: `up test --no-cache tests/

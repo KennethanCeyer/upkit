@@ -5,118 +5,217 @@ const CHAPTERS = [
         id: "chrome",
         num: "01",
         tab: "Native Chrome",
-        eyebrow: "01 / NATIVE WINDOW",
         title: "Real OS windows, zero browser engine.",
-        message: "upkit compiles straight to GTK3 + Cairo on Linux, Win32 + DWM on Windows, and AppKit on macOS. Every window gets a native HeaderBar, OS controls, and system tray support out of the box.",
-        points: [
-            { icon: "ri-window-2-line", text: "Direct import c bindings with zero C wrapper boilerplate" },
-            { icon: "ri-notification-badge-line", text: "Window icons and tray indicators via setWindowIcon and trayCreate" },
-            { icon: "ri-cpu-line", text: "Single ~405 KB stripped native executable" }
-        ],
-        menuItems: ["Window", "HeaderBar", "System Tray", "0.40 MB"],
-        activeMenu: 0,
-        calloutIcon: "ri-window-2-line",
-        calloutLabel: "GTK3 Native HeaderBar",
-        calloutDetail: "42.0 MB peak RSS",
+        summary: "Compile directly to GTK3/Cairo, Win32/DWM, and AppKit with OS titlebars, window icons, and system tray.",
         imgDark: "/images/sample_app_dark.png",
         imgLight: "/images/sample_app_light.png",
-        alt: "Native upkit Notes application window with OS HeaderBar"
+        alt: "Native upkit Notes application window with OS HeaderBar",
+        callouts: [
+            {
+                id: "header",
+                side: "left",
+                topPct: 12,
+                ax: 280, ay: 82, ex: 222, ey: 88, lx: 192, ly: 88,
+                badge: "HeaderBar",
+                title: "Native OS Titlebar",
+                desc: "Uses real GTK3 HeaderBar, Win32 DWM, or AppKit chrome with window icons."
+            },
+            {
+                id: "sidebar",
+                side: "left",
+                topPct: 56,
+                ax: 298, ay: 286, ex: 222, ey: 332, lx: 192, ly: 332,
+                badge: "SplitView",
+                title: "Pure-up Layout Solver",
+                desc: "Deterministic Flexbox, Grid, and recursive SplitView geometry in pure up."
+            },
+            {
+                id: "status",
+                side: "right",
+                topPct: 68,
+                ax: 774, ay: 422, ex: 896, ey: 392, lx: 928, ly: 392,
+                badge: "0.40 MB",
+                title: "Single Native Binary",
+                desc: "405 KB stripped executable with 42 MB peak RSS and zero GC pauses."
+            }
+        ]
     },
     {
         id: "state",
         num: "02",
         tab: "Reactive State",
-        eyebrow: "02 / REACTIVE WORKSPACE",
-        title: "Deterministic state, instant diffing.",
-        message: "Batch multiple updates inside StateStore, push snapshots onto HistoryStack, and let uiDiffTrees patch only the nodes that changed. Lexical scope memory reclaims old trees with zero GC pauses.",
-        points: [
-            { icon: "ri-git-branch-line", text: "Batched StateStore listeners notify once per transaction" },
-            { icon: "ri-arrow-go-back-line", text: "Built-in bounded HistoryStack for multi-step undo and redo" },
-            { icon: "ri-layout-column-line", text: "Pure-up Flexbox, Grid, SplitView, and VirtualWindow layout solvers" }
-        ],
-        menuItems: ["Workspace", "StateStore", "HistoryStack", "Diff"],
-        activeMenu: 1,
-        calloutIcon: "ri-flashlight-line",
-        calloutLabel: "Scope-Owned Memory",
-        calloutDetail: "0 B leaked / 0 GC pauses",
+        title: "Batched state and instant tree diffing.",
+        summary: "Group updates in StateStore, keep undo/redo snapshots in HistoryStack, and patch only changed nodes.",
         imgDark: "/images/guide_sample_selected_dark.png",
         imgLight: "/images/guide_sample_selected_light.png",
-        alt: "upkit Notes application showing selected tray-config.up file"
+        alt: "upkit Notes application showing selected tray-config.up file",
+        callouts: [
+            {
+                id: "selection",
+                side: "left",
+                topPct: 38,
+                ax: 292, ay: 256, ex: 222, ey: 244, lx: 192, ly: 244,
+                badge: "StateStore",
+                title: "Batched Reactivity",
+                desc: "beginBatch / commitBatch notifies subscribed widgets once per transaction."
+            },
+            {
+                id: "editor",
+                side: "right",
+                topPct: 26,
+                ax: 632, ay: 186, ex: 896, ey: 172, lx: 928, ly: 172,
+                badge: "HistoryStack",
+                title: "Bounded Undo & Redo",
+                desc: "Built-in snapshot history paired with lexical scope memory cleanup."
+            },
+            {
+                id: "diff",
+                side: "right",
+                topPct: 66,
+                ax: 676, ay: 378, ex: 896, ey: 378, lx: 928, ly: 378,
+                badge: "uiDiffTrees",
+                title: "Minimal Node Patching",
+                desc: "Diffs declarative UiNode trees with zero garbage collection spikes."
+            }
+        ]
     },
     {
         id: "widgets",
         num: "03",
         tab: "Widgets & Palette",
-        eyebrow: "03 / DECLARATIVE WIDGETS",
-        title: "Validated forms and fuzzy quick actions.",
-        message: "Assemble settings panels, sliders, checkboxes, and keyboard-first Ctrl+K command palettes with validated Remix Icons and built-in ARIA roles.",
-        points: [
-            { icon: "ri-shield-check-line", text: "validateRequired and validateRange check fields before commit" },
-            { icon: "ri-search-line", text: "uiCommandPalette filters actions live with fuzzy scoring" },
-            { icon: "ri-test-tube-line", text: "HeadlessDriver tests clicks and shortcuts in CI with no display" }
-        ],
-        menuItems: ["Forms", "Validation", "Cmd+K Palette", "Remix Icons"],
-        activeMenu: 2,
-        calloutIcon: "ri-search-line",
-        calloutLabel: "Fuzzy Command Palette",
-        calloutDetail: "ARIA + Mod+K ready",
+        title: "Validated forms and fuzzy Ctrl+K palette.",
+        summary: "Ship accessible inputs, range sliders, Remix Icons, and keyboard-first quick action menus out of the box.",
         imgDark: "/images/guide_widgets_dark.png",
         imgLight: "/images/guide_widgets_light.png",
-        alt: "upkit validated settings form and Ctrl+K Quick Actions popup"
+        alt: "upkit validated settings form and Ctrl+K Quick Actions popup",
+        callouts: [
+            {
+                id: "form",
+                side: "left",
+                topPct: 32,
+                ax: 332, ay: 236, ex: 222, ey: 214, lx: 192, ly: 214,
+                badge: "Validators",
+                title: "Form Validation",
+                desc: "validateRequired, validateLength, and validateRange check fields before commit."
+            },
+            {
+                id: "palette",
+                side: "right",
+                topPct: 24,
+                ax: 734, ay: 188, ex: 896, ey: 168, lx: 928, ly: 168,
+                badge: "Mod+K",
+                title: "Fuzzy Command Palette",
+                desc: "uiCommandPalette ranks actions live with normalized cross-platform shortcuts."
+            },
+            {
+                id: "headless",
+                side: "right",
+                topPct: 66,
+                ax: 720, ay: 342, ex: 896, ey: 376, lx: 928, ly: 376,
+                badge: "ARIA + CI",
+                title: "HeadlessDriver Ready",
+                desc: "Query roles and simulate clicks or key chords in CI with no display server."
+            }
+        ]
     },
     {
         id: "themes",
         num: "04",
         tab: "88 Themes",
-        eyebrow: "04 / THEME REGISTRY",
-        title: "88 built-in palettes, live switching.",
-        message: "Switch between mono-dark, mono-light, Tokyo Night, Dracula, Nord, and 83 more palettes at runtime, or load user-supplied .colortheme and JSON files with static design auditing.",
-        points: [
-            { icon: "ri-palette-line", text: "88 curated Light and Dark palettes built into ThemeRegistry" },
-            { icon: "ri-contrast-2-line", text: "Export CSS variables or native Cairo/DWM color tokens live" },
-            { icon: "ri-check-double-line", text: "designAuditCss verifies flat monochrome compliance automatically" }
-        ],
-        menuItems: ["Mono Dark", "Mono Light", "Tokyo Night", ".colortheme"],
-        activeMenu: 3,
-        calloutIcon: "ri-palette-line",
-        calloutLabel: "ThemeRegistry",
-        calloutDetail: "88 built-in palettes",
+        title: "88 built-in palettes with live switching.",
+        summary: "Switch between Mono Dark, Mono Light, Tokyo Night, Dracula, and Nord or load external .colortheme files.",
         imgDark: "/images/guide_themes_dark.png",
         imgLight: "/images/guide_themes_light.png",
-        alt: "Six built-in upkit ThemeRegistry palettes"
+        alt: "Six built-in upkit ThemeRegistry palettes",
+        callouts: [
+            {
+                id: "mono",
+                side: "left",
+                topPct: 24,
+                ax: 330, ay: 204, ex: 222, ey: 172, lx: 192, ly: 172,
+                badge: "ThemeRegistry",
+                title: "Light & Dark Defaults",
+                desc: "Ships mono-dark, mono-light, and 86 curated developer color palettes."
+            },
+            {
+                id: "colortheme",
+                side: "right",
+                topPct: 26,
+                ax: 760, ay: 204, ex: 896, ey: 176, lx: 928, ly: 176,
+                badge: ".colortheme",
+                title: "Live Import & Export",
+                desc: "Load user-defined plain-text .colortheme or JSON files at runtime."
+            },
+            {
+                id: "audit",
+                side: "right",
+                topPct: 64,
+                ax: 642, ay: 356, ex: 896, ey: 368, lx: 928, ly: 368,
+                badge: "designAuditCss",
+                title: "Built-In Style Audit",
+                desc: "Automatically verifies monochrome rules, contrast tokens, and zero emojis."
+            }
+        ]
+    },
+    {
+        id: "media",
+        num: "05",
+        tab: "Inline Media",
+        title: "Native image cards, Lightbox, and audio.",
+        summary: "Render inline images with 25%–400% Lightbox zoom, clipboard image payloads, and native audio controls.",
+        imgDark: "/images/guide_media_dark.png",
+        imgLight: "/images/guide_media_light.png",
+        alt: "upkit inline image card and native audio player controls",
+        callouts: [
+            {
+                id: "imgcard",
+                side: "left",
+                topPct: 36,
+                ax: 362, ay: 274, ex: 222, ey: 240, lx: 192, ly: 240,
+                badge: "uiImageView",
+                title: "Inline Image & Lightbox",
+                desc: "Pairs inline previews with zoomable uiMediaLightbox (25% to 400%)."
+            },
+            {
+                id: "audio",
+                side: "right",
+                topPct: 38,
+                ax: 734, ay: 274, ex: 896, ey: 248, lx: 928, ly: 248,
+                badge: "uiAudioPlayer",
+                title: "Native Audio Controls",
+                desc: "Plays local audio assets cleanly inside flat monochrome widget trees."
+            }
+        ]
     }
 ]
 
-func lerp(a, b, t) {
-    return a + (b - a) * t
+func clamp01(v) {
+    if v < 0 { return 0 }
+    if v > 1 { return 1 }
+    return v
 }
 
-func computePose(progress) {
-    // 4 keyframes across progress [0..1]
-    const kf = [
-        { rx: 4.0, ry: -7.5, ty: 10.0, sc: 0.975 },
-        { rx: 1.5, ry: 5.5, ty: -4.0, sc: 0.995 },
-        { rx: -2.0, ry: -4.5, ty: 6.0, sc: 0.985 },
-        { rx: 0.5, ry: 0.0, ty: 0.0, sc: 1.005 }
-    ]
-    const scaled = Math.max(0, Math.min(1, progress)) * (kf.length - 1)
-    const idx = Math.min(kf.length - 2, Math.floor(scaled))
-    const localT = scaled - idx
-    // Smoothstep easing between keyframes
-    const ease = localT * localT * (3 - 2 * localT)
-    const a = kf[idx]
-    const b = kf[idx + 1]
+func computePose(progress, count) {
+    const seg = progress * count
+    const idx = Math.min(count - 1, Math.floor(seg))
+    const localT = clamp01(seg - idx)
+    const transitionWave = Math.sin(localT * Math.PI)
+    const popImpulse = Math.pow(Math.sin(Math.min(1, localT * 2.1) * Math.PI), 1.4) * (localT < 0.48 ? 1 : 0)
+    const dir = (idx % 2 === 0) ? 1 : -1
+
     return {
-        rx: lerp(a.rx, b.rx, ease),
-        ry: lerp(a.ry, b.ry, ease),
-        ty: lerp(a.ty, b.ty, ease),
-        sc: lerp(a.sc, b.sc, ease)
+        rx: (2.0 + popImpulse * 4.2) * (1 - localT * 0.35),
+        ry: dir * (1.8 + popImpulse * 4.8) * (1 - localT * 0.45),
+        ty: 8 - transitionWave * 10 - popImpulse * 8,
+        tz: popImpulse * 26 + transitionWave * 10,
+        sc: 0.985 + popImpulse * 0.03 + transitionWave * 0.012,
+        shadowStrength: 0.55 + popImpulse * 0.45 + transitionWave * 0.2
     }
 }
 
 export func ScrollShowcase({ theme }) {
     const trackRef = useRef(null)
-    const [progress, setProgress] = useState(0)
+    const [progress, setProgress] = useState(0.06)
     const [activeIdx, setActiveIdx] = useState(0)
     const [reducedMotion, setReducedMotion] = useState(false)
 
@@ -131,8 +230,7 @@ export func ScrollShowcase({ theme }) {
             if !trackRef.current { return }
             const rect = trackRef.current.getBoundingClientRect()
             const scrollable = Math.max(1, rect.height - window.innerHeight)
-            const raw = -rect.top / scrollable
-            const clamped = Math.max(0, Math.min(1, raw))
+            const clamped = clamp01(-rect.top / scrollable)
             setProgress(clamped)
             const idx = Math.min(CHAPTERS.length - 1, Math.floor(clamped * CHAPTERS.length * 0.9999))
             setActiveIdx(idx)
@@ -157,104 +255,122 @@ export func ScrollShowcase({ theme }) {
     const jumpToChapter = (idx) => {
         setActiveIdx(idx)
         if typeof window === "undefined" || !trackRef.current { return }
-        if window.innerWidth <= 1024 {
-            setProgress(idx / (CHAPTERS.length - 1))
+        if window.innerWidth <= 1080 {
+            setProgress((idx + 0.3) / CHAPTERS.length)
             return
         }
         const rect = trackRef.current.getBoundingClientRect()
         const trackTop = rect.top + window.scrollY
         const scrollable = Math.max(1, rect.height - window.innerHeight)
-        const targetProgress = (idx + 0.12) / CHAPTERS.length
-        const targetY = trackTop + Math.min(1, targetProgress) * scrollable
-        window.scrollTo({ top: targetY, behavior: "smooth" })
+        const targetProgress = (idx + 0.22) / CHAPTERS.length
+        window.scrollTo({ top: trackTop + Math.min(1, targetProgress) * scrollable, behavior: "smooth" })
     }
 
-    const pose = reducedMotion ? { rx: 0, ry: 0, ty: 0, sc: 1 } : computePose(progress)
-    const activeChapter = CHAPTERS[activeIdx] || CHAPTERS[0]
+    const active = CHAPTERS[activeIdx] || CHAPTERS[0]
+    const pose = reducedMotion
+        ? { rx: 0, ry: 0, ty: 0, tz: 0, sc: 1, shadowStrength: 0.7 }
+        : computePose(progress, CHAPTERS.length)
     const isDark = theme === "dark"
 
-    const stageTransform = "perspective(1400px) translate3d(0px, " + pose.ty.toFixed(1) + "px, 0px) rotateX(" + pose.rx.toFixed(2) + "deg) rotateY(" + pose.ry.toFixed(2) + "deg) scale(" + pose.sc.toFixed(4) + ")"
-    const calloutTransform = "translate3d(" + (-pose.ry * 1.4).toFixed(1) + "px, " + (pose.rx * 1.2).toFixed(1) + "px, 32px)"
+    const stageTransform = "perspective(1500px) translate3d(0px, " + pose.ty.toFixed(1) + "px, " + pose.tz.toFixed(1) + "px) rotateX(" + pose.rx.toFixed(2) + "deg) rotateY(" + pose.ry.toFixed(2) + "deg) scale(" + pose.sc.toFixed(4) + ")"
+    const shadowY = Math.round(22 + pose.shadowStrength * 22)
+    const shadowBlur = Math.round(48 + pose.shadowStrength * 44)
+    const shadowSpread = -Math.round(12 + pose.shadowStrength * 6)
+    const shadowAlpha = isDark ? (0.68 + pose.shadowStrength * 0.22).toFixed(2) : (0.14 + pose.shadowStrength * 0.14).toFixed(2)
+    const dynamicShadow = "0 " + shadowY + "px " + shadowBlur + "px " + shadowSpread + "px rgba(0, 0, 0, " + shadowAlpha + "), 0 8px 24px -6px rgba(0, 0, 0, " + (isDark ? "0.55" : "0.10") + ")"
 
-    return <section className="scroll-showcase-section" aria-label="Interactive feature tour">
-        <div className="scroll-showcase-track" ref={trackRef}>
-            <div className="scroll-showcase-sticky">
+    const leftCallouts = active.callouts.filter((c) => c.side === "left")
+    const rightCallouts = active.callouts.filter((c) => c.side === "right")
+
+    return <section className="uk-tour-section" aria-label="Interactive feature tour">
+        <div className="uk-tour-track" ref={trackRef}>
+            <div className="uk-tour-sticky">
                 <div className="container">
-                    <div className="scroll-showcase-head">
-                        <div className="scroll-chapter-nav" role="tablist" aria-label="Feature tour chapters">
+                    <div className="uk-tour-top">
+                        <div>
+                            <p className="section-eyebrow tnum">{active.num} / 05  FEATURE WALKTHROUGH</p>
+                            <h2 className="uk-tour-heading">{active.title}</h2>
+                            <p className="uk-tour-sub">{active.summary}</p>
+                        </div>
+
+                        <div className="uk-tour-nav" role="tablist" aria-label="Feature tour chapters">
                             {CHAPTERS.map((ch, idx) => <button
                                 key={ch.id}
                                 type="button"
                                 role="tab"
                                 aria-selected={idx === activeIdx}
-                                className={idx === activeIdx ? "scroll-chapter-btn is-active" : "scroll-chapter-btn"}
+                                className={idx === activeIdx ? "uk-tour-tab is-active" : "uk-tour-tab"}
                                 onClick={() => jumpToChapter(idx)}
                             >
-                                <span className="scroll-chapter-num tnum">{ch.num}</span>
+                                <span className="tnum">{ch.num}</span>
                                 <span>{ch.tab}</span>
                             </button>)}
                         </div>
+                    </div>
 
-                        <div className="scroll-context-menu" aria-live="polite">
-                            {activeChapter.menuItems.map((label, mIdx) => <span
-                                key={activeChapter.id + "-" + label}
-                                className={mIdx === activeChapter.activeMenu ? "scroll-context-item is-active" : "scroll-context-item"}
+                    <div className="uk-tour-rail" aria-hidden="true">
+                        <div className="uk-tour-rail-fill" style={{ width: Math.max(8, Math.round(progress * 100)) + "%" }} />
+                    </div>
+
+                    <div className="uk-tour-canvas">
+                        <div className="uk-callout-col">
+                            {leftCallouts.map((c) => <div
+                                key={active.id + "-" + c.id}
+                                className="uk-callout-card"
+                                style={{ top: c.topPct + "%" }}
                             >
-                                {label}
-                            </span>)}
+                                <span className="uk-callout-badge tnum">{c.badge}</span>
+                                <strong className="uk-callout-title">{c.title}</strong>
+                                <p className="uk-callout-desc">{c.desc}</p>
+                            </div>)}
                         </div>
-                    </div>
 
-                    <div className="scroll-progress-rail" aria-hidden="true">
-                        <div className="scroll-progress-fill" style={{ width: Math.max(8, Math.round(progress * 100)) + "%" }} />
-                    </div>
-
-                    <div className="scroll-showcase-grid">
-                        <div className="scroll-copy-col">
-                            <div className="scroll-copy-stack">
-                                {CHAPTERS.map((ch, idx) => {
-                                    const stateClass = idx === activeIdx
-                                        ? "scroll-copy-card is-active"
-                                        : idx < activeIdx
-                                            ? "scroll-copy-card is-past"
-                                            : "scroll-copy-card is-next"
-                                    return <div key={ch.id} className={stateClass} aria-hidden={idx !== activeIdx}>
-                                        <p className="section-eyebrow">{ch.eyebrow}</p>
-                                        <h2 className="scroll-copy-title">{ch.title}</h2>
-                                        <p className="scroll-copy-msg">{ch.message}</p>
-                                        <ul className="scroll-point-list">
-                                            {ch.points.map((pt, pIdx) => <li key={pIdx}>
-                                                <i className={pt.icon} aria-hidden="true" />
-                                                <span>{pt.text}</span>
-                                            </li>)}
-                                        </ul>
-                                    </div>
-                                })}
+                        <div className="uk-tour-center">
+                            <div
+                                className="uk-tour-frame"
+                                style={{ transform: stageTransform, boxShadow: dynamicShadow }}
+                            >
+                                <img
+                                    key={active.id + "-" + (isDark ? "d" : "l")}
+                                    src={isDark ? active.imgDark : active.imgLight}
+                                    alt={active.alt}
+                                    className="uk-tour-img"
+                                    decoding="async"
+                                />
                             </div>
                         </div>
 
-                        <div className="scroll-visual-col">
-                            <div className="scroll-3d-wrap" style={{ transform: stageTransform }}>
-                                <div className="scroll-win-stage">
-                                    {CHAPTERS.map((ch, idx) => <img
-                                        key={ch.id}
-                                        src={isDark ? ch.imgDark : ch.imgLight}
-                                        alt={ch.alt}
-                                        className={idx === activeIdx ? "scroll-win-img is-active" : "scroll-win-img"}
-                                        loading={idx === 0 ? "eager" : "lazy"}
-                                        decoding="async"
-                                    />)}
-                                </div>
-
-                                <div className="scroll-float-callout" style={{ transform: calloutTransform }}>
-                                    <i className={activeChapter.calloutIcon} aria-hidden="true" />
-                                    <div className="scroll-float-meta">
-                                        <span className="scroll-float-label">{activeChapter.calloutLabel}</span>
-                                        <span className="scroll-float-detail tnum">{activeChapter.calloutDetail}</span>
-                                    </div>
-                                </div>
-                            </div>
+                        <div className="uk-callout-col">
+                            {rightCallouts.map((c) => <div
+                                key={active.id + "-" + c.id}
+                                className="uk-callout-card"
+                                style={{ top: c.topPct + "%" }}
+                            >
+                                <span className="uk-callout-badge tnum">{c.badge}</span>
+                                <strong className="uk-callout-title">{c.title}</strong>
+                                <p className="uk-callout-desc">{c.desc}</p>
+                            </div>)}
                         </div>
+
+                        <svg className="uk-leader-svg" viewBox="0 0 1120 500" preserveAspectRatio="none" aria-hidden="true">
+                            {active.callouts.map((c) => <g key={active.id + "-" + c.id}>
+                                <polyline
+                                    points={c.ax + "," + c.ay + " " + c.ex + "," + c.ey + " " + c.lx + "," + c.ly}
+                                    className="uk-leader-line"
+                                />
+                                <circle cx={c.ax} cy={c.ay} r="7" className="uk-leader-ring" />
+                                <circle cx={c.ax} cy={c.ay} r="3.2" className="uk-leader-dot" />
+                                <circle cx={c.lx} cy={c.ly} r="2.2" className="uk-leader-end" />
+                            </g>)}
+                        </svg>
+                    </div>
+
+                    <div className="uk-mobile-callouts">
+                        {active.callouts.map((c) => <div key={active.id + "-m-" + c.id} className="uk-mobile-callout">
+                            <span className="uk-callout-badge tnum">{c.badge}</span>
+                            <strong className="uk-callout-title">{c.title}</strong>
+                            <p className="uk-callout-desc">{c.desc}</p>
+                        </div>)}
                     </div>
                 </div>
             </div>

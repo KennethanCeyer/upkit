@@ -7,33 +7,33 @@ import { BenchmarkChart } from '../components/BenchmarkChart.upx'
 const FEATURES = [
     {
         icon: "ri-window-line",
-        title: "Zero Browser Overhead",
-        text: "Binds directly to GTK3 + Cairo on Linux, Win32 + DWM on Windows, and AppKit on macOS through up's built-in import c ABI. Zero C wrapper files and zero GC pauses."
+        title: "True Native Windows",
+        text: "Binds directly to GTK3/Cairo, Win32/DWM, and AppKit with zero C wrapper files or browser bloat."
     },
     {
         icon: "ri-palette-line",
-        title: "88 Themes & .colortheme",
-        text: "Ships mono-dark, mono-light, and 86 additional Light and Dark palettes in ThemeRegistry, with live .colortheme import/export and designAuditCss verification."
+        title: "88 Built-In Themes",
+        text: "Switch Light and Dark palettes live or import custom .colortheme files with automatic CSS auditing."
     },
     {
         icon: "ri-notification-badge-line",
-        title: "Window Icons & System Tray",
-        text: "Attach taskbar and titlebar icons with setWindowIcon and run background tray indicators across AppIndicator, GtkStatusIcon, and Win32 Shell_NotifyIconW."
+        title: "Icons & System Tray",
+        text: "Set taskbar and titlebar icons plus background system tray indicators across Linux, Windows, and macOS."
     },
     {
         icon: "ri-layout-masonry-line",
-        title: "Layout Solvers & Widgets",
-        text: "Pure-up Flexbox, Grid, recursive SplitView, and VirtualWindow solvers paired with StateStore batching, HistoryStack undo/redo, and fuzzy uiCommandPalette."
+        title: "Pure-up Layouts & Widgets",
+        text: "Flexbox, Grid, recursive SplitView, VirtualWindow, batched StateStore, Undo/Redo, and Ctrl+K palettes."
     },
     {
         icon: "ri-terminal-box-line",
-        title: "Optional PTY & FastJsRuntime",
-        text: "Opt into POSIX forkpty / Win32 ConPTY shells and in-process JavaScriptCore FTL JIT plugins only when your app needs terminal or extension scripting."
+        title: "Optional PTY & JS Runtime",
+        text: "Add native forkpty/ConPTY shells or JavaScriptCore FTL JIT plugins only when your app needs them."
     },
     {
         icon: "ri-test-tube-line",
-        title: "Headless E2E Driver",
-        text: "Mount widget trees in CI without a display server using HeadlessDriver. Simulate clicks, text input, and Mod+ shortcuts while up test enforces zero memory leaks."
+        title: "Headless CI Testing",
+        text: "Test clicks, typing, and Mod+ shortcuts without a display server while up test enforces zero leaks."
     }
 ]
 
@@ -68,15 +68,15 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
             <div className="container">
                 <div className="hero-grid">
                     <div>
-                        <p className="section-eyebrow">Cross-Platform Native GUI Toolkit</p>
+                        <p className="section-eyebrow">Native Desktop GUI Toolkit</p>
                         <h1 className="hero-title">Native desktop UI.<br />Zero browser engine.</h1>
                         <p className="hero-desc">
-                            Compile desktop applications in up directly to GTK3/Cairo, Win32/DWM, and AppKit with zero C wrapper files, deterministic scope memory, and ~405 KB single binaries.
+                            Build GTK3, Win32, and AppKit desktop apps in up. No Electron, no GC pauses, 405 KB binaries.
                         </p>
                         <div className="btn-row">
                             <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>
                                 <i className="ri-download-line" aria-hidden="true" />
-                                <span>Install upkit</span>
+                                <span>Install</span>
                             </a>
                             <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
                                 <i className="ri-layout-masonry-line" aria-hidden="true" />
@@ -84,7 +84,7 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
                             </a>
                             <a href="/docs" className="btn-secondary" onClick={(e) => go(e, "/docs")}>
                                 <i className="ri-book-open-line" aria-hidden="true" />
-                                <span>Reference Docs</span>
+                                <span>Docs</span>
                             </a>
                         </div>
                         <div className="install-bar">
@@ -106,19 +106,19 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
             <div className="metric-strip">
                 <div className="metric-item">
                     <span className="metric-value tnum">0.40 MB</span>
-                    <span className="metric-label">Single native binary (vs 265.0 MB Electron)</span>
+                    <span className="metric-label">Single native binary (vs 265 MB Electron)</span>
                 </div>
                 <div className="metric-item">
                     <span className="metric-value tnum">42.0 MB</span>
-                    <span className="metric-label">Peak process-tree RSS (vs 481.2 MB Electron)</span>
+                    <span className="metric-label">Peak RSS (vs 481 MB Electron)</span>
                 </div>
                 <div className="metric-item">
-                    <span className="metric-value tnum">310.0 ms</span>
-                    <span className="metric-label">60-frame redraw (matches C GTK3 309.6 ms)</span>
+                    <span className="metric-value tnum">310 ms</span>
+                    <span className="metric-label">60-frame redraw (matches C GTK3)</span>
                 </div>
                 <div className="metric-item">
                     <span className="metric-value tnum">88</span>
-                    <span className="metric-label">Built-in Light & Dark palettes + .colortheme</span>
+                    <span className="metric-label">Built-in themes + .colortheme</span>
                 </div>
             </div>
         </section>
@@ -146,7 +146,7 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
                 <BenchmarkChart compact={false} />
                 <div style={{ marginTop: "24px" }}>
                     <a href="/benchmarks" className="btn-secondary" onClick={(e) => go(e, "/benchmarks")}>
-                        <span>View full benchmark matrix</span>
+                        <span>Full benchmark matrix</span>
                         <i className="ri-arrow-right-line" aria-hidden="true" />
                     </a>
                 </div>
@@ -162,19 +162,19 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
                         <ul className="showcase-list">
                             <li>
                                 <i className="ri-layout-column-line" aria-hidden="true" />
-                                <span>Native CSD titlebar, uiTabBar, uiSplitView, and recursive layoutComputeSplit with zero browser engine.</span>
+                                <span>Native CSD titlebar, tabs, and recursive split panes with zero browser engine.</span>
                             </li>
                             <li>
                                 <i className="ri-terminal-line" aria-hidden="true" />
-                                <span>Connects to zsh, bash, PowerShell, CMD, and WSL over NativeHost POSIX forkpty and Windows ConPTY.</span>
+                                <span>Native forkpty and Windows ConPTY sessions for zsh, bash, PowerShell, and WSL.</span>
                             </li>
                             <li>
                                 <i className="ri-contrast-2-line" aria-hidden="true" />
-                                <span>88 Light and Dark themes via ThemeRegistry plus custom .colortheme files and native app icon presets.</span>
+                                <span>88 Light and Dark themes plus custom .colortheme import and app icon presets.</span>
                             </li>
                             <li>
                                 <i className="ri-flashlight-line" aria-hidden="true" />
-                                <span>Runs @ commands and user extensions in-process through FastJsRuntime (JavaScriptCore FTL JIT).</span>
+                                <span>In-process scripting and plugins through FastJsRuntime and sandboxed upx.</span>
                             </li>
                         </ul>
                         <div className="btn-row">
@@ -226,22 +226,22 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
         <section className="section section-muted">
             <div className="container">
                 <p className="section-eyebrow">Documentation</p>
-                <h2 className="section-title">Start building native apps in up</h2>
+                <h2 className="section-title">Start building native apps.</h2>
                 <div className="feature-grid">
-                    <a href="/docs/native-host" className="feature-item" onClick={(e) => go(e, "/docs/native-host")}>
+                    <a href="/docs/getting-started" className="feature-item" onClick={(e) => go(e, "/docs/getting-started")}>
                         <i className="ri-window-2-line feature-icon" aria-hidden="true" />
-                        <h3 className="feature-title">Native Host & Windows</h3>
-                        <p className="feature-text">Open GTK3, Win32, and AppKit windows, register window icons, and package standalone ~405 KB binaries.</p>
+                        <h3 className="feature-title">Sample App & Native Host</h3>
+                        <p className="feature-text">Build, run, and package a 405 KB native desktop app with window and tray icons.</p>
                     </a>
-                    <a href="/docs/layouts-widgets" className="feature-item" onClick={(e) => go(e, "/docs/layouts-widgets")}>
+                    <a href="/docs/widgets-and-forms" className="feature-item" onClick={(e) => go(e, "/docs/widgets-and-forms")}>
                         <i className="ri-layout-grid-line feature-icon" aria-hidden="true" />
-                        <h3 className="feature-title">Layouts & Declarative Widgets</h3>
-                        <p className="feature-text">Use Flexbox, Grid, SplitView, VirtualWindow, StateStore, HistoryStack, and fuzzy uiCommandPalette.</p>
+                        <h3 className="feature-title">Widgets, Forms & Palette</h3>
+                        <p className="feature-text">Validated forms, Remix Icons, Flexbox/Grid splits, and fuzzy Ctrl+K quick actions.</p>
                     </a>
-                    <a href="/playground" className="feature-item" onClick={(e) => go(e, "/playground")}>
-                        <i className="ri-equalizer-line feature-icon" aria-hidden="true" />
-                        <h3 className="feature-title">Interactive Layout Studio</h3>
-                        <p className="feature-text">Experiment with split presets, sidebar width, spacing tokens, tray toggles, and live synchronized upkit code.</p>
+                    <a href="/docs/themes" className="feature-item" onClick={(e) => go(e, "/docs/themes")}>
+                        <i className="ri-palette-line feature-icon" aria-hidden="true" />
+                        <h3 className="feature-title">88 Themes & Inline Media</h3>
+                        <p className="feature-text">ThemeRegistry palettes, .colortheme import, image lightbox, and audio controls.</p>
                     </a>
                 </div>
             </div>
