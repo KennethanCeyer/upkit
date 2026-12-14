@@ -5,7 +5,7 @@ import os
 import file
 import path
 import time
-import winCountErrorDialogs, winCountProcsByName from native.pty_native
+import winCountErrorDialogs, winCountProcsByName, winDetachConsoleIfGui from native.pty_native
 import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, detectCodeRefOnRow, saveClipboardRgbaToTempPng, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle from native.term_state
 import tokenizeCodeLine, syntaxColor from native.syntax
 import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo from native.media_preview
@@ -1382,9 +1382,12 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
                 for pi in range(len(tb.panes)) {
                     p = tb.panes[pi]
                     if p.inUse && p.sid > 0 {
-                        chunk = ctx.app.pty.read(p.sid)
-                        if chunk != "" {
+                        for drainIter in range(16) {
+                            chunk = ctx.app.pty.read(p.sid)
+                            if chunk == "" { break }
                             p.vt.feed(chunk)
+                            rep = p.vt.drainReplies()
+                            if rep != "" { ctx.app.pty.write(p.sid, rep) }
                             dirty = true
                         }
                         if p.vt.isSyncUpdating() { anySync = true }
@@ -1902,6 +1905,7 @@ func winCreateHostWindow(ctx: WinGuiCtx, title: str, w: int, h: int, showIt: boo
 }
 
 func win32RunApp(app: TermAppState, title: str, w: int, h: int) -> int {
+    winDetachConsoleIfGui()
     ctx = WinGuiCtx(app)
     ctx.initFonts(app.fontSize)
     c.setGlobal(1, c.handleOf(ctx))

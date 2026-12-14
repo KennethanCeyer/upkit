@@ -160,6 +160,12 @@ func winCreatePipe(hRead: Ptr, hWrite: Ptr, secAttr: Ptr, size: uint32) -> int32
 @c.extern(lib = "kernel32.dll", sym = "SetErrorMode")
 func winSetErrorMode(mode: uint32) -> uint32
 
+@c.extern(lib = "kernel32.dll", sym = "SetEnvironmentVariableA")
+func winSetEnvA(name: str, val: str) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "FreeConsole")
+func winFreeConsole() -> int32
+
 @c.extern(lib = "kernel32.dll", sym = "InitializeProcThreadAttributeList")
 func winInitProcAttrList(listPtr: Ptr, attrCount: uint32, flags: uint32, lpSize: Ptr) -> int32
 
@@ -364,6 +370,12 @@ func winPackCoord(cols: int, rows: int) -> int {
     return ((r2 & 65535) << 16) | (c2 & 65535)
 }
 
+func winDetachConsoleIfGui() -> nil {
+    if platformCurrentOs() == "windows" {
+        winFreeConsole()
+    }
+}
+
 func winNormalizeExePath(cmd: str) -> str {
     spIdx = cmd.indexOf(" ")
     if spIdx < 0 { return cmd.replace("/", "\\") }
@@ -497,10 +509,20 @@ class NativePtyManager {
         }
         hpc = hpcBox.readPtr(0)
 
+        # Advertise modern VT/TrueColor terminal capabilities to Windows shells & TUI apps (agy, PSReadLine, etc.)
+        winSetEnvA("TERM", "xterm-256color")
+        winSetEnvA("COLORTERM", "truecolor")
+        winSetEnvA("TERM_PROGRAM", "upterm")
+        winSetEnvA("UPTERM_SESSION", "1")
+
         si = WinStartupInfoExA()
         si.cb = c.sizeOf<WinStartupInfoExA>()
-        # STARTF_USESTDHANDLES = 0x100
-        si.dwFlags = 256
+        # IMPORTANT: Do NOT set STARTF_USESTDHANDLES with NULL handles when using ConPTY!
+        # Setting STARTF_USESTDHANDLES=0x100 with NULL stdio handles causes child console apps
+        # (such as agy.exe invoked from PowerShell) to allocate a separate visible conhost window.
+        # Match Windows Terminal (ConptyConnection): STARTF_USESHOWWINDOW (1) + SW_HIDE (0).
+        si.dwFlags = 1
+        si.wShowWindow = 0
         szBox = c.alloc(8)
         winInitProcAttrList(c.null(), 1, 0, szBox.ptr())
         attrSz = szBox.readI64(0)

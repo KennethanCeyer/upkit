@@ -321,6 +321,7 @@ class TermVt {
     escState: int
     csiBuf: StrBuf
     oscBuf: StrBuf
+    pendingReplies: StrBuf
     utf8Cp: int
     utf8Rem: int
 
@@ -365,6 +366,7 @@ class TermVt {
         this.escState = 0
         this.csiBuf = StrBuf()
         this.oscBuf = StrBuf()
+        this.pendingReplies = StrBuf()
         this.utf8Cp = 0
         this.utf8Rem = 0
         this.scrollTop = 0
@@ -585,6 +587,29 @@ class TermVt {
         }
     }
 
+    func drainReplies() -> str {
+        if this.pendingReplies.len() == 0 { return "" }
+        out = this.pendingReplies.str()
+        this.pendingReplies = StrBuf()
+        return out
+    }
+
+    func hex4Chan(v: int) -> str {
+        d = "0123456789abcdef"
+        hi = (v >> 4) & 15
+        lo = v & 15
+        h1 = d.readN(hi, 1).toStr()
+        h2 = d.readN(lo, 1).toStr()
+        return h1 + h2 + h1 + h2
+    }
+
+    func formatOscRgb(rgb: int) -> str {
+        r = (rgb >> 16) & 255
+        g = (rgb >> 8) & 255
+        b = rgb & 255
+        return "rgb:" + this.hex4Chan(r) + "/" + this.hex4Chan(g) + "/" + this.hex4Chan(b)
+    }
+
     func isSyncUpdating() -> bool {
         if !this.syncUpdate { return false }
         if time.nowMs() - this.syncUpdateSinceMs > 60 {
@@ -794,12 +819,32 @@ class TermVt {
         p1 = 0
         if len(params) > 1 { p1 = params[1] }
 
-        # Ignore non-'?' private prefixes (Kitty keyboard >1u/=1u/<u, modifyOtherKeys >4;2m, DA2 >c)
+        # Handle non-'?' private prefixes (Secondary DA2 >c, ignore Kitty >1u/=1u/<u & modifyOtherKeys)
         if prefix != 0 && prefix != 63 {
+            if prefix == 62 && finalByte == 99 {
+                # CSI > c (Secondary Device Attributes DA2)
+                this.pendingReplies.append("\x1b[>0;10;0c")
+            }
             return
         }
 
         if prefix == 63 {
+            # CSI ? u (Kitty keyboard protocol query -> report flags 0 so TUIs don't stall waiting)
+            if finalByte == 117 && len(params) == 0 {
+                this.pendingReplies.append("\x1b[?0u")
+                return
+            }
+            # CSI ? <mode> $ p (DECRQM: Request DEC Private Mode status)
+            if finalByte == 112 && raw.endsWith("$") && len(params) >= 1 {
+                qm = params[0]
+                st = 0
+                if qm == 25 { if this.showCursor { st = 1 } else { st = 2 } }
+                else if qm == 2004 { if this.bracketedPaste { st = 1 } else { st = 2 } }
+                else if qm == 2026 { if this.syncUpdate { st = 1 } else { st = 2 } }
+                else if qm == 1049 || qm == 1047 || qm == 47 { if this.inAltScreen { st = 1 } else { st = 2 } }
+                this.pendingReplies.append("\x1b[?" + str(qm) + ";" + str(st) + "$y")
+                return
+            }
             # DEC Private Modes: ?25h/l, ?2004h/l, ?2026h/l (sync output), ?1049/?1047/?47 (alt screen)
             if finalByte == 104 || finalByte == 108 {
                 en = finalByte == 104
@@ -985,6 +1030,21 @@ class TermVt {
                 else { row[col].reset(this.defFg, this.curBg) }
                 col -= 1
             }
+        } else if finalByte == 110 {
+            # 'n' DSR: Device Status Report (5n -> OK, 6n -> Cursor Position Report)
+            if p0 == 5 {
+                this.pendingReplies.append("\x1b[0n")
+            } else if p0 == 6 {
+                this.pendingReplies.append("\x1b[" + str(this.curRow + 1) + ";" + str(this.curCol + 1) + "R")
+            }
+        } else if finalByte == 99 && p0 == 0 {
+            # 'c' DA1: Primary Device Attributes (VT220 + ANSI color)
+            this.pendingReplies.append("\x1b[?62;4c")
+        } else if finalByte == 116 {
+            # 't' XTWINOPS size queries (18t -> text area rows;cols)
+            if p0 == 18 {
+                this.pendingReplies.append("\x1b[8;" + str(this.rows) + ";" + str(this.cols) + "t")
+            }
         } else if finalByte == 88 {
             this.wrapPending = false
             n = p0
@@ -1121,6 +1181,12 @@ class TermVt {
         s = this.oscBuf.str()
         if s.startsWith("0;") || s.startsWith("2;") {
             this.title = s.readN(2, len(s) - 2).toStr()
+        } else if s == "10;?" {
+            # OSC 10 foreground color query -> reply immediately so TUIs (agy, etc.) never stall on timeout
+            this.pendingReplies.append("\x1b]10;" + this.formatOscRgb(this.defFg) + "\x1b\\")
+        } else if s == "11;?" {
+            # OSC 11 background color query -> reply immediately so TUIs detect dark/light theme instantly
+            this.pendingReplies.append("\x1b]11;" + this.formatOscRgb(this.defBg) + "\x1b\\")
         } else if s.startsWith("7;") {
             p = s.readN(2, len(s) - 2).toStr()
             if p.startsWith("file://") {

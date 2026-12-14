@@ -339,3 +339,26 @@ test "universal media and document preview: audio WAV waveform, PDF metadata, ZI
     assertEq(sWeb.kinds[0], "url")
     assertEq(sWeb.urls[0], "https://github.com/KennethanCeyer/up")
 }
+
+test "VT100 terminal query replies (DSR 6n/5n, DA1/DA2, DECRQM, Kitty ?u, XTWINOPS 18t, OSC 10/11)" {
+    vt = TermVt(100, 30, 0xF4F4F5, 0x0B0B0C)
+    vt.feed("\x1b[4;12H\x1b[6n")
+    assertEq(vt.drainReplies(), "\x1b[4;12R")
+    assertEq(vt.drainReplies(), "")
+
+    vt.feed("\x1b[5n\x1b[c\x1b[>c\x1b[?u\x1b[18t")
+    rep = vt.drainReplies()
+    assertTrue(rep.contains("\x1b[0n"))
+    assertTrue(rep.contains("\x1b[?62;4c"))
+    assertTrue(rep.contains("\x1b[>0;10;0c"))
+    assertTrue(rep.contains("\x1b[?0u"))
+    assertTrue(rep.contains("\x1b[8;30;100t"))
+
+    vt.feed("\x1b[?2026h\x1b[?2026$p")
+    assertEq(vt.drainReplies(), "\x1b[?2026;1$y")
+
+    vt.feed("\x1b]10;?\x07\x1b]11;?\x1b\\")
+    oscRep = vt.drainReplies()
+    assertTrue(oscRep.contains("\x1b]10;rgb:f4f4/f4f4/f5f5\x1b\\"))
+    assertTrue(oscRep.contains("\x1b]11;rgb:0b0b/0b0b/0c0c\x1b\\"))
+}
