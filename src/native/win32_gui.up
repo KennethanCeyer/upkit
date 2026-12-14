@@ -2934,7 +2934,9 @@ func win32SmokeTest(app: TermAppState) -> int {
     app.configPath = ""
     if !saved.contains("\"defaultShellId\"") { return -9 }
 
-    # 5. Render full frame into offscreen DC
+    # 5. Start live blocking ConPTY reader thread + render full frame, then verify deadlock-free teardown!
+    winEnsurePaneReaders(ctx, win)
+    time.sleepMs(80)
     hdc = wGetDC(hwnd)
     memDc = wCreateCompatibleDC(hdc)
     bmp = wCreateCompatibleBitmap(hdc, win.winW, win.winH)

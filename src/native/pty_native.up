@@ -232,6 +232,9 @@ func winProcess32First(snap: Ptr, entry: Ptr) -> int32
 @c.extern(lib = "kernel32.dll", sym = "Process32Next")
 func winProcess32Next(snap: Ptr, entry: Ptr) -> int32
 
+@c.extern(lib = "kernel32.dll", sym = "CancelIoEx")
+func winCancelIoEx(hFile: Ptr, lpOverlapped: Ptr) -> int32
+
 @c.extern(lib = "user32.dll", sym = "EnumWindows")
 func winPtyEnumWindows(cb: Ptr, lparam: int64) -> int32
 
@@ -748,22 +751,24 @@ class NativePtyManager {
         return this.slots[sid].masterFd
     }
 
-    func close(sid: int) -> int {
-        if sid <= 0 || sid >= len(this.slots) || !this.slots[sid].inUse { return -1 }
+    func stopSessionIo(sid: int) -> nil {
+        if sid <= 0 || sid >= len(this.slots) || !this.slots[sid].inUse { return }
         s = this.slots[sid]
         if this.isWin {
             if !s.hJob.isNull() { winTerminateJob(s.hJob, 0) }
-            if s.childPid > 0 { winKillProcessTree(s.childPid) }
+            if s.childPid > 0 {
+                winKillProcessTree(s.childPid)
+                s.childPid = 0
+            }
             if !s.hProc.isNull() {
                 winTerminateProcess(s.hProc, 0)
-                winWaitSingleObj(s.hProc, 500)
+                winWaitSingleObj(s.hProc, 300)
                 winCloseHandle(s.hProc)
                 s.hProc = c.null()
             }
             if !s.hJob.isNull() {
                 acct = WinJobBasicAcctInfo()
-                for wi in range(100) {
-                    # JobObjectBasicAccountingInformation = 1
+                for wi in range(60) {
                     if winQueryJobInfo(s.hJob, 1, acct.cPtr(), c.sizeOf<WinJobBasicAcctInfo>(), c.null()) == 0 {
                         break
                     }
@@ -773,12 +778,26 @@ class NativePtyManager {
                 winCloseHandle(s.hJob)
                 s.hJob = c.null()
             }
-            if !s.hInWrite.isNull() { winCloseHandle(s.hInWrite); s.hInWrite = c.null() }
-            if !s.hOutRead.isNull() { winCloseHandle(s.hOutRead); s.hOutRead = c.null() }
+            # Close PseudoConsole FIRST so conhost closes the write end of hOutRead, then CancelIoEx
+            # to immediately unblock any thread waiting in synchronous ReadFile(hOutRead) without deadlocking CloseHandle!
             if !s.hPc.isNull() && c.hasSym("kernel32.dll", "ClosePseudoConsole") {
                 winClosePseudoConsole(s.hPc)
                 s.hPc = c.null()
             }
+            if !s.hOutRead.isNull() && c.hasSym("kernel32.dll", "CancelIoEx") {
+                winCancelIoEx(s.hOutRead, c.null())
+            }
+            s.alive = false
+        }
+    }
+
+    func close(sid: int) -> int {
+        if sid <= 0 || sid >= len(this.slots) || !this.slots[sid].inUse { return -1 }
+        s = this.slots[sid]
+        if this.isWin {
+            this.stopSessionIo(sid)
+            if !s.hInWrite.isNull() { winCloseHandle(s.hInWrite); s.hInWrite = c.null() }
+            if !s.hOutRead.isNull() { winCloseHandle(s.hOutRead); s.hOutRead = c.null() }
             s.childPid = 0
             s.alive = false
             s.inUse = false

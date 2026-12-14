@@ -3307,8 +3307,7 @@ class TermAppState {
                         p.readerCtl.writeI32(0, 1)
                     }
                     if p.sid > 0 {
-                        this.pty.close(p.sid)
-                        p.sid = -1
+                        this.pty.stopSessionIo(p.sid)
                     }
                     if !p.readerCtl.isNull() {
                         if p.readerThreadId != 0 {
@@ -3317,6 +3316,10 @@ class TermAppState {
                         }
                         c.free(p.readerCtl)
                         p.readerCtl = c.null()
+                    }
+                    if p.sid > 0 {
+                        this.pty.close(p.sid)
+                        p.sid = -1
                     }
                 }
             }
@@ -3530,10 +3533,7 @@ class TermAppState {
     func teardownPane(p: TermPane) -> nil {
         p.clearImages()
         if !p.readerCtl.isNull() { p.readerCtl.writeI32(0, 1) }
-        if p.sid > 0 {
-            this.pty.close(p.sid)
-            p.sid = -1
-        }
+        if p.sid > 0 { this.pty.stopSessionIo(p.sid) }
         if !p.readerCtl.isNull() {
             if p.readerThreadId != 0 {
                 c.joinThread(p.readerThreadId)
@@ -3541,6 +3541,10 @@ class TermAppState {
             }
             c.free(p.readerCtl)
             p.readerCtl = c.null()
+        }
+        if p.sid > 0 {
+            this.pty.close(p.sid)
+            p.sid = -1
         }
         p.inUse = false
     }
