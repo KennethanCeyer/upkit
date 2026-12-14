@@ -1,6 +1,7 @@
 native/*.so
 native/*.dylib
 native/*.dll
+dist/
 *.o
 *.ll
 .up-cache/

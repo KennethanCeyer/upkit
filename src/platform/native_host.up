@@ -6,13 +6,18 @@ import path
 import dynlib
 import process
 import time
-import platformNativeLibFilename from platform.platform
+import platformCurrentOs, platformDirOf, platformTempDir, platformNativeLibFilename from platform.platform
 
 func nativeLocateLibrary(searchHint: str) -> str {
     fname = platformNativeLibFilename()
     envPath = os.env("UPKIT_NATIVE_LIB")
     if envPath != "" && file.exists(envPath) { return envPath }
+    exeDir = ""
+    a = os.args()
+    if len(a) > 0 { exeDir = platformDirOf(a[0]) }
     candidates = [
+        path.join(exeDir, fname),
+        fname,
         path.join(searchHint, fname),
         path.join(path.join(searchHint, "native"), fname),
         path.join("native", fname),
@@ -45,6 +50,9 @@ class NativeHost {
     symJsDestroy: int
     symWinAvail: int
     symWinOpen: int
+    symSrvStart: int
+    symSrvPort: int
+    symSrvStop: int
 
     func init(searchHint: str) {
         this.libPath = nativeLocateLibrary(searchHint)
@@ -65,7 +73,13 @@ class NativeHost {
         this.symJsDestroy = 0
         this.symWinAvail = 0
         this.symWinOpen = 0
+        this.symSrvStart = 0
+        this.symSrvPort = 0
+        this.symSrvStop = 0
 
+        if this.libPath == "" {
+            this.libPath = platformNativeLibFilename()
+        }
         if this.libPath != "" {
             dl = dynlib.open(this.libPath)
             if dl.isValid() {
@@ -83,7 +97,10 @@ class NativeHost {
                 this.symJsEval = dl.sym("upkit_js_eval")
                 this.symJsDestroy = dl.sym("upkit_js_destroy")
                 this.symWinAvail = dl.sym("upkit_win_available")
-                this.symWinOpen = dl.sym("upkit_win_open_url")
+                this.symWinOpen = dl.sym("upkit_win_open")
+                this.symSrvStart = dl.sym("upkit_srv_start")
+                this.symSrvPort = dl.sym("upkit_srv_port")
+                this.symSrvStop = dl.sym("upkit_srv_stop")
                 this.lib = dl
                 this.loaded = this.symAbi != 0
             }
@@ -175,6 +192,30 @@ class NativeHost {
         dl = expect(this.lib, "native lib")
         return dl.call0(this.symWinAvail) == 1
     }
+
+    func winOpen(title: str, url: str) -> int {
+        if !this.loaded || isNil(this.lib) || this.symWinOpen == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.callStr2(this.symWinOpen, title, url)
+    }
+
+    func srvStart(htmlDoc: str) -> int {
+        if !this.loaded || isNil(this.lib) || this.symSrvStart == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.callStr1(this.symSrvStart, htmlDoc)
+    }
+
+    func srvPort() -> int {
+        if !this.loaded || isNil(this.lib) || this.symSrvPort == 0 { return 0 }
+        dl = expect(this.lib, "native lib")
+        return dl.call0(this.symSrvPort)
+    }
+
+    func srvStop() -> int {
+        if !this.loaded || isNil(this.lib) || this.symSrvStop == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.call0(this.symSrvStop)
+    }
 }
 
 class JsEvalResult {
@@ -224,10 +265,14 @@ class FastJsRuntime {
             return JsEvalResult(true, this.engineName, raw, "", dt)
         }
         # Fallback to V8 (Node.js) when in-process JSC is not available on the host OS
-        tmpScript = path.join(file.tempDir(), "upkit_v8_" + str(os.pid()) + "_" + str(t0) + ".js")
+        tmpScript = path.join(platformTempDir(), "upkit_v8_" + str(os.pid()) + "_" + str(t0) + ".js")
         wrapped = "try { const __r = (function(){\n" + code + "\n})(); process.stdout.write(typeof __r === 'string' ? __r : JSON.stringify(__r ?? '')); } catch (e) { process.stdout.write(JSON.stringify({__error: String(e)})); }"
         file.writeAll(tmpScript, wrapped)
-        out = process.capture("node '" + tmpScript + "' 2>/dev/null")
+        cmd = "node '" + tmpScript + "' 2>/dev/null"
+        if platformCurrentOs() == "windows" {
+            cmd = "node \"" + tmpScript + "\" 2>nul"
+        }
+        out = process.capture(cmd)
         file.remove(tmpScript)
         dt = max(0, time.nowUs() - t0)
         if out.startsWith("{\"__error\":") {

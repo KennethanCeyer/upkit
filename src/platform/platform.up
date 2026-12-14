@@ -57,6 +57,8 @@ class WindowConfig {
 }
 
 func platformCurrentOs() -> str {
+    winEnv = os.env("OS").toLower()
+    if winEnv.contains("windows") || os.env("WINDIR") != "" || os.env("SYSTEMROOT") != "" || os.env("SystemRoot") != "" || file.exists("C:/Windows/System32/kernel32.dll") { return "windows" }
     raw = os.platform().toLower()
     if raw.contains("darwin") || raw.contains("mac") { return "macos" }
     if raw.contains("win") { return "windows" }
@@ -70,6 +72,30 @@ func platformIsWsl() -> bool {
         if ver.contains("microsoft") || ver.contains("wsl") { return true }
     }
     return false
+}
+
+func platformDirOf(p: str) -> str {
+    n = len(p)
+    i = n - 1
+    while i >= 0 {
+        b = p.byteAt(i)
+        if b == 47 || b == 92 {
+            if i == 0 { return "/" }
+            return p.readN(0, i).toStr()
+        }
+        i -= 1
+    }
+    return "."
+}
+
+func platformTempDir() -> str {
+    t1 = os.env("TMPDIR")
+    if t1 != "" { return t1 }
+    t2 = os.env("TEMP")
+    if t2 != "" { return t2 }
+    t3 = os.env("TMP")
+    if t3 != "" { return t3 }
+    return file.tempDir()
 }
 
 func platformConfigDir(appName: str) -> str {
