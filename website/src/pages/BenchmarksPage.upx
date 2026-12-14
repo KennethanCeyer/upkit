@@ -1,0 +1,62 @@
+import { BenchmarkChart } from '../components/BenchmarkChart.upx'
+import { CodeBlock } from '../components/CodeBlock.upx'
+import { BENCH_ENV, BENCH_FRAMEWORKS } from '../data/benchmarks.upx'
+
+export func BenchmarksPage() {
+    return <div className="section">
+        <div className="container">
+            <p className="section-eyebrow">Performance</p>
+            <h1 className="section-title">Desktop GUI Framework Benchmarks</h1>
+            <p className="section-lead">
+                Auditable measurements across 7 desktop GUI frameworks opening an identical 800x520 split-pane window on native Linux ext4 with full process-tree memory accounting.
+            </p>
+
+            <BenchmarkChart compact={false} />
+
+            <div style={{ marginTop: "48px", overflowX: "auto" }}>
+                <h2 className="section-title" style={{ fontSize: "22px" }}>Full Measured Matrix</h2>
+                <table className="docs-table tnum">
+                    <thead>
+                        <tr>
+                            <th>Framework</th>
+                            <th>Architecture</th>
+                            <th>Cold Start (1f)</th>
+                            <th>60-Frame Render</th>
+                            <th>Peak Tree RSS</th>
+                            <th>App + Runtime Size</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {BENCH_FRAMEWORKS.map((fw) => <tr key={fw.id}>
+                            <td>
+                                {fw.highlight ? <strong><code>{fw.name}</code></strong> : <code>{fw.name}</code>}
+                            </td>
+                            <td>{fw.arch}</td>
+                            <td>{fw.coldStart.toFixed(1)} ms</td>
+                            <td>{fw.render60.toFixed(1)} ms</td>
+                            <td>{fw.rss.toFixed(1)} MB</td>
+                            <td>{fw.size.toFixed(2)} MB</td>
+                        </tr>)}
+                    </tbody>
+                </table>
+                <p style={{ fontSize: "13px", color: "var(--text-tertiary)" }}>
+                    Environment: {BENCH_ENV.os}. Workload: {BENCH_ENV.workload}. {BENCH_ENV.methodology}.
+                </p>
+            </div>
+
+            <div style={{ marginTop: "48px" }}>
+                <h2 className="section-title" style={{ fontSize: "22px" }}>Reproduce Locally</h2>
+                <p className="section-lead" style={{ marginBottom: "16px" }}>
+                    Every framework's complete source code, build flags, and ext4-staged runner live in the repository under <code>benchmarks/</code>.
+                </p>
+                <CodeBlock
+                    title="shell"
+                    lang="bash"
+                    code={`git clone https://github.com/KennethanCeyer/upkit.git
+cd upkit
+python3 benchmarks/run_benchmarks.py`}
+                />
+            </div>
+        </div>
+    </div>
+}

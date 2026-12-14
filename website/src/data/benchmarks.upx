@@ -1,0 +1,119 @@
+export const BENCH_ENV = {
+    os: "Linux 5.15 (WSL2 x86_64, DISPLAY=:0 X11, native ext4 staging)",
+    workload: "Identical 800x520 split-pane window (220px 12-item sidebar + document editor pane)",
+    methodology: "1 warmup run per framework, median of 5 cold starts (1 frame), median of 3 sustained runs (60 frames)",
+    rules: [
+        "Every framework opens a real 800x520 native desktop window with a 220px sidebar (12 rows) and right editor pane, renders N frames, prints a verified completion token, and exits cleanly.",
+        "All binaries, Python scripts, and Electron dist files are staged on native Linux ext4 (/tmp/upkit-bench-stage) before timing so cross-OS DrvFs I/O does not penalize larger runtimes.",
+        "Single-process toolkits (upkit, GTK3 C, Tkinter, PyQt6, Avalonia) use kernel wait4 ru_maxrss; multi-process browser/WebView frameworks (WebKit2GTK, Electron) poll /proc every 5 ms across the full process tree so renderer and GPU helpers are counted honestly.",
+        "App + Runtime Size measures the compiled binary plus required non-OS runtime libraries (single 0.40 MB executable for upkit vs 265.04 MB electron/dist)."
+    ]
+}
+
+export const BENCH_FRAMEWORKS = [
+    {
+        id: "upkit",
+        name: "upkit",
+        arch: "up (-O3) single native binary (GTK3/Cairo)",
+        coldStart: 355.8,
+        render60: 310.0,
+        rss: 42.0,
+        size: 0.40,
+        highlight: true
+    },
+    {
+        id: "gtk3_c",
+        name: "GTK3 (C)",
+        arch: "gcc -O3 native GTK3/Cairo baseline",
+        coldStart: 329.8,
+        render60: 309.6,
+        rss: 39.4,
+        size: 0.01,
+        highlight: false
+    },
+    {
+        id: "tkinter",
+        name: "Tkinter",
+        arch: "Python 3.13 + Tk/Tcl",
+        coldStart: 314.1,
+        render60: 406.1,
+        rss: 20.9,
+        size: 35.71,
+        highlight: false
+    },
+    {
+        id: "pyqt6",
+        name: "PyQt6",
+        arch: "Python 3.13 + Qt 6.4 (XCB)",
+        coldStart: 282.1,
+        render60: 314.9,
+        rss: 49.0,
+        size: 223.29,
+        highlight: false
+    },
+    {
+        id: "webkit2gtk",
+        name: "WebKit2GTK",
+        arch: "Tauri/Wails-class WebView (C)",
+        coldStart: 999.5,
+        render60: 1236.8,
+        rss: 220.8,
+        size: 63.09,
+        highlight: false
+    },
+    {
+        id: "avalonia",
+        name: "Avalonia",
+        arch: ".NET 8 + Avalonia 11 (WPF/XAML)",
+        coldStart: 2026.3,
+        render60: 1886.2,
+        rss: 197.4,
+        size: 105.06,
+        highlight: false
+    },
+    {
+        id: "electron",
+        name: "Electron",
+        arch: "Electron 32.3 (Chromium + Node.js)",
+        coldStart: 1341.8,
+        render60: 2364.6,
+        rss: 481.2,
+        size: 265.04,
+        highlight: false
+    }
+]
+
+export const BENCH_METRICS = [
+    {
+        id: "coldStart",
+        label: "Cold Start (1f)",
+        title: "Cold Start to First Rendered Frame",
+        unit: "ms",
+        decimals: 1,
+        note: "upkit starts in 355.8 ms (3.8x faster than Electron, 2.8x faster than WebKit2GTK, 5.7x faster than Avalonia) and trails C GTK3 by 26 ms. PyQt6 (282.1 ms) and Tkinter (314.1 ms) map their first X11 frame slightly earlier on warm OS caches while shipping 35 to 223 MB runtimes."
+    },
+    {
+        id: "render60",
+        label: "60-Frame Render",
+        title: "Sustained 60-Frame Desktop Redraw",
+        unit: "ms",
+        decimals: 1,
+        note: "upkit completes 60 full split-pane redraws in 310.0 ms, effectively matching the hand-written gcc -O3 GTK3 (C) baseline (309.6 ms) and running 7.6x faster than Electron (2,364.6 ms) and 4.0x faster than WebKit2GTK (1,236.8 ms)."
+    },
+    {
+        id: "rss",
+        label: "Peak Tree RSS",
+        title: "Peak Process-Tree Memory Footprint",
+        unit: "MB",
+        decimals: 1,
+        note: "upkit stays at 42.0 MB total RSS (within 2.6 MB of raw C GTK3), using 11.5x less memory than Electron (481.2 MB) and 5.3x less than WebKit2GTK (220.8 MB). Tkinter uses the least RAM (20.9 MB) due to minimal Tk widget primitives."
+    },
+    {
+        id: "size",
+        label: "App + Runtime Size",
+        title: "Distributable Binary + Non-OS Runtime Size",
+        unit: "MB",
+        decimals: 2,
+        note: "upkit compiles to a ~405 KB (0.40 MB) self-contained single executable with zero C wrapper shared libraries, compared to 63.09 MB for WebKit2GTK, 105.06 MB for Avalonia, 223.29 MB for PyQt6, and 265.04 MB for Electron."
+    }
+]

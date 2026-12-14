@@ -1,0 +1,102 @@
+import { useState } from 'react'
+import { BENCH_ENV, BENCH_FRAMEWORKS, BENCH_METRICS } from '../data/benchmarks.upx'
+
+func getMetricValue(row, metricId) {
+    if metricId === "render60" { return row.render60 }
+    if metricId === "rss" { return row.rss }
+    if metricId === "size" { return row.size }
+    return row.coldStart
+}
+
+export func BenchmarkChart({ compact }) {
+    const [activeMetric, setActiveMetric] = useState("coldStart")
+    const [showEnv, setShowEnv] = useState(false)
+
+    let metric = BENCH_METRICS[0]
+    for (let i = 0; i < BENCH_METRICS.length; i = i + 1) {
+        if BENCH_METRICS[i].id === activeMetric {
+            metric = BENCH_METRICS[i]
+            break
+        }
+    }
+
+    const sorted = BENCH_FRAMEWORKS.slice().sort((a, b) => {
+        return getMetricValue(a, metric.id) - getMetricValue(b, metric.id)
+    })
+
+    let maxVal = 1
+    let upkitVal = 0
+    for (let i = 0; i < sorted.length; i = i + 1) {
+        const v = getMetricValue(sorted[i], metric.id)
+        if v > maxVal { maxVal = v }
+        if sorted[i].highlight { upkitVal = v }
+    }
+
+    return <div>
+        <div className="chart-toolbar">
+            <div className="tab-strip" role="tablist" aria-label="Benchmark metrics">
+                {BENCH_METRICS.map((m) => <button
+                    key={m.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={m.id === metric.id}
+                    className={m.id === metric.id ? "tab-btn is-active" : "tab-btn"}
+                    onClick={() => setActiveMetric(m.id)}
+                >
+                    {m.label}
+                </button>)}
+            </div>
+            <span className="chart-unit tnum">7 frameworks / identical 800x520 window</span>
+        </div>
+
+        <div className="chart-panel">
+            <div className="chart-meta">
+                <h3 className="chart-heading">{metric.title}</h3>
+                <span className="chart-unit tnum">Lower is better ({metric.unit})</span>
+            </div>
+
+            <div className="chart-rows">
+                {sorted.map((row) => {
+                    const val = getMetricValue(row, metric.id)
+                    const pct = Math.max(2, Math.round((val / maxVal) * 1000) / 10)
+                    let suffix = ""
+                    if !compact && !row.highlight && upkitVal > 0 {
+                        const ratio = val / upkitVal
+                        if ratio >= 10 {
+                            suffix = " (" + Math.round(ratio) + "x)"
+                        } else {
+                            suffix = " (" + ratio.toFixed(1) + "x)"
+                        }
+                    }
+                    return <div key={row.id} className={row.highlight ? "chart-row is-highlight" : "chart-row"}>
+                        <span className="chart-lang" title={row.arch}>{row.name}</span>
+                        <div className="chart-track" aria-hidden="true">
+                            <div className="chart-fill" style={{ width: pct + "%" }} />
+                        </div>
+                        <span className="chart-val tnum">
+                            {val.toFixed(metric.decimals)} {metric.unit}{suffix}
+                        </span>
+                    </div>
+                })}
+            </div>
+
+            <div className="chart-note">
+                <span>{metric.note}</span>
+                <div>
+                    <button type="button" className="code-action-btn" onClick={() => setShowEnv(!showEnv)}>
+                        <i className={showEnv ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line"} aria-hidden="true" />
+                        <span>{showEnv ? "Hide methodology & fairness rules" : "Methodology & fairness rules"}</span>
+                    </button>
+                </div>
+                {showEnv && <div>
+                    <div className="tnum">Environment: {BENCH_ENV.os}</div>
+                    <div>Workload: {BENCH_ENV.workload}</div>
+                    <div>Runs: {BENCH_ENV.methodology}</div>
+                    <ul>
+                        {BENCH_ENV.rules.map((r, idx) => <li key={idx}>{r}</li>)}
+                    </ul>
+                </div>}
+            </div>
+        </div>
+    </div>
+}

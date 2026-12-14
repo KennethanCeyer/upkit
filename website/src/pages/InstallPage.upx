@@ -1,0 +1,106 @@
+import { CodeBlock } from '../components/CodeBlock.upx'
+
+export func InstallPage({ navigate }) {
+    const go = (e, path) => {
+        e.preventDefault()
+        navigate(path)
+    }
+
+    return <div className="section">
+        <div className="container" style={{ maxWidth: "840px" }}>
+            <p className="section-eyebrow">Install</p>
+            <h1 className="section-title">Install upkit</h1>
+            <p className="section-lead">
+                upkit is written in pure up with zero C wrapper build steps. Add it to your project via upkg or clone the repository, run examples immediately, and compile standalone ~405 KB native binaries.
+            </p>
+
+            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>1. Add upkit to Your Project</h2>
+            <CodeBlock
+                title="shell"
+                lang="bash"
+                code={`# Add upkit as a dependency via upkg
+up pkg add upkit
+
+# Or install the upkit repository locally via curl
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upkit/main/install.sh | sh`}
+            />
+
+            <CodeBlock
+                title="upkg.toml"
+                lang="toml"
+                code={`[package]
+name = "my-desktop-app"
+version = "0.1.0"
+
+[dependencies]
+upkit = "../upkit"`}
+            />
+
+            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>2. Run the Native Sample App</h2>
+            <CodeBlock
+                title="shell"
+                lang="bash"
+                code={`# Run examples/notes_app.up directly during development
+up run examples/notes_app.up
+
+# Run headless E2E tests and static linter
+up test tests/
+up lint src/ tests/`}
+            />
+
+            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>3. Build a ~405 KB Self-Contained Binary</h2>
+            <p style={{ color: "var(--text-secondary)" }}>
+                Package any upkit application into a single stripped native executable with no bundled browser runtime and no external C wrapper shared library:
+            </p>
+            <CodeBlock
+                title="shell"
+                lang="bash"
+                code={`# Build a single self-contained native executable (~405 KB on Linux)
+./scripts/build_single.sh examples/notes_app.up dist/notes-app -O3
+
+# Launch the standalone executable
+./dist/notes-app`}
+            />
+
+            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>Platform System Libraries</h2>
+            <div style={{ overflowX: "auto" }}>
+                <table className="docs-table">
+                    <thead>
+                        <tr>
+                            <th>OS</th>
+                            <th>Runtime Libraries Resolved Lazily</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><code>Linux</code></td>
+                            <td>GTK3, Cairo, Pango (optional AppIndicator3, WebKit JSC)</td>
+                            <td>Pre-installed on standard Ubuntu, Fedora, and Arch desktops</td>
+                        </tr>
+                        <tr>
+                            <td><code>Windows</code></td>
+                            <td>user32.dll, gdi32.dll, dwmapi.dll, shell32.dll</td>
+                            <td>Built into Windows 10 and 11; zero extra runtime installer</td>
+                        </tr>
+                        <tr>
+                            <td><code>macOS</code></td>
+                            <td>AppKit, Foundation, CoreGraphics</td>
+                            <td>Native OS frameworks linked without bundled browser engines</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div className="btn-row" style={{ marginTop: "32px" }}>
+                <a href="/docs/native-host" className="btn-primary" onClick={(e) => go(e, "/docs/native-host")}>
+                    <span>Read Reference Docs</span>
+                    <i className="ri-arrow-right-line" aria-hidden="true" />
+                </a>
+                <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
+                    <span>Open Layout Studio</span>
+                </a>
+            </div>
+        </div>
+    </div>
+}

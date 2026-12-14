@@ -1,0 +1,264 @@
+import { useState } from 'react'
+import { AsciiHeroCanvas } from '../components/AsciiHeroCanvas.upx'
+import { CodeBlock } from '../components/CodeBlock.upx'
+import { BenchmarkChart } from '../components/BenchmarkChart.upx'
+
+const HERO_SNIPPET = `import NativeHost from upkit.platform.native_host
+
+func main() {
+    host = NativeHost("native")
+    host.setWindowIcon("docs/assets/app_icon.png")
+    tray = host.trayCreate("upkit-notes", "docs/assets/app_icon.png", "upkit Notes")
+
+    host.desktopReset()
+    host.desktopAddItem("release-notes.md", "docs/   1.4 KB", "# upkit 0.1\\nNative desktop UI in up.\\n")
+    host.desktopAddItem("upkg.toml", "root/   112 B", "[dependencies]\\nupkit = \\"../upkit\\"\\n")
+
+    host.desktopRun("Notes — upkit", "~/workspace/upkit", "dark", 920, 560, 0, "GTK3 Native   Tray Ready")
+    if tray > 0 { host.trayDestroy(tray) }
+}`
+
+const FEATURES = [
+    {
+        icon: "ri-window-line",
+        title: "Zero Browser Overhead",
+        text: "Binds directly to GTK3 + Cairo on Linux, Win32 + DWM on Windows, and AppKit on macOS through up's built-in import c ABI. Zero C wrapper files and zero GC pauses."
+    },
+    {
+        icon: "ri-palette-line",
+        title: "88 Themes & .colortheme",
+        text: "Ships mono-dark, mono-light, and 86 additional Light and Dark palettes in ThemeRegistry, with live .colortheme import/export and designAuditCss verification."
+    },
+    {
+        icon: "ri-notification-badge-line",
+        title: "Window Icons & System Tray",
+        text: "Attach taskbar and titlebar icons with setWindowIcon and run background tray indicators across AppIndicator, GtkStatusIcon, and Win32 Shell_NotifyIconW."
+    },
+    {
+        icon: "ri-layout-masonry-line",
+        title: "Layout Solvers & Widgets",
+        text: "Pure-up Flexbox, Grid, recursive SplitView, and VirtualWindow solvers paired with StateStore batching, HistoryStack undo/redo, and fuzzy uiCommandPalette."
+    },
+    {
+        icon: "ri-terminal-box-line",
+        title: "Optional PTY & FastJsRuntime",
+        text: "Opt into POSIX forkpty / Win32 ConPTY shells and in-process JavaScriptCore FTL JIT plugins only when your app needs terminal or extension scripting."
+    },
+    {
+        icon: "ri-test-tube-line",
+        title: "Headless E2E Driver",
+        text: "Mount widget trees in CI without a display server using HeadlessDriver. Simulate clicks, text input, and Mod+ shortcuts while up test enforces zero memory leaks."
+    }
+]
+
+const INSTALL_CMD = "up pkg add upkit"
+
+export func HomePage({ navigate, openStudioPreset, theme }) {
+    const [copiedInstall, setCopiedInstall] = useState(false)
+
+    const copyInstall = () => {
+        if typeof navigator !== "undefined" && navigator.clipboard {
+            navigator.clipboard.writeText(INSTALL_CMD).catch(() => {})
+        }
+        setCopiedInstall(true)
+        setTimeout(() => setCopiedInstall(false), 1600)
+    }
+
+    const go = (e, path) => {
+        e.preventDefault()
+        navigate(path)
+    }
+
+    return <div>
+        <section className="hero-wrap">
+            <AsciiHeroCanvas theme={theme} />
+            <div className="container">
+                <div className="hero-grid">
+                    <div>
+                        <p className="section-eyebrow">Cross-Platform Native GUI Toolkit</p>
+                        <h1 className="hero-title">Native desktop UI.<br />Zero browser engine.</h1>
+                        <p className="hero-desc">
+                            Compile desktop applications in up directly to GTK3/Cairo, Win32/DWM, and AppKit with zero C wrapper files, deterministic scope memory, and ~405 KB single binaries.
+                        </p>
+                        <div className="btn-row">
+                            <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>
+                                <i className="ri-download-line" aria-hidden="true" />
+                                <span>Install upkit</span>
+                            </a>
+                            <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
+                                <i className="ri-layout-masonry-line" aria-hidden="true" />
+                                <span>Layout Studio</span>
+                            </a>
+                            <a href="/docs" className="btn-secondary" onClick={(e) => go(e, "/docs")}>
+                                <i className="ri-book-open-line" aria-hidden="true" />
+                                <span>Reference Docs</span>
+                            </a>
+                        </div>
+                        <div className="install-bar">
+                            <code className="install-cmd">{INSTALL_CMD}</code>
+                            <button type="button" className="code-action-btn" onClick={copyInstall} aria-label="Copy install command">
+                                <i className={copiedInstall ? "ri-check-line" : "ri-file-copy-line"} aria-hidden="true" />
+                            </button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <CodeBlock
+                            title="examples/notes_app.up"
+                            lang="up"
+                            code={HERO_SNIPPET}
+                            actionLabel="Open in Studio"
+                            onAction={() => openStudioPreset("notes")}
+                        />
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section className="container">
+            <div className="metric-strip">
+                <div className="metric-item">
+                    <span className="metric-value tnum">0.40 MB</span>
+                    <span className="metric-label">Single native binary (vs 265.0 MB Electron)</span>
+                </div>
+                <div className="metric-item">
+                    <span className="metric-value tnum">42.0 MB</span>
+                    <span className="metric-label">Peak process-tree RSS (vs 481.2 MB Electron)</span>
+                </div>
+                <div className="metric-item">
+                    <span className="metric-value tnum">310.0 ms</span>
+                    <span className="metric-label">60-frame redraw (matches C GTK3 309.6 ms)</span>
+                </div>
+                <div className="metric-item">
+                    <span className="metric-value tnum">88</span>
+                    <span className="metric-label">Built-in Light & Dark palettes + .colortheme</span>
+                </div>
+            </div>
+        </section>
+
+        <section className="section">
+            <div className="container">
+                <p className="section-eyebrow">Architecture</p>
+                <h2 className="section-title">Direct OS bindings without wrapper bloat</h2>
+                <p className="section-lead">
+                    Write declarative layouts, native windows, tray icons, and headless tests in pure up while keeping memory footprint and startup latency near raw C.
+                </p>
+                <div className="feature-grid">
+                    {FEATURES.map((f) => <div key={f.title} className="feature-item">
+                        <i className={f.icon + " feature-icon"} aria-hidden="true" />
+                        <h3 className="feature-title">{f.title}</h3>
+                        <p className="feature-text">{f.text}</p>
+                    </div>)}
+                </div>
+            </div>
+        </section>
+
+        <section className="section section-muted">
+            <div className="container">
+                <p className="section-eyebrow">Benchmarks</p>
+                <h2 className="section-title">Measured across 7 desktop GUI frameworks</h2>
+                <p className="section-lead">
+                    Identical 800x520 split-pane window staged on native Linux ext4 with honest full process-tree memory accounting. Switch metrics to inspect cold start, redraw throughput, RSS, and bundle size.
+                </p>
+                <BenchmarkChart compact={false} />
+                <div style={{ marginTop: "24px" }}>
+                    <a href="/benchmarks" className="btn-secondary" onClick={(e) => go(e, "/benchmarks")}>
+                        <span>View full benchmark matrix</span>
+                        <i className="ri-arrow-right-line" aria-hidden="true" />
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <section className="section">
+            <div className="container">
+                <div className="showcase-grid">
+                    <div>
+                        <p className="section-eyebrow">Real-World Showcase</p>
+                        <h2 className="section-title">Built with upkit: upterm</h2>
+                        <p className="section-lead" style={{ marginBottom: "12px" }}>
+                            upterm is a cross-platform native desktop terminal for Linux, Windows, and macOS built directly on upkit's windowing, split-pane layout, theme registry, and optional PTY/JS modules.
+                        </p>
+                        <ul className="showcase-list">
+                            <li>
+                                <i className="ri-layout-column-line" aria-hidden="true" />
+                                <span>Native CSD titlebar, uiTabBar, uiSplitView, and recursive layoutComputeSplit with zero browser engine.</span>
+                            </li>
+                            <li>
+                                <i className="ri-terminal-line" aria-hidden="true" />
+                                <span>Connects to zsh, bash, PowerShell, CMD, and WSL over NativeHost POSIX forkpty and Windows ConPTY.</span>
+                            </li>
+                            <li>
+                                <i className="ri-contrast-2-line" aria-hidden="true" />
+                                <span>88 Light and Dark themes via ThemeRegistry plus custom .colortheme files and native app icon presets.</span>
+                            </li>
+                            <li>
+                                <i className="ri-flashlight-line" aria-hidden="true" />
+                                <span>Runs @ commands and user extensions in-process through FastJsRuntime (JavaScriptCore FTL JIT).</span>
+                            </li>
+                        </ul>
+                        <div className="btn-row">
+                            <a href="https://upterm.uplang.dev" className="btn-primary" target="_blank" rel="noopener noreferrer">
+                                <span>Explore upterm</span>
+                                <i className="ri-arrow-right-up-line" aria-hidden="true" />
+                            </a>
+                            <a href="https://github.com/KennethanCeyer/upterm" className="btn-secondary" target="_blank" rel="noopener noreferrer">
+                                <i className="ri-github-line" aria-hidden="true" />
+                                <span>View Source</span>
+                            </a>
+                        </div>
+                    </div>
+
+                    <div className="term-mockup" aria-label="upterm split terminal preview">
+                        <div className="term-mockup-bar">
+                            <div className="term-mockup-tabs">
+                                <span className="term-mockup-tab is-active">zsh — ~/upkit</span>
+                                <span className="term-mockup-tab">benchmarks</span>
+                            </div>
+                            <span className="tnum">GTK3 + Cairo</span>
+                        </div>
+                        <div className="term-mockup-body">
+                            <div className="term-pane">
+                                <div><span className="term-prompt">$</span> ./scripts/build_single.sh examples/notes_app.up dist/notes-app -O3</div>
+                                <div className="term-muted">built single-binary executable -&gt; dist/notes-app</div>
+                                <div style={{ marginTop: "10px" }}><span className="term-prompt">$</span> ls -lh dist/notes-app</div>
+                                <div className="tnum">-rwxr-xr-x 1 dev 405K dist/notes-app</div>
+                            </div>
+                            <div className="term-pane">
+                                <div><span className="term-prompt">$</span> up test --no-cache tests/</div>
+                                <div className="term-muted">PASS ui node tree and structural diffing (0ms)</div>
+                                <div className="term-muted">PASS native FFI host: POSIX PTY I/O (157ms)</div>
+                                <div className="term-muted">PASS headless E2E driver and audit (2ms)</div>
+                                <div style={{ marginTop: "8px" }} className="term-prompt">up test: 11 passed, 0 failed</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section className="section section-muted">
+            <div className="container">
+                <p className="section-eyebrow">Documentation</p>
+                <h2 className="section-title">Start building native apps in up</h2>
+                <div className="feature-grid">
+                    <a href="/docs/native-host" className="feature-item" onClick={(e) => go(e, "/docs/native-host")}>
+                        <i className="ri-window-2-line feature-icon" aria-hidden="true" />
+                        <h3 className="feature-title">Native Host & Windows</h3>
+                        <p className="feature-text">Open GTK3, Win32, and AppKit windows, register window icons, and package standalone ~405 KB binaries.</p>
+                    </a>
+                    <a href="/docs/layouts-widgets" className="feature-item" onClick={(e) => go(e, "/docs/layouts-widgets")}>
+                        <i className="ri-layout-grid-line feature-icon" aria-hidden="true" />
+                        <h3 className="feature-title">Layouts & Declarative Widgets</h3>
+                        <p className="feature-text">Use Flexbox, Grid, SplitView, VirtualWindow, StateStore, HistoryStack, and fuzzy uiCommandPalette.</p>
+                    </a>
+                    <a href="/playground" className="feature-item" onClick={(e) => go(e, "/playground")}>
+                        <i className="ri-sliders-line feature-icon" aria-hidden="true" />
+                        <h3 className="feature-title">Interactive Layout Studio</h3>
+                        <p className="feature-text">Experiment with split presets, sidebar width, spacing tokens, tray toggles, and live synchronized upkit code.</p>
+                    </a>
+                </div>
+            </div>
+        </section>
+    </div>
+}

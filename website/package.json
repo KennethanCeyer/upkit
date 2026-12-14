@@ -1,0 +1,16 @@
+{
+  "name": "upkit-uplang-dev",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Official upkit.uplang.dev website for the upkit cross-platform native GUI toolkit, built in .upx with React 19, uptrans/upx web bundle, and static SSR/SEO pre-rendering.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs && node scripts/serve.mjs",
+    "preview": "node scripts/serve.mjs"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}

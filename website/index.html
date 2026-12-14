@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>upkit — Native Cross-Platform GUI Toolkit in up</title>
+  <meta name="description" content="A cross-platform native GUI toolkit written in up targeting GTK3/Cairo, Win32/DWM, and AppKit with zero C wrapper files, no bundled browser engine, and ~405 KB single binaries." />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="canonical" href="https://upkit.uplang.dev/" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="upkit" />
+  <meta property="og:title" content="upkit — Native Cross-Platform GUI Toolkit in up" />
+  <meta property="og:description" content="Direct native OS bindings to GTK3/Cairo, Win32/DWM, and AppKit with zero C wrappers, 88 themes, system tray icons, and ~405 KB single binaries." />
+  <meta property="og:url" content="https://upkit.uplang.dev/" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="upkit — Native Cross-Platform GUI Toolkit in up" />
+  <meta name="twitter:description" content="Cross-platform native GUI toolkit in up with zero browser engine overhead, 88 themes, and ~405 KB single binaries." />
+  <!--SEO_EXTRA-->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/remixicon@4.6.0/fonts/remixicon.css" rel="stylesheet" />
+  <script>
+    (function(){
+      try {
+        var saved = localStorage.getItem("upkit-theme");
+        var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var theme = (saved === "light" || saved === "dark") ? saved : (dark ? "dark" : "light");
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div id="root"><!--SSR_OUTLET--></div>
+</body>
+</html>

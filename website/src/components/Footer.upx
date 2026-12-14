@@ -1,0 +1,51 @@
+const ECOSYSTEM_SITES = [
+    { label: "uplang.dev", href: "https://uplang.dev" },
+    { label: "upx.uplang.dev", href: "https://upx.uplang.dev" },
+    { label: "uptrans.uplang.dev", href: "https://uptrans.uplang.dev" },
+    { label: "upkg.uplang.dev", href: "https://upkg.uplang.dev" },
+    { label: "uplift.uplang.dev", href: "https://uplift.uplang.dev" },
+    { label: "upkit.uplang.dev", href: "https://upkit.uplang.dev", current: true },
+    { label: "upterm.uplang.dev", href: "https://upterm.uplang.dev" },
+    { label: "upped.uplang.dev", href: "https://upped.uplang.dev" },
+    { label: "upcom.uplang.dev", href: "https://upcom.uplang.dev" },
+    { label: "termrec.uplang.dev", href: "https://termrec.uplang.dev" },
+    { label: "coffee-bun.uplang.dev", href: "https://coffee-bun.uplang.dev" }
+]
+
+export func Footer({ navigate }) {
+    const go = (e, path) => {
+        e.preventDefault()
+        navigate(path)
+    }
+
+    return <footer className="site-footer">
+        <div className="footer-top">
+            <span className="footer-eco-label">up Ecosystem</span>
+            <nav className="footer-eco-links" aria-label="up ecosystem sites">
+                {ECOSYSTEM_SITES.map((site) => {
+                    if site.current {
+                        return <a key={site.label} href="/" className="is-current" onClick={(e) => go(e, "/")}>
+                            {site.label}
+                        </a>
+                    }
+                    return <a key={site.label} href={site.href} target="_blank" rel="noopener noreferrer">
+                        {site.label}
+                    </a>
+                })}
+            </nav>
+        </div>
+
+        <div className="footer-inner">
+            <div>
+                <strong>upkit</strong> — Apache-2.0. Built in .upx with uptrans web bundle.
+            </div>
+            <div className="footer-links">
+                <a href="/install" onClick={(e) => go(e, "/install")}>Install</a>
+                <a href="/docs" onClick={(e) => go(e, "/docs")}>Docs</a>
+                <a href="/benchmarks" onClick={(e) => go(e, "/benchmarks")}>Benchmarks</a>
+                <a href="/playground" onClick={(e) => go(e, "/playground")}>Layout Studio</a>
+                <a href="https://github.com/KennethanCeyer/upkit" target="_blank" rel="noopener noreferrer">GitHub</a>
+            </div>
+        </div>
+    </footer>
+}

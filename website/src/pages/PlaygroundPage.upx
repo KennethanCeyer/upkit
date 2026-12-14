@@ -1,0 +1,506 @@
+import { useEffect, useState } from 'react'
+import { CodeBlock } from '../components/CodeBlock.upx'
+
+const INITIAL_NOTES = [
+    {
+        id: "release-notes.md",
+        meta: "docs/   1.4 KB",
+        content: "# upkit 0.1 Release Notes\n\n- Native GTK3/Cairo, Win32/DWM, and AppKit windows\n- Single ~405 KB self-contained native executable\n- 88 built-in Light and Dark themes plus .colortheme\n- Zero browser engine and zero GC pauses\n"
+    },
+    {
+        id: "upkg.toml",
+        meta: "root/   112 B",
+        content: "[package]\nname = \"notes-app\"\nversion = \"0.1.0\"\n\n[dependencies]\nupkit = \"../upkit\"\n"
+    },
+    {
+        id: "shortcuts.md",
+        meta: "docs/   640 B",
+        content: "# Keyboard Shortcuts\n\nMod+N        Create new note\nMod+K        Open Command Palette\nMod+S        Save active document\nMod+Shift+L  Toggle Light and Dark theme\n"
+    },
+    {
+        id: "tray-config.up",
+        meta: "src/    420 B",
+        content: "import NativeHost from upkit.platform.native_host\n\nfunc initTray(host: NativeHost) -> int {\n    host.setWindowIcon(\"docs/assets/app_icon.png\")\n    return host.trayCreate(\"notes-app\", \"docs/assets/app_icon.png\", \"upkit Notes\")\n}\n"
+    }
+]
+
+const PALETTE_ITEMS = [
+    { id: "split-h", title: "Split Pane Horizontally", chord: "Mod+D", icon: "ri-layout-column-line", group: "Workspace" },
+    { id: "split-v", title: "Split Pane Vertically", chord: "Mod+Shift+D", icon: "ri-layout-row-line", group: "Workspace" },
+    { id: "theme", title: "Toggle Light and Dark Theme", chord: "Mod+Shift+L", icon: "ri-contrast-2-line", group: "Theme" },
+    { id: "tray", title: "Toggle System Tray Indicator", chord: "Mod+T", icon: "ri-notification-badge-line", group: "Platform" },
+    { id: "export", title: "Export Active .colortheme", chord: "Mod+E", icon: "ri-palette-line", group: "Theme" },
+    { id: "audit", title: "Run Headless Design Audit", chord: "Mod+Shift+A", icon: "ri-shield-check-line", group: "Testing" }
+]
+
+const DASHBOARD_CARDS = [
+    { id: "c1", label: "Binary Size", value: "0.40 MB", sub: "stripped -O3" },
+    { id: "c2", label: "Peak Tree RSS", value: "42.0 MB", sub: "GTK3 / Cairo" },
+    { id: "c3", label: "60-Frame Redraw", value: "310.0 ms", sub: "5.2 ms / frame" },
+    { id: "c4", label: "Theme Registry", value: "88", sub: ".colortheme ready" }
+]
+
+func escapeUpStr(s) {
+    return String(s)
+        .split("\\").join("\\\\")
+        .split("\"").join("\\\"")
+        .split("\n").join("\\n")
+}
+
+func formatBytes(text) {
+    const n = text.length
+    if n >= 1024 {
+        return (n / 1024).toFixed(1) + " KB"
+    }
+    return n + " B"
+}
+
+func fuzzyMatch(text, query) {
+    const q = query.trim().toLowerCase()
+    if q === "" { return true }
+    const hay = text.toLowerCase()
+    if hay.indexOf(q) >= 0 { return true }
+    let qi = 0
+    for (let i = 0; i < hay.length && qi < q.length; i = i + 1) {
+        if hay[i] === q[qi] { qi = qi + 1 }
+    }
+    return qi === q.length
+}
+
+func generateUpCode(preset, sidebarWidth, density, previewTheme, showTray, showStatus, notes, paletteQuery) {
+    const modeStr = previewTheme === "dark" ? "dark" : "light"
+    const statusText = showStatus
+        ? ("GTK3 Native   Sidebar " + sidebarWidth + "px   Gap " + density + "px" + (showTray ? "   Tray Ready" : ""))
+        : ""
+
+    if preset === "palette" {
+        return [
+            "import NativeHost from upkit.platform.native_host",
+            "import PaletteItem, uiColumn, uiHeading, uiTextInput, uiSplitView, uiCommandPalette from upkit.widgets.widgets",
+            "",
+            "func buildCommandStudio() -> UiNode {",
+            "    items = [",
+            "        PaletteItem(\"split-h\", \"Split Pane Horizontally\", \"Mod+D\", \"ri-layout-column-line\", \"Workspace\"),",
+            "        PaletteItem(\"split-v\", \"Split Pane Vertically\", \"Mod+Shift+D\", \"ri-layout-row-line\", \"Workspace\"),",
+            "        PaletteItem(\"theme\", \"Toggle Light and Dark Theme\", \"Mod+Shift+L\", \"ri-contrast-2-line\", \"Theme\"),",
+            "        PaletteItem(\"audit\", \"Run Headless Design Audit\", \"Mod+Shift+A\", \"ri-shield-check-line\", \"Testing\")",
+            "    ]",
+            "    sidebar = uiColumn(\"navPane\", " + density + ")",
+            "    launcher = uiColumn(\"palettePane\", " + density + ")",
+            "    launcher.addChild(uiHeading(\"pTitle\", 2, \"Command Palette\"))",
+            "    launcher.addChild(uiTextInput(\"palQ\", \"" + escapeUpStr(paletteQuery) + "\", \"Type a command...\", \"pal:query\"))",
+            "    launcher.addChild(uiCommandPalette(\"cmdPal\", true, \"" + escapeUpStr(paletteQuery) + "\", items, \"pal:run\"))",
+            "    ratio = " + (sidebarWidth / 920).toFixed(2),
+            "    return uiSplitView(\"mainSplit\", \"horizontal\", ratio, sidebar, launcher)",
+            "}",
+            "",
+            "func main() {",
+            "    host = NativeHost(\"native\")",
+            "    host.setWindowIcon(\"docs/assets/app_icon.png\")",
+            showTray ? "    tray = host.trayCreate(\"upkit-palette\", \"docs/assets/app_icon.png\", \"Command Palette\")" : "    # System tray disabled",
+            "    host.desktopRun(\"Command Palette — upkit\", \"~/workspace\", \"" + modeStr + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")",
+            showTray ? "    if tray > 0 { host.trayDestroy(tray) }" : "",
+            "}"
+        ].filter((line) => line !== "").join("\n")
+    }
+
+    if preset === "dashboard" {
+        return [
+            "import Rect, LayoutItem, FlexDirection, JustifyContent, AlignItems, layoutComputeFlex, layoutComputeGrid from upkit.core.layout",
+            "import NativeHost from upkit.platform.native_host",
+            "",
+            "func computeDashboardLayout() {",
+            "    bounds = Rect(0.0, 0.0, 920.0, 560.0)",
+            "    items = [",
+            "        LayoutItem(\"sidebar\", " + sidebarWidth + ".0, 0.0, 160.0, 320.0, 560.0),",
+            "        LayoutItem(\"content\", 400.0, 1.0, 320.0, 0.0, 560.0)",
+            "    ]",
+            "    flexBoxes = layoutComputeFlex(bounds, FlexDirection.Row, JustifyContent.Start, AlignItems.Stretch, 1.0, items)",
+            "    gridBounds = flexBoxes[1].rect",
+            "    cards = layoutComputeGrid(gridBounds, 2, 112.0, " + density + ".0, " + density + ".0, [\"c1\", \"c2\", \"c3\", \"c4\"])",
+            "    print(\"sidebar width:\", flexBoxes[0].rect.width, \"| cards:\", len(cards))",
+            "}",
+            "",
+            "func main() {",
+            "    computeDashboardLayout()",
+            "    host = NativeHost(\"native\")",
+            "    host.setWindowIcon(\"docs/assets/app_icon.png\")",
+            showTray ? "    tray = host.trayCreate(\"upkit-dash\", \"docs/assets/app_icon.png\", \"Dashboard Grid\")" : "    # System tray disabled",
+            "    host.desktopRun(\"Dashboard Grid — upkit\", \"~/workspace\", \"" + modeStr + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")",
+            showTray ? "    if tray > 0 { host.trayDestroy(tray) }" : "",
+            "}"
+        ].filter((line) => line !== "").join("\n")
+    }
+
+    const lines = [
+        "import NativeHost from upkit.platform.native_host",
+        "",
+        "# Layout tokens: sidebar=" + sidebarWidth + "px, density=" + density + "px, theme=" + modeStr,
+        "func main() {",
+        "    host = NativeHost(\"native\")",
+        "    host.setWindowIcon(\"docs/assets/app_icon.png\")"
+    ]
+    if showTray {
+        lines.push("    tray = host.trayCreate(\"upkit-notes\", \"docs/assets/app_icon.png\", \"upkit Notes\")")
+    }
+    lines.push("")
+    lines.push("    host.desktopReset()")
+    for (let i = 0; i < notes.length; i = i + 1) {
+        const n = notes[i]
+        const previewSnippet = n.content.length > 96 ? n.content.slice(0, 96) + "..." : n.content
+        lines.push("    host.desktopAddItem(\"" + escapeUpStr(n.id) + "\", \"" + escapeUpStr(n.meta) + "\", \"" + escapeUpStr(previewSnippet) + "\")")
+    }
+    lines.push("")
+    lines.push("    host.desktopRun(\"Notes — upkit\", \"~/workspace/upkit\", \"" + modeStr + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")")
+    if showTray {
+        lines.push("    if tray > 0 { host.trayDestroy(tray) }")
+    }
+    lines.push("}")
+    return lines.join("\n")
+}
+
+export func PlaygroundPage({ initialPreset, appTheme }) {
+    const [preset, setPreset] = useState(initialPreset || "notes")
+    const [sidebarWidth, setSidebarWidth] = useState(220)
+    const [density, setDensity] = useState(12)
+    const [previewTheme, setPreviewTheme] = useState(appTheme === "dark" ? "dark" : "light")
+    const [showTray, setShowTray] = useState(true)
+    const [showStatus, setShowStatus] = useState(true)
+    const [notes, setNotes] = useState(INITIAL_NOTES)
+    const [activeNoteIdx, setActiveNoteIdx] = useState(0)
+    const [paletteQuery, setPaletteQuery] = useState("split")
+    const [lastAction, setLastAction] = useState("Ready")
+
+    useEffect(() => {
+        if initialPreset {
+            setPreset(initialPreset)
+        }
+    }, [initialPreset])
+
+    useEffect(() => {
+        if appTheme === "dark" || appTheme === "light" {
+            setPreviewTheme(appTheme)
+        }
+    }, [appTheme])
+
+    const activeNote = notes[activeNoteIdx] || notes[0]
+
+    const updateActiveNote = (nextText) => {
+        setNotes((prev) => prev.map((item, idx) => {
+            if idx !== activeNoteIdx { return item }
+            const dirPrefix = item.meta.split(" ")[0] || "notes/"
+            return {
+                id: item.id,
+                meta: dirPrefix + "   " + formatBytes(nextText),
+                content: nextText
+            }
+        }))
+    }
+
+    const addNewNote = () => {
+        const nextNum = notes.length + 1
+        const newNote = {
+            id: "note-" + nextNum + ".md",
+            meta: "notes/   36 B",
+            content: "# New Note " + nextNum + "\n\nEdited live in Layout Studio.\n"
+        }
+        setNotes((prev) => prev.concat([newNote]))
+        setActiveNoteIdx(notes.length)
+        setLastAction("Created " + newNote.id)
+    }
+
+    const filteredPalette = PALETTE_ITEMS.filter((item) => {
+        return fuzzyMatch(item.title + " " + item.group, paletteQuery)
+    })
+
+    const contentWidth = Math.max(320, 920 - sidebarWidth - 1)
+    const cardWidth = Math.floor((contentWidth - density * 3) / 2)
+
+    const liveCode = generateUpCode(
+        preset,
+        sidebarWidth,
+        density,
+        previewTheme,
+        showTray,
+        showStatus,
+        notes,
+        paletteQuery
+    )
+
+    const padStr = density + "px"
+    const gapStr = Math.max(4, Math.floor(density * 0.65)) + "px"
+
+    const winTitle = preset === "palette"
+        ? "Command Palette — upkit"
+        : preset === "dashboard"
+            ? "Dashboard Grid — upkit"
+            : "Notes — upkit"
+
+    return <div className="section">
+        <div className="container">
+            <p className="section-eyebrow">Layout Studio</p>
+            <h1 className="section-title">Native Layout & Theme Token Playground</h1>
+            <p className="section-lead">
+                Adjust layout presets, sidebar width, spacing tokens, and window chrome completely client-side. Edit notes directly in the preview window and watch the synchronized upkit .up source update live.
+            </p>
+
+            <div className="pg-presets" role="tablist" aria-label="Layout presets">
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={preset === "notes"}
+                    className={preset === "notes" ? "preset-pill is-active" : "preset-pill"}
+                    onClick={() => setPreset("notes")}
+                >
+                    Notes Split App
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={preset === "palette"}
+                    className={preset === "palette" ? "preset-pill is-active" : "preset-pill"}
+                    onClick={() => setPreset("palette")}
+                >
+                    Command Palette
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={preset === "dashboard"}
+                    className={preset === "dashboard" ? "preset-pill is-active" : "preset-pill"}
+                    onClick={() => setPreset("dashboard")}
+                >
+                    Dashboard Grid
+                </button>
+            </div>
+
+            <div className="studio-controls">
+                <div className="studio-control-group">
+                    <div className="studio-field">
+                        <label htmlFor="sidebar-range">Sidebar</label>
+                        <input
+                            id="sidebar-range"
+                            type="range"
+                            min="160"
+                            max="320"
+                            step="10"
+                            value={sidebarWidth}
+                            onChange={(e) => setSidebarWidth(Number(e.target.value))}
+                            className="studio-range"
+                        />
+                        <span className="tnum" style={{ fontFamily: "var(--font-mono)", fontSize: "12px" }}>{sidebarWidth}px</span>
+                    </div>
+
+                    <div className="tab-strip" role="group" aria-label="Density spacing">
+                        <button type="button" className={density === 8 ? "tab-btn is-active" : "tab-btn"} onClick={() => setDensity(8)}>
+                            8px
+                        </button>
+                        <button type="button" className={density === 12 ? "tab-btn is-active" : "tab-btn"} onClick={() => setDensity(12)}>
+                            12px
+                        </button>
+                        <button type="button" className={density === 16 ? "tab-btn is-active" : "tab-btn"} onClick={() => setDensity(16)}>
+                            16px
+                        </button>
+                    </div>
+
+                    <div className="tab-strip" role="group" aria-label="Window preview theme">
+                        <button type="button" className={previewTheme === "dark" ? "tab-btn is-active" : "tab-btn"} onClick={() => setPreviewTheme("dark")}>
+                            Mono Dark
+                        </button>
+                        <button type="button" className={previewTheme === "light" ? "tab-btn is-active" : "tab-btn"} onClick={() => setPreviewTheme("light")}>
+                            Mono Light
+                        </button>
+                    </div>
+                </div>
+
+                <div className="studio-control-group">
+                    <button
+                        type="button"
+                        className={showTray ? "studio-toggle is-on" : "studio-toggle"}
+                        onClick={() => setShowTray(!showTray)}
+                        aria-pressed={showTray}
+                    >
+                        <i className="ri-notification-badge-line" aria-hidden="true" />
+                        <span>System Tray</span>
+                    </button>
+                    <button
+                        type="button"
+                        className={showStatus ? "studio-toggle is-on" : "studio-toggle"}
+                        onClick={() => setShowStatus(!showStatus)}
+                        aria-pressed={showStatus}
+                    >
+                        <i className="ri-layout-bottom-line" aria-hidden="true" />
+                        <span>Status Bar</span>
+                    </button>
+                </div>
+            </div>
+
+            <div className="studio-split">
+                <div className="native-win" data-preview-theme={previewTheme} aria-label="Interactive native window preview">
+                    <div className="native-headerbar">
+                        <div className="native-header-left">
+                            <span className="native-app-icon">uk</span>
+                            <span className="native-title">{winTitle}</span>
+                            <span className="native-path">~/workspace/upkit</span>
+                        </div>
+                        <div className="native-header-right">
+                            {showTray && <span className="native-tray-pill" title="upkit Notes — All files synced">
+                                <i className="ri-checkbox-blank-circle-fill" style={{ fontSize: "7px" }} aria-hidden="true" />
+                                <span>Tray</span>
+                            </span>}
+                            <span className="native-win-btns" aria-hidden="true">
+                                <i className="ri-subtract-line" />
+                                <i className="ri-checkbox-blank-line" />
+                                <i className="ri-close-line" />
+                            </span>
+                        </div>
+                    </div>
+
+                    <div className="native-body">
+                        <aside className="native-sidebar" style={{ width: sidebarWidth + "px" }}>
+                            <div className="native-sidebar-head">
+                                <span>{preset === "notes" ? "Workspace" : "Sections"}</span>
+                                {preset === "notes" && <button type="button" className="native-sidebar-btn" onClick={addNewNote} title="Add note">
+                                    <i className="ri-add-line" aria-hidden="true" />
+                                    <span>New</span>
+                                </button>}
+                            </div>
+
+                            {preset === "notes" && <div className="native-list" style={{ padding: padStr, gap: gapStr }}>
+                                {notes.map((n, idx) => <button
+                                    key={n.id}
+                                    type="button"
+                                    className={idx === activeNoteIdx ? "native-item is-active" : "native-item"}
+                                    style={{ padding: Math.max(6, Math.floor(density * 0.65)) + "px " + Math.max(8, Math.floor(density * 0.85)) + "px" }}
+                                    onClick={() => {
+                                        setActiveNoteIdx(idx)
+                                        setLastAction("Opened " + n.id)
+                                    }}
+                                >
+                                    <span className="native-item-name">{n.id}</span>
+                                    <span className="native-item-meta tnum">{n.meta}</span>
+                                </button>)}
+                            </div>}
+
+                            {preset === "palette" && <div className="native-list" style={{ padding: padStr, gap: gapStr }}>
+                                {["Workspace", "Theme", "Platform", "Testing"].map((grp) => <button
+                                    key={grp}
+                                    type="button"
+                                    className={paletteQuery.toLowerCase() === grp.toLowerCase() ? "native-item is-active" : "native-item"}
+                                    style={{ padding: Math.max(6, Math.floor(density * 0.65)) + "px " + Math.max(8, Math.floor(density * 0.85)) + "px" }}
+                                    onClick={() => {
+                                        setPaletteQuery(grp)
+                                        setLastAction("Filtered by " + grp)
+                                    }}
+                                >
+                                    <span className="native-item-name">{grp}</span>
+                                    <span className="native-item-meta">Filter actions</span>
+                                </button>)}
+                            </div>}
+
+                            {preset === "dashboard" && <div className="native-list" style={{ padding: padStr, gap: gapStr }}>
+                                {["Overview", "Memory Tree", "Render Queue", "Theme Audit"].map((sec, idx) => <button
+                                    key={sec}
+                                    type="button"
+                                    className={idx === 0 ? "native-item is-active" : "native-item"}
+                                    style={{ padding: Math.max(6, Math.floor(density * 0.65)) + "px " + Math.max(8, Math.floor(density * 0.85)) + "px" }}
+                                    onClick={() => setLastAction("Focused " + sec)}
+                                >
+                                    <span className="native-item-name">{sec}</span>
+                                    <span className="native-item-meta tnum">x=0 w={sidebarWidth}px</span>
+                                </button>)}
+                            </div>}
+                        </aside>
+
+                        <div className="native-content">
+                            {preset === "notes" && <>
+                                <div className="native-editor-bar">
+                                    <span>{activeNote.id}</span>
+                                    <span className="tnum">{activeNote.content.split("\n").length} lines / {formatBytes(activeNote.content)}</span>
+                                </div>
+                                <textarea
+                                    className="native-textarea"
+                                    style={{ padding: padStr }}
+                                    value={activeNote.content}
+                                    onChange={(e) => updateActiveNote(e.target.value)}
+                                    spellCheck={false}
+                                    aria-label="Live note content editor"
+                                />
+                            </>}
+
+                            {preset === "palette" && <div className="native-palette-box">
+                                <div className="native-palette-input-row">
+                                    <i className="ri-search-line" aria-hidden="true" />
+                                    <input
+                                        type="text"
+                                        className="native-palette-input"
+                                        value={paletteQuery}
+                                        onChange={(e) => setPaletteQuery(e.target.value)}
+                                        placeholder="Type to fuzzy-filter commands..."
+                                        aria-label="Command palette query"
+                                    />
+                                    {paletteQuery !== "" && <button
+                                        type="button"
+                                        className="native-sidebar-btn"
+                                        onClick={() => setPaletteQuery("")}
+                                    >
+                                        Clear
+                                    </button>}
+                                </div>
+                                <div className="native-palette-list" style={{ padding: padStr, gap: gapStr }}>
+                                    {filteredPalette.map((item, idx) => <button
+                                        key={item.id}
+                                        type="button"
+                                        className={idx === 0 ? "native-palette-row is-active" : "native-palette-row"}
+                                        style={{ padding: Math.max(8, Math.floor(density * 0.75)) + "px " + padStr }}
+                                        onClick={() => setLastAction("Dispatched " + item.id)}
+                                    >
+                                        <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                                            <i className={item.icon} aria-hidden="true" />
+                                            <span>{item.title}</span>
+                                        </span>
+                                        <span className="native-kbd">{item.chord}</span>
+                                    </button>)}
+                                    {filteredPalette.length === 0 && <div style={{ padding: padStr, fontFamily: "var(--font-mono)", fontSize: "12px", opacity: 0.7 }}>
+                                        No commands matched "{paletteQuery}".
+                                    </div>}
+                                </div>
+                            </div>}
+
+                            {preset === "dashboard" && <div style={{ padding: padStr }}>
+                                <div className="native-grid" style={{ gap: padStr }}>
+                                    {DASHBOARD_CARDS.map((card, idx) => {
+                                        const col = idx % 2
+                                        const row = Math.floor(idx / 2)
+                                        const x = sidebarWidth + 1 + density + col * (cardWidth + density)
+                                        const y = density + row * (112 + density)
+                                        return <div key={card.id} className="native-grid-card" style={{ padding: padStr }}>
+                                            <span className="native-grid-label">{card.label}</span>
+                                            <span className="native-grid-val tnum">{card.value}</span>
+                                            <span className="native-grid-rect tnum">
+                                                Rect({x}, {y}, {cardWidth}, 112)
+                                            </span>
+                                        </div>
+                                    })}
+                                </div>
+                            </div>}
+                        </div>
+                    </div>
+
+                    {showStatus && <div className="native-statusbar tnum">
+                        <span>GTK3 Native / {previewTheme === "dark" ? "mono-dark" : "mono-light"}</span>
+                        <span>Sidebar {sidebarWidth}px / Gap {density}px / {showTray ? "Tray Ready" : "No Tray"} / {lastAction}</span>
+                    </div>}
+                </div>
+
+                <div className="studio-code-pane">
+                    <CodeBlock
+                        title={preset === "notes" ? "notes_app.up (live)" : preset === "palette" ? "palette_app.up (live)" : "dashboard_grid.up (live)"}
+                        lang="up"
+                        code={liveCode}
+                    />
+                </div>
+            </div>
+        </div>
+    </div>
+}
