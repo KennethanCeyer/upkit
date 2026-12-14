@@ -384,6 +384,7 @@ typedef struct {
     int app_icon_preset; /* 0=up-mark, 1=terminal-box, 2=window, 3=ubuntu */
     char custom_icon_path[512];
     char initial_cwd[512];
+    char config_path[512];
 
     int alt_hints_visible;
     int at_bar_open;
@@ -2525,6 +2526,44 @@ static int up_close_active_pane(void) {
     return up_win_close_active_pane(up_active_win());
 }
 
+static const char* up_app_icon_name(int preset) {
+    if (preset == 1) return "terminal-box";
+    if (preset == 2) return "window";
+    if (preset == 3) return "ubuntu";
+    return "up-mark";
+}
+
+/* Persist user preferences (defaultShellId, themeId, appIcon, fontSize) immediately to config.json */
+static void up_app_persist_prefs(void) {
+    if (!g_app.config_path[0]) return;
+    char dir[512];
+    snprintf(dir, sizeof(dir), "%s", g_app.config_path);
+    for (size_t i = 0; dir[i]; i++) {
+        if ((dir[i] == '/' || dir[i] == '\\') && i > 0) {
+            char saved = dir[i];
+            dir[i] = '\0';
+#if defined(UPKIT_WINDOWS)
+            if (!(i == 2 && dir[1] == ':')) CreateDirectoryA(dir, NULL);
+#else
+            (void)mkdir(dir, 0755);
+#endif
+            dir[i] = saved;
+        }
+    }
+    const char* sh_id = (g_app.default_shell >= 0 && g_app.default_shell < g_app.shell_count)
+                        ? g_app.shells[g_app.default_shell].id : "";
+    const char* th_id = (g_app.active_theme >= 0 && g_app.active_theme < g_app.theme_count)
+                        ? g_app.themes[g_app.active_theme].id : "mono-dark";
+    const char* ic_id = up_app_icon_name(g_app.app_icon_preset);
+    int fs = g_app.font_size >= 9 ? g_app.font_size : 13;
+
+    FILE* f = fopen(g_app.config_path, "wb");
+    if (!f) return;
+    fprintf(f, "{\"defaultShellId\":\"%s\",\"themeId\":\"%s\",\"appIcon\":\"%s\",\"fontSize\":%d}\n",
+            sh_id, th_id, ic_id, fs);
+    fclose(f);
+}
+
 static void up_apply_theme_idx(int idx) {
     if (idx < 0 || idx >= g_app.theme_count) return;
     const UpTheme* old_t = up_cur_theme();
@@ -2550,6 +2589,7 @@ static void up_apply_theme_idx(int idx) {
             }
         }
     }
+    up_app_persist_prefs();
 }
 
 static int up_select_theme_by_id(const char* id) {

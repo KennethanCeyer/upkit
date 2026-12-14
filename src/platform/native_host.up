@@ -61,6 +61,11 @@ class NativeHost {
     symAppSetTheme: int
     symAppSetIcon: int
     symAppSetCwd: int
+    symAppSetConfigPath: int
+    symAppGetDefaultShell: int
+    symAppGetTheme: int
+    symAppGetIcon: int
+    symAppGetFontSize: int
     symAppRun: int
     symAppSmoke: int
     symAppCapture: int
@@ -98,6 +103,11 @@ class NativeHost {
         this.symAppSetTheme = 0
         this.symAppSetIcon = 0
         this.symAppSetCwd = 0
+        this.symAppSetConfigPath = 0
+        this.symAppGetDefaultShell = 0
+        this.symAppGetTheme = 0
+        this.symAppGetIcon = 0
+        this.symAppGetFontSize = 0
         this.symAppRun = 0
         this.symAppSmoke = 0
         this.symAppCapture = 0
@@ -151,6 +161,11 @@ class NativeHost {
         this.symAppSetTheme = dl.sym("upkit_app_set_theme")
         this.symAppSetIcon = dl.sym("upkit_app_set_app_icon")
         this.symAppSetCwd = dl.sym("upkit_app_set_cwd")
+        this.symAppSetConfigPath = dl.sym("upkit_app_set_config_path")
+        this.symAppGetDefaultShell = dl.sym("upkit_app_get_default_shell")
+        this.symAppGetTheme = dl.sym("upkit_app_get_theme")
+        this.symAppGetIcon = dl.sym("upkit_app_get_app_icon")
+        this.symAppGetFontSize = dl.sym("upkit_app_get_font_size")
         this.symAppRun = dl.sym("upkit_app_run")
         this.symAppSmoke = dl.sym("upkit_app_smoke_test")
         this.symAppCapture = dl.sym("upkit_app_capture_e2e")
@@ -292,6 +307,36 @@ class NativeHost {
         if !this.loaded || isNil(this.lib) || this.symAppSetCwd == 0 { return -1 }
         dl = expect(this.lib, "native lib")
         return dl.callStr1(this.symAppSetCwd, cwd)
+    }
+
+    func appSetConfigPath(cfgPath: str) -> int {
+        if !this.loaded || isNil(this.lib) || this.symAppSetConfigPath == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.callStr1(this.symAppSetConfigPath, cfgPath)
+    }
+
+    func appGetDefaultShell() -> str {
+        if !this.loaded || isNil(this.lib) || this.symAppGetDefaultShell == 0 { return "" }
+        dl = expect(this.lib, "native lib")
+        return dl.call0Str(this.symAppGetDefaultShell)
+    }
+
+    func appGetTheme() -> str {
+        if !this.loaded || isNil(this.lib) || this.symAppGetTheme == 0 { return "" }
+        dl = expect(this.lib, "native lib")
+        return dl.call0Str(this.symAppGetTheme)
+    }
+
+    func appGetAppIcon() -> int {
+        if !this.loaded || isNil(this.lib) || this.symAppGetIcon == 0 { return 0 }
+        dl = expect(this.lib, "native lib")
+        return dl.call0(this.symAppGetIcon)
+    }
+
+    func appGetFontSize() -> int {
+        if !this.loaded || isNil(this.lib) || this.symAppGetFontSize == 0 { return 13 }
+        dl = expect(this.lib, "native lib")
+        return dl.call0(this.symAppGetFontSize)
     }
 
     func appRun(title: str) -> int {

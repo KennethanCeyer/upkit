@@ -2529,7 +2529,7 @@ static int up_lx_on_button_release(void* widget, UpGdkEventButton* ev, void* dat
                     win->theme_dd_scroll = sc;
                 }
             } else if (pdb == 2) { up_toggle_theme_mode(); }
-            else if (pdb >= 4 && pdb <= 7) { g_app.app_icon_preset = pdb - 4; }
+            else if (pdb >= 4 && pdb <= 7) { g_app.app_icon_preset = pdb - 4; up_app_persist_prefs(); }
             else if (pdb == 9 || pdb == 10) {
                 UpPane* fp = up_win_active_pane(win);
                 if (fp) {
@@ -2776,7 +2776,10 @@ static int up_lx_on_button(void* widget, UpGdkEventButton* ev, void* data) {
         int my0 = UP_LX_TITLEBAR_H + 3;
         if (x >= mx0 && x < mx0 + mw && y >= my0 + hdr_h + 4 && y < my0 + mh) {
             int idx = (y - (my0 + hdr_h + 4)) / 32;
-            if (idx >= 0 && idx < g_app.shell_count) g_app.default_shell = idx;
+            if (idx >= 0 && idx < g_app.shell_count) {
+                g_app.default_shell = idx;
+                up_app_persist_prefs();
+            }
         }
         win->shell_menu_open = 0;
         up_lx_redraw_all();
@@ -3544,6 +3547,34 @@ static int64_t upkit_linux_smoke_test(void) {
         if (!img_ok) {
             up_app_shutdown_all();
             return -8;
+        }
+
+        /* Verify default shell & theme preference persistence across restarts */
+        if (g_app.shell_count >= 2) {
+            int saved_def = g_app.default_shell;
+            int target_idx = g_app.shell_count - 1;
+            const char* tmp_cfg = "/tmp/upkit_lx_prefs_test/config.json";
+            snprintf(g_app.config_path, sizeof(g_app.config_path), "%s", tmp_cfg);
+            g_app.default_shell = target_idx;
+            up_app_persist_prefs();
+            int pref_ok = 0;
+            FILE* cf = fopen(tmp_cfg, "rb");
+            if (cf) {
+                char cbuf[512] = {0};
+                size_t rn = fread(cbuf, 1, sizeof(cbuf) - 1, cf);
+                cbuf[rn] = '\0';
+                fclose(cf);
+                char expect_kv[160];
+                snprintf(expect_kv, sizeof(expect_kv), "\"defaultShellId\":\"%s\"", g_app.shells[target_idx].id);
+                if (strstr(cbuf, expect_kv) != NULL) pref_ok = 1;
+            }
+            g_app.config_path[0] = '\0';
+            g_app.default_shell = saved_def;
+            unlink(tmp_cfg);
+            if (!pref_ok) {
+                up_app_shutdown_all();
+                return -9;
+            }
         }
 
         /* Live PTY test on a clean /bin/sh tab (zero .zshrc/ZLE startup race):

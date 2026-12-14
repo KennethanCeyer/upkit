@@ -32,6 +32,7 @@
   #include <signal.h>
   #include <pthread.h>
   #include <sys/ioctl.h>
+  #include <sys/stat.h>
   #include <sys/wait.h>
   #include <util.h>
   #include <termios.h>
@@ -45,6 +46,7 @@
   #include <signal.h>
   #include <pthread.h>
   #include <sys/ioctl.h>
+  #include <sys/stat.h>
   #include <sys/wait.h>
   #include <pty.h>
   #include <termios.h>
@@ -836,6 +838,34 @@ UPKIT_EXPORT int64_t upkit_app_set_app_icon(int64_t preset, const char* custom_p
         g_app.custom_icon_path[0] = '\0';
     }
     return 0;
+}
+
+UPKIT_EXPORT int64_t upkit_app_set_config_path(const char* cfg_path) {
+    if (cfg_path && cfg_path[0]) snprintf(g_app.config_path, sizeof(g_app.config_path), "%s", cfg_path);
+    else g_app.config_path[0] = '\0';
+    return 0;
+}
+
+UPKIT_EXPORT const char* upkit_app_get_default_shell(void) {
+    if (g_app.default_shell >= 0 && g_app.default_shell < g_app.shell_count) {
+        return g_app.shells[g_app.default_shell].id;
+    }
+    return "";
+}
+
+UPKIT_EXPORT const char* upkit_app_get_theme(void) {
+    if (g_app.active_theme >= 0 && g_app.active_theme < g_app.theme_count) {
+        return g_app.themes[g_app.active_theme].id;
+    }
+    return "mono-dark";
+}
+
+UPKIT_EXPORT int64_t upkit_app_get_app_icon(void) {
+    return (int64_t)g_app.app_icon_preset;
+}
+
+UPKIT_EXPORT int64_t upkit_app_get_font_size(void) {
+    return (int64_t)(g_app.font_size >= 9 ? g_app.font_size : 13);
 }
 
 UPKIT_EXPORT int64_t upkit_app_run(const char* title) {

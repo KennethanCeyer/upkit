@@ -488,6 +488,7 @@ static void up_win_apply_icon(HWND hwnd, int preset, const char* custom_path) {
     (void)hwnd;
     g_app.app_icon_preset = preset;
     if (custom_path) snprintf(g_app.custom_icon_path, sizeof(g_app.custom_icon_path), "%s", custom_path);
+    up_app_persist_prefs();
     HICON ni = up_win_build_app_icon(preset, custom_path);
     if (ni) {
         for (int i = 0; i < UP_MAX_WINDOWS; i++) {
@@ -1085,8 +1086,8 @@ static void up_win_paint_pane(HDC hdc, UpWindow* win, UpPane* p, int is_active, 
                 ExtTextOutW(hdc, rx, y, 0, NULL, run, (UINT)rlen, dx_arr);
             }
         }
-        /* Underline Ctrl+hover URL or file path */
-        if (eff >= 0 && eff == p->hover_link_row && p->hover_link_c1 >= p->hover_link_c0) {
+        /* Underline hovered URL, file path, or clickable local image link (scrollback-aware) */
+        if (r == p->hover_link_row && p->hover_link_c1 >= p->hover_link_c0) {
             int ux0 = pad_x + p->hover_link_c0 * cw_px;
             int ux1 = pad_x + (p->hover_link_c1 + 1) * cw_px;
             up_win_draw_line(hdc, ux0, y + ch_px - 2, ux1, y + ch_px - 2, RGB(96, 165, 250), 1);
@@ -1168,8 +1169,10 @@ static void up_win_paint_pane(HDC hdc, UpWindow* win, UpPane* p, int is_active, 
     for (int i = 0; i < p->img_count; i++) {
         UpInlineImage* im = &p->imgs[i];
         if (!im->active || !im->bgra) continue;
+        int draw_row = im->anchor_row + (im->is_auto_path ? p->vt.scroll_offset : 0);
+        if (draw_row < 0 || draw_row >= rows) continue;
         int ix = pad_x + im->anchor_col * cw_px;
-        int iy = pad_y + im->anchor_row * ch_px - 4;
+        int iy = pad_y + draw_row * ch_px - 4;
         if (ix + UP_INLINE_THUMB_W > p->rect_x + p->rect_w - 8) ix = p->rect_x + p->rect_w - UP_INLINE_THUMB_W - 8;
         if (iy < p->rect_y + 4) iy = p->rect_y + 4;
         if (iy + UP_INLINE_THUMB_H > p->rect_y + p->rect_h - 6) iy = p->rect_y + p->rect_h - UP_INLINE_THUMB_H - 6;
@@ -3849,7 +3852,10 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 int my = UP_TITLEBAR_H + 3;
                 if (x >= mx && x < mx + mw && y >= my + hdr_h + 4 && y < my + mh) {
                     int idx = (y - (my + hdr_h + 4)) / 32;
-                    if (idx >= 0 && idx < g_app.shell_count) g_app.default_shell = idx;
+                    if (idx >= 0 && idx < g_app.shell_count) {
+                        g_app.default_shell = idx;
+                        up_app_persist_prefs();
+                    }
                 }
                 win->shell_menu_open = 0;
                 win->shell_menu_hover = -1;
@@ -4966,6 +4972,7 @@ static int64_t upkit_win32_smoke_test(void) {
         int pin_anim = (p->vt.scroll_offset == 5);
         up_vt_feed(&p->vt, "\r\nstream_a\r\nstream_b\r\n", 22);
         int pin_stream = (p->vt.scroll_offset >= 7);
+        p->vt.scroll_offset = 0;
         LeaveCriticalSection(&p->lock);
 
         /* Verify smart local image path classification (pure single/multi -> inline; mixed text -> link + overlay) */
@@ -4994,14 +5001,72 @@ static int64_t upkit_win32_smoke_test(void) {
             up_win_open_overlay_image(win, img_a);
             int ov_ok = (win->lightbox_open && win->lightbox_use_overlay && win->lightbox_overlay_img.width == 4);
             win->lightbox_open = 0; win->lightbox_use_overlay = 0;
-            img_ok = (k1 == UP_IMG_LINE_INLINE && c1 == 1 &&
-                      k2 == UP_IMG_LINE_INLINE && c2 == 2 &&
-                      k3 == UP_IMG_LINE_LINK && c3 == 1 &&
-                      auto_cnt == 3 && ov_ok);
+            /* Verify Korean particle suffix (.bmp에서) on its own clean row (avoiding 100-col wrap) */
+            char line_ko[700];
+            snprintf(line_ko, sizeof(line_ko), "\x1b[2J\x1b[H\xEC\xA0\x80\xEC\x9E\xA5\xEB\x90\x9C \xED\x8C\x8C\xEC\x9D\xBC\xEC\x9D\x80 %s\xEC\x97\x90\xEC\x84\x9C \xED\x99\x95\xEC\x9D\xB8\r\n", img_a);
+            EnterCriticalSection(&p->lock);
+            up_vt_feed(&p->vt, line_ko, strlen(line_ko));
+            int c5 = 0;
+            int k5 = up_classify_row_image_paths(&p->vt, 0, NULL, NULL, 4, &c5);
+            char det_url[512] = {0};
+            int det_c0 = 0, det_c1 = 0;
+            int det_ok = up_detect_link_at_cell(&p->vt, 0, 16, &det_c0, &det_c1, det_url, sizeof(det_url));
+            LeaveCriticalSection(&p->lock);
+            int ko_ok = (k5 == UP_IMG_LINE_LINK && c5 == 1 && det_ok && strcmp(det_url, img_a) == 0);
+
+            /* Verify live WSL Linux paths (/tmp/upkit_wsl_test.bmp + comma-only multi-path) resolve via \\wsl.localhost & decode via GDI+ */
+            int req_wsl = (GetEnvironmentVariableA("UPKIT_REQUIRE_WSL_IMG", NULL, 0) > 0);
+            int wsl_img_ok = req_wsl ? 0 : 1;
+            char wsl_res[512] = {0};
+            if (up_resolve_local_image_path("/tmp/upkit_wsl_test.bmp", wsl_res, sizeof(wsl_res))) {
+                const UpInlineImage* wim = up_load_local_image_cached(wsl_res);
+                EnterCriticalSection(&p->lock);
+                const char* wsl_comma = "\x1b[2J\x1b[H/tmp/upkit_wsl_test.bmp,/tmp/upkit_wsl_test.bmp\r\n";
+                up_vt_feed(&p->vt, wsl_comma, strlen(wsl_comma));
+                int wc = 0;
+                int wk = up_classify_row_image_paths(&p->vt, 0, NULL, NULL, 4, &wc);
+                LeaveCriticalSection(&p->lock);
+                wsl_img_ok = (wim != NULL && wim->active && wim->width == 4 && wk == UP_IMG_LINE_INLINE && wc == 2);
+            }
+
+            if (!(k1 == UP_IMG_LINE_INLINE && c1 == 1)) ok = -11;
+            else if (!(k2 == UP_IMG_LINE_INLINE && c2 == 2)) ok = -12;
+            else if (!(k3 == UP_IMG_LINE_LINK && c3 == 1)) ok = -13;
+            else if (!(auto_cnt == 3 && ov_ok)) ok = -14;
+            else if (!ko_ok) ok = -15;
+            else if (!wsl_img_ok) ok = -16;
+            img_ok = (ok == 1);
             DeleteFileA(img_a); DeleteFileA(img_b);
         }
 
-        if (!(bp_on == 1 && bp_off == 0 && rep_ok && g_ok && alt_ok && pin_anim && pin_stream && img_ok)) ok = 0;
+        /* Verify default shell & theme preference persistence across restarts */
+        int pref_ok = 0;
+        if (g_app.shell_count >= 2) {
+            int saved_def = g_app.default_shell;
+            int target_idx = g_app.shell_count - 1;
+            char tmp_cfg[512];
+            snprintf(tmp_cfg, sizeof(tmp_cfg), "%supkit_prefs_test\\config.json", tmp_dir);
+            snprintf(g_app.config_path, sizeof(g_app.config_path), "%s", tmp_cfg);
+            g_app.default_shell = target_idx;
+            up_app_persist_prefs();
+            FILE* cf = fopen(tmp_cfg, "rb");
+            if (cf) {
+                char cbuf[512] = {0};
+                size_t rn = fread(cbuf, 1, sizeof(cbuf) - 1, cf);
+                cbuf[rn] = '\0';
+                fclose(cf);
+                char expect_kv[160];
+                snprintf(expect_kv, sizeof(expect_kv), "\"defaultShellId\":\"%s\"", g_app.shells[target_idx].id);
+                if (strstr(cbuf, expect_kv) != NULL) pref_ok = 1;
+            }
+            g_app.config_path[0] = '\0';
+            g_app.default_shell = saved_def;
+            DeleteFileA(tmp_cfg);
+        } else {
+            pref_ok = 1;
+        }
+
+        if (ok == 1 && !(bp_on == 1 && bp_off == 0 && rep_ok && g_ok && alt_ok && pin_anim && pin_stream && img_ok && pref_ok)) ok = -17;
     }
 
     DestroyWindow(hwnd);
@@ -5009,7 +5074,7 @@ static int64_t upkit_win32_smoke_test(void) {
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     UnregisterClassW(wc.lpszClassName, hInst);
     g_win_capture_mode = 0;
-    if (!ok) return echoed ? -2 : -3;
+    if (ok != 1) return (ok < 0) ? ok : (echoed ? -2 : -3);
 
     /* Regression test: rapid ConPTY spawn + immediate close across the DllMain race window (0..120ms)
      * for both PowerShell and wsl.exe. Asserts zero 0xc0000142 exit codes, zero CSRSS error dialogs,

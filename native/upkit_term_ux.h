@@ -334,23 +334,60 @@ static void up_clip_paste_entry(UpPane* p, int hist_idx) {
     }
 }
 
+/* Resolve visible VT row taking scrollback offset into account */
+static const UpCell* up_vt_visible_row(const UpVt* vt, int screen_row, int* out_cols) {
+    if (out_cols) *out_cols = 0;
+    if (!vt || !vt->cells || screen_row < 0 || screen_row >= vt->rows) return NULL;
+    int eff = screen_row - vt->scroll_offset;
+    if (eff < 0) {
+        int sb_idx = vt->sb_count + eff;
+        return up_vt_sb_row(vt, sb_idx, out_cols);
+    }
+    if (eff >= vt->rows) return NULL;
+    if (out_cols) *out_cols = vt->cols;
+    return up_vt_row(vt, eff);
+}
+
 /* URL & File Path detection at cell (row, col) for Ctrl+Click and Hover Image Preview */
 static int up_is_token_sep(uint32_t ch) {
     return ch <= 32 || ch == '"' || ch == '\'' || ch == '`' || ch == ',' || ch == ';' ||
            ch == '<' || ch == '>' || ch == '(' || ch == ')' || ch == '[' || ch == ']';
 }
 
+/* Trim trailing Korean/CJK particles or punctuation attached directly after an image extension
+ * (e.g. "/tmp/sample_image_3.jpg에서" -> "/tmp/sample_image_3.jpg"). Returns 1 if valid image ext found. */
+static int up_trim_image_ext_token(char* tok) {
+    if (!tok || !tok[0]) return 0;
+    static const char* exts[7] = { ".jpeg", ".webp", ".png", ".jpg", ".bmp", ".gif", ".ico" };
+    size_t tlen = strlen(tok);
+    for (size_t i = 0; i < tlen; i++) {
+        if (tok[i] != '.') continue;
+        for (int e = 0; e < 7; e++) {
+            size_t elen = strlen(exts[e]);
+            if (i + elen > tlen) continue;
+            int match = 1;
+            for (size_t k = 0; k < elen; k++) {
+                if (tolower((unsigned char)tok[i + k]) != exts[e][k]) { match = 0; break; }
+            }
+            if (!match) continue;
+            unsigned char after = (unsigned char)tok[i + elen];
+            /* Valid end: NUL, ASCII punctuation, or non-ASCII UTF-8 particle (e.g. Korean 에서/을/를/의) */
+            if (after == '\0' || after >= 0x80 ||
+                after == '.' || after == ',' || after == ';' || after == ':' ||
+                after == ')' || after == ']' || after == '}' || after == '!' || after == '?') {
+                tok[i + elen] = '\0';
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static int up_is_image_ext(const char* p) {
     if (!p || !p[0]) return 0;
-    const char* dot = strrchr(p, '.');
-    if (!dot || dot == p) return 0;
-    char ext[12];
-    int k = 0;
-    for (int i = 0; dot[i] && k < 10; i++) ext[k++] = (char)tolower((unsigned char)dot[i]);
-    ext[k] = '\0';
-    return strcmp(ext, ".png") == 0 || strcmp(ext, ".jpg") == 0 || strcmp(ext, ".jpeg") == 0 ||
-           strcmp(ext, ".webp") == 0 || strcmp(ext, ".bmp") == 0 || strcmp(ext, ".gif") == 0 ||
-           strcmp(ext, ".ico") == 0;
+    char tmp[512];
+    snprintf(tmp, sizeof(tmp), "%s", p);
+    return up_trim_image_ext_token(tmp) && strlen(tmp) == strlen(p);
 }
 
 static int up_file_is_readable_regular(const char* p) {
@@ -366,10 +403,99 @@ static int up_file_is_readable_regular(const char* p) {
 #endif
 }
 
-/* Resolve a candidate local image path (file://, ~/, /mnt/c/..., C:\..., /abs/...) if it exists on disk */
+#if defined(UPKIT_WINDOWS)
+/* Zero-spawn Windows Registry WSL distro cache (HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss) */
+static char g_win_wsl_distros[8][64];
+static int  g_win_wsl_distro_count = 0;
+static int  g_win_wsl_probed = 0;
+
+static void up_win_discover_wsl_distros(void) {
+    if (g_win_wsl_probed) return;
+    g_win_wsl_probed = 1;
+    g_win_wsl_distro_count = 0;
+    HMODULE adv = LoadLibraryA("advapi32.dll");
+    if (adv) {
+        typedef LONG (WINAPI *fn_RegOpenKeyExA)(HKEY, LPCSTR, DWORD, REGSAM, PHKEY);
+        typedef LONG (WINAPI *fn_RegQueryValueExA)(HKEY, LPCSTR, LPDWORD, LPDWORD, LPBYTE, LPDWORD);
+        typedef LONG (WINAPI *fn_RegEnumKeyExA)(HKEY, DWORD, LPSTR, LPDWORD, LPDWORD, LPSTR, LPDWORD, PFILETIME);
+        typedef LONG (WINAPI *fn_RegCloseKey)(HKEY);
+        fn_RegOpenKeyExA pOpen = (fn_RegOpenKeyExA)GetProcAddress(adv, "RegOpenKeyExA");
+        fn_RegQueryValueExA pQuery = (fn_RegQueryValueExA)GetProcAddress(adv, "RegQueryValueExA");
+        fn_RegEnumKeyExA pEnum = (fn_RegEnumKeyExA)GetProcAddress(adv, "RegEnumKeyExA");
+        fn_RegCloseKey pClose = (fn_RegCloseKey)GetProcAddress(adv, "RegCloseKey");
+        if (pOpen && pQuery && pEnum && pClose) {
+            HKEY hLxss = NULL;
+            if (pOpen(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Lxss", 0, KEY_READ, &hLxss) == 0) {
+                char def_guid[128] = {0};
+                DWORD dsz = sizeof(def_guid) - 1;
+                pQuery(hLxss, "DefaultDistribution", NULL, NULL, (LPBYTE)def_guid, &dsz);
+
+                char others[8][64];
+                int oc = 0;
+                for (DWORD idx = 0; idx < 32; idx++) {
+                    char sub[128];
+                    DWORD ssz = sizeof(sub);
+                    if (pEnum(hLxss, idx, sub, &ssz, NULL, NULL, NULL, NULL) != 0) break;
+                    HKEY hSub = NULL;
+                    if (pOpen(hLxss, sub, 0, KEY_READ, &hSub) == 0) {
+                        char dname[64] = {0};
+                        DWORD nsz = sizeof(dname) - 1;
+                        if (pQuery(hSub, "DistributionName", NULL, NULL, (LPBYTE)dname, &nsz) == 0 && dname[0]) {
+                            if (strcmp(dname, "docker-desktop") != 0 && strcmp(dname, "docker-desktop-data") != 0) {
+                                if (def_guid[0] && _stricmp(sub, def_guid) == 0 && g_win_wsl_distro_count < 8) {
+                                    snprintf(g_win_wsl_distros[g_win_wsl_distro_count++], 64, "%s", dname);
+                                } else if (oc < 8) {
+                                    snprintf(others[oc++], 64, "%s", dname);
+                                }
+                            }
+                        }
+                        pClose(hSub);
+                    }
+                }
+                for (int i = 0; i < oc && g_win_wsl_distro_count < 8; i++) {
+                    snprintf(g_win_wsl_distros[g_win_wsl_distro_count++], 64, "%s", others[i]);
+                }
+                pClose(hLxss);
+            }
+        }
+    }
+    if (g_win_wsl_distro_count == 0) {
+        snprintf(g_win_wsl_distros[g_win_wsl_distro_count++], 64, "Ubuntu");
+    }
+}
+
+/* Map a Linux/WSL path (e.g. "/tmp/a.jpg" or "/mnt/c/a.jpg") to a readable Windows path */
+static int up_win_resolve_posix_or_wsl_path(const char* posix, char* out, size_t cap) {
+    if (!posix || posix[0] != '/' || !out || cap < 32) return 0;
+    if (strncmp(posix, "/mnt/", 5) == 0 && isalpha((unsigned char)posix[5]) && posix[6] == '/') {
+        char cand[512];
+        snprintf(cand, sizeof(cand), "%c:\\%s", (char)toupper((unsigned char)posix[5]), posix + 7);
+        for (size_t i = 0; cand[i]; i++) if (cand[i] == '/') cand[i] = '\\';
+        if (up_file_is_readable_regular(cand)) { snprintf(out, cap, "%s", cand); return 1; }
+    }
+    up_win_discover_wsl_distros();
+    const char* prefixes[2] = { "\\\\wsl.localhost\\", "\\\\wsl$\\" };
+    for (int p = 0; p < 2; p++) {
+        for (int d = 0; d < g_win_wsl_distro_count; d++) {
+            char cand[512];
+            snprintf(cand, sizeof(cand), "%s%s%s", prefixes[p], g_win_wsl_distros[d], posix);
+            for (size_t i = 2; cand[i]; i++) if (cand[i] == '/') cand[i] = '\\';
+            if (up_file_is_readable_regular(cand)) {
+                snprintf(out, cap, "%s", cand);
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+#endif
+
+/* Resolve a candidate local image path (file://, ~/, /mnt/c/..., WSL /tmp/..., C:\..., /abs/...) if it exists on disk */
 static int up_resolve_local_image_path(const char* raw, char* out, size_t cap) {
     if (!raw || !raw[0] || !out || cap < 16) return 0;
-    const char* s = raw;
+    char clean[512];
+    snprintf(clean, sizeof(clean), "%s", raw);
+    const char* s = clean;
     if (strncmp(s, "http://", 7) == 0 || strncmp(s, "https://", 8) == 0) return 0;
     if (strncmp(s, "file://", 7) == 0) {
         s += 7;
@@ -377,22 +503,25 @@ static int up_resolve_local_image_path(const char* raw, char* out, size_t cap) {
         if (s[0] == '/' && isalpha((unsigned char)s[1]) && s[2] == ':') s++;
 #endif
     }
-    if (!up_is_image_ext(s)) return 0;
+    char trimmed[512];
+    snprintf(trimmed, sizeof(trimmed), "%s", s);
+    if (!up_trim_image_ext_token(trimmed)) return 0;
 
     char cand[512];
     cand[0] = '\0';
-    if (s[0] == '~' && (s[1] == '/' || s[1] == '\\')) {
+    if (trimmed[0] == '~' && (trimmed[1] == '/' || trimmed[1] == '\\')) {
         char home[320];
         up_resolve_home_dir(home, sizeof(home));
-        snprintf(cand, sizeof(cand), "%s%s", home, s + 1);
+        snprintf(cand, sizeof(cand), "%s%s", home, trimmed + 1);
     }
 #if defined(UPKIT_WINDOWS)
-    else if (strncmp(s, "/mnt/", 5) == 0 && isalpha((unsigned char)s[5]) && s[6] == '/') {
-        snprintf(cand, sizeof(cand), "%c:\\%s", (char)toupper((unsigned char)s[5]), s + 7);
+    else if (trimmed[0] == '/') {
+        if (up_win_resolve_posix_or_wsl_path(trimmed, out, cap)) return 1;
+        snprintf(cand, sizeof(cand), "%s", trimmed);
     }
 #endif
     else {
-        snprintf(cand, sizeof(cand), "%s", s);
+        snprintf(cand, sizeof(cand), "%s", trimmed);
     }
 
 #if defined(UPKIT_WINDOWS)
@@ -461,23 +590,29 @@ static const UpInlineImage* up_load_local_image_cached(const char* resolved_path
 #define UP_IMG_LINE_INLINE 1
 #define UP_IMG_LINE_LINK   2
 
-static int up_classify_row_image_paths(const UpVt* vt, int row,
-                                       char out_paths[][512], int out_cols[], int max_paths, int* out_count) {
+static int up_classify_row_image_paths_ex(const UpVt* vt, int row, int use_scroll,
+                                          char out_paths[][512], int out_cols[], int max_paths, int* out_count) {
     if (out_count) *out_count = 0;
-    if (!vt || !vt->cells || row < 0 || row >= vt->rows) return UP_IMG_LINE_NONE;
-    const UpCell* rcells = up_vt_row(vt, row);
-    if (!rcells) return UP_IMG_LINE_NONE;
+    int rcols = 0;
+    const UpCell* rcells = NULL;
+    if (use_scroll) {
+        rcells = up_vt_visible_row(vt, row, &rcols);
+    } else if (vt && vt->cells && row >= 0 && row < vt->rows) {
+        rcells = up_vt_row(vt, row);
+        rcols = vt->cols;
+    }
+    if (!rcells || rcols <= 0) return UP_IMG_LINE_NONE;
 
     int img_cnt = 0;
     int non_img_tokens = 0;
     int c = 0;
-    while (c < vt->cols) {
-        while (c < vt->cols && (rcells[c].width == 0 || up_is_token_sep(rcells[c].ch))) c++;
-        if (c >= vt->cols) break;
+    while (c < rcols) {
+        while (c < rcols && (rcells[c].width == 0 || up_is_token_sep(rcells[c].ch))) c++;
+        if (c >= rcols) break;
         int start_c = c;
         char tok[512];
         int n = 0;
-        while (c < vt->cols && !up_is_token_sep(rcells[c].ch)) {
+        while (c < rcols && !up_is_token_sep(rcells[c].ch)) {
             if (rcells[c].width > 0 && n + 4 < (int)sizeof(tok)) {
                 n += up_utf8_encode(rcells[c].ch, tok + n);
             }
@@ -487,13 +622,20 @@ static int up_classify_row_image_paths(const UpVt* vt, int row,
         while (n > 0 && (tok[n - 1] == '.' || tok[n - 1] == ':')) tok[--n] = '\0';
         if (n == 0) continue;
 
+        /* Check if token has trailing particle glued after extension (e.g. ".jpg에서") -> counts as mixed text! */
+        char trimmed[512];
+        snprintf(trimmed, sizeof(trimmed), "%s", tok);
+        int had_ext = up_trim_image_ext_token(trimmed);
+        int had_glued_text = had_ext && (strlen(trimmed) < strlen(tok));
+
         char resolved[512];
-        if (up_resolve_local_image_path(tok, resolved, sizeof(resolved))) {
+        if (had_ext && up_resolve_local_image_path(trimmed, resolved, sizeof(resolved))) {
             if (img_cnt < max_paths) {
                 if (out_paths) snprintf(out_paths[img_cnt], 512, "%s", resolved);
                 if (out_cols) out_cols[img_cnt] = start_c;
             }
             img_cnt++;
+            if (had_glued_text) non_img_tokens++;
         } else {
             non_img_tokens++;
         }
@@ -501,6 +643,11 @@ static int up_classify_row_image_paths(const UpVt* vt, int row,
     if (out_count) *out_count = img_cnt < max_paths ? img_cnt : max_paths;
     if (img_cnt == 0) return UP_IMG_LINE_NONE;
     return (non_img_tokens == 0) ? UP_IMG_LINE_INLINE : UP_IMG_LINE_LINK;
+}
+
+static int up_classify_row_image_paths(const UpVt* vt, int row,
+                                       char out_paths[][512], int out_cols[], int max_paths, int* out_count) {
+    return up_classify_row_image_paths_ex(vt, row, 1, out_paths, out_cols, max_paths, out_count);
 }
 
 /* Scan pane VT rows when output changes: auto-render pure local image path lines inline (never mixed text lines!) */
@@ -525,7 +672,7 @@ static void up_scan_pane_inline_images(UpPane* p) {
         char paths[4][512];
         int cols[4];
         int cnt = 0;
-        int kind = up_classify_row_image_paths(&p->vt, r, paths, cols, 4, &cnt);
+        int kind = up_classify_row_image_paths_ex(&p->vt, r, 0, paths, cols, 4, &cnt);
         if (kind != UP_IMG_LINE_INLINE || cnt <= 0) continue;
         for (int k = 0; k < cnt && p->img_count < UP_MAX_INLINE_IMGS; k++) {
             const UpInlineImage* cached = up_load_local_image_cached(paths[k]);
@@ -578,27 +725,52 @@ static int up_write_test_bmp(const char* path) {
 }
 
 static int up_detect_link_at_cell(const UpVt* vt, int row, int col, int* out_c0, int* out_c1, char* out_url, size_t cap) {
-    if (!vt || !vt->cells || row < 0 || row >= vt->rows || col < 0 || col >= vt->cols) return 0;
-    const UpCell* rcells = up_vt_row(vt, row);
-    if (!rcells) return 0;
+    int rcols = 0;
+    const UpCell* rcells = up_vt_visible_row(vt, row, &rcols);
+    if (!rcells || col < 0 || col >= rcols) return 0;
+    if (rcells[col].width == 0 && col > 0) col--;
     if (up_is_token_sep(rcells[col].ch)) return 0;
     int c0 = col, c1 = col;
-    while (c0 > 0 && !up_is_token_sep(rcells[c0 - 1].ch)) c0--;
-    while (c1 + 1 < vt->cols && !up_is_token_sep(rcells[c1 + 1].ch)) c1++;
+    while (c0 > 0 && (rcells[c0 - 1].width == 0 || !up_is_token_sep(rcells[c0 - 1].ch))) c0--;
+    while (c1 + 1 < rcols && (rcells[c1 + 1].width == 0 || !up_is_token_sep(rcells[c1 + 1].ch))) c1++;
+
     char tok[512];
+    int byte_to_col[512];
     int n = 0;
-    for (int c = c0; c <= c1 && n < (int)sizeof(tok) - 1; c++) {
-        uint32_t ch = rcells[c].ch;
-        tok[n++] = (ch >= 32 && ch < 127) ? (char)ch : ' ';
+    for (int c = c0; c <= c1 && n + 5 < (int)sizeof(tok); c++) {
+        if (rcells[c].width == 0) continue;
+        int w = up_utf8_encode(rcells[c].ch, tok + n);
+        int end_c = c + (rcells[c].width > 1 ? 1 : 0);
+        for (int b = 0; b < w; b++) byte_to_col[n + b] = end_c;
+        n += w;
     }
     tok[n] = '\0';
     while (n > 0 && (tok[n - 1] == '.' || tok[n - 1] == ',' || tok[n - 1] == ';' || tok[n - 1] == ':')) {
         tok[--n] = '\0';
-        c1--;
     }
+    if (n <= 0) return 0;
+
+    /* Trim Korean/CJK particles glued after image extension (e.g. "/tmp/a.jpg에서" -> "/tmp/a.jpg") */
+    char img_tok[512];
+    snprintf(img_tok, sizeof(img_tok), "%s", tok);
+    if (up_trim_image_ext_token(img_tok)) {
+        int new_n = (int)strlen(img_tok);
+        if (new_n > 0 && new_n <= n) {
+            int trim_c1 = byte_to_col[new_n - 1];
+            /* Only match when cursor col is actually over the image path portion, not the Korean particle */
+            if (col > trim_c1) return 0;
+            memcpy(tok, img_tok, (size_t)new_n + 1);
+            n = new_n;
+            c1 = trim_c1;
+        }
+    } else if (n > 0) {
+        c1 = byte_to_col[n - 1];
+    }
+
     int is_url = (strncmp(tok, "https://", 8) == 0 || strncmp(tok, "http://", 7) == 0 || strncmp(tok, "file://", 7) == 0);
     int is_win_path = (n >= 3 && isalpha((unsigned char)tok[0]) && tok[1] == ':' && (tok[2] == '\\' || tok[2] == '/'));
-    int is_posix_path = (n >= 2 && ((tok[0] == '/' && isalnum((unsigned char)tok[1])) || strncmp(tok, "~/", 2) == 0 || strncmp(tok, "./", 2) == 0 || strncmp(tok, "../", 3) == 0));
+    int is_posix_path = (n >= 2 && ((tok[0] == '/' && (isalnum((unsigned char)tok[1]) || (unsigned char)tok[1] >= 0x80 || tok[1] == '.' || tok[1] == '_')) ||
+                                    strncmp(tok, "~/", 2) == 0 || strncmp(tok, "./", 2) == 0 || strncmp(tok, "../", 3) == 0));
     if (!is_url && !is_win_path && !is_posix_path) return 0;
     if (out_c0) *out_c0 = c0;
     if (out_c1) *out_c1 = c1;
@@ -608,13 +780,20 @@ static int up_detect_link_at_cell(const UpVt* vt, int row, int col, int* out_c0,
 
 static void up_open_link_or_path(const char* target, int dry_run) {
     if (!target || !target[0]) return;
-    snprintf(g_app.last_opened_link, sizeof(g_app.last_opened_link), "%s", target);
+    char resolved[512];
+    snprintf(resolved, sizeof(resolved), "%s", target);
+#if defined(UPKIT_WINDOWS)
+    if (target[0] == '/') {
+        (void)up_win_resolve_posix_or_wsl_path(target, resolved, sizeof(resolved));
+    }
+#endif
+    snprintf(g_app.last_opened_link, sizeof(g_app.last_opened_link), "%s", resolved);
     if (dry_run) return;
 #if defined(UPKIT_WINDOWS)
-    ShellExecuteA(NULL, "open", target, NULL, NULL, SW_SHOWNORMAL);
+    ShellExecuteA(NULL, "open", resolved, NULL, NULL, SW_SHOWNORMAL);
 #else
     char cmd[640];
-    snprintf(cmd, sizeof(cmd), "xdg-open '%s' >/dev/null 2>&1 &", target);
+    snprintf(cmd, sizeof(cmd), "xdg-open '%s' >/dev/null 2>&1 &", resolved);
     (void)system(cmd);
 #endif
 }
