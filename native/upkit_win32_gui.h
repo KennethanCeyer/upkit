@@ -624,6 +624,15 @@ static void up_win_draw_agent_aura(HDC hdc, int w, int h) {
     DeleteDC(mem);
 }
 
+static void up_win_draw_x_sym(HDC hdc, int cx, int cy, int r, COLORREF c) {
+    HPEN pen = CreatePen(PS_SOLID, 1, c);
+    HGDIOBJ old = SelectObject(hdc, pen);
+    MoveToEx(hdc, cx - r, cy - r, NULL); LineTo(hdc, cx + r + 1, cy + r + 1);
+    MoveToEx(hdc, cx + r, cy - r, NULL); LineTo(hdc, cx - r - 1, cy + r + 1);
+    SelectObject(hdc, old);
+    DeleteObject(pen);
+}
+
 static void up_win_draw_btn_box(HDC hdc, int x, int y, int w, int h, const UpTheme* t, int is_base_elev, int is_selected, int is_hover, int is_pressed) {
     COLORREF bg = up_rgb_to_cref(is_base_elev ? t->bg_elevated : t->bg_subtle);
     if (is_selected) bg = up_rgb_to_cref(t->bg_active);
@@ -1201,7 +1210,7 @@ static void up_win_paint_settings_drawer(HDC hdc, UpWindow* win, int w, int h) {
     SetTextColor(hdc, fg2);
     TextOutW(hdc, dx + 16, y, L"Shortcuts", 9);
     y += 22;
-    const wchar_t* klabels[12] = { L"Tabs 1-9 (Hold Alt)", L"Next / Prev Tab", L"Split Right / Down", L"Focus Split Pane", L"Zoom Split Pane", L"Copy / Paste", L"Clipboard History", L"Find / Fuzzy Cmd", L"Inline @ IntelliSense", L"Font Zoom / Reset", L"Clear Screen", L"Light / Dark" };
+    const wchar_t* klabels[12] = { L"Tabs 1-9 (Hold Alt)", L"Next / Prev Tab", L"Split Right / Down", L"Focus Split Pane", L"Zoom Split Pane", L"Copy / Paste", L"Clipboard History", L"Find / History", L"Inline @ IntelliSense", L"Font Zoom / Reset", L"Clear Screen", L"Light / Dark" };
     const wchar_t* kchords[12] = { L"Alt+1..9", L"Ctrl+Tab", L"Ctrl+D / +Shift", L"Alt+Arrows", L"Ctrl+Shift+Ent", L"Alt+C / Alt+V", L"Alt+Shift+V", L"Ctrl+F / +Shift", L"Type @", L"Ctrl++ / - / 0", L"Ctrl+L", L"Ctrl+Shift+L" };
     for (int i = 0; i < 12; i++) {
         SelectObject(hdc, g_font_ui_sm);
@@ -1364,9 +1373,9 @@ static void up_win_paint_shell_menu(HDC hdc, UpWindow* win) {
 }
 
 static void up_win_search_bar_rect(UpWindow* win, int w, int* bx, int* by, int* bw, int* bh, int* ix, int* iy, int* iw, int* ih) {
-    int obw = 420;
+    int obw = 380;
     if (obw > w - 32) obw = w - 32;
-    int obh = 42;
+    int obh = 38;
     int obx = w - obw - (win && win->settings_open ? UP_DRAWER_W + 14 : 16);
     if (obx < 12) obx = 12;
     int oby = UP_TITLEBAR_H + 10;
@@ -1374,25 +1383,20 @@ static void up_win_search_bar_rect(UpWindow* win, int w, int* bx, int* by, int* 
     if (by) *by = oby;
     if (bw) *bw = obw;
     if (bh) *bh = obh;
-    if (ix) *ix = obx + 8;
-    if (iy) *iy = oby + 6;
-    if (iw) *iw = obw - 144;
-    if (ih) *ih = obh - 12;
+    if (ix) *ix = obx + 4;
+    if (iy) *iy = oby + 1;
+    if (iw) *iw = obw - 134;
+    if (ih) *ih = obh - 2;
 }
 
+/* Borderless modern text input: uses the bar surface directly (zero nested box, monochrome caret) */
 static void up_win_paint_text_input(HDC hdc, int ix, int iy, int iw, int ih, const UpTextInput* ti, const char* placeholder, int show_ime) {
     const UpTheme* t = up_cur_theme();
     int cw = g_cell_w > 0 ? g_cell_w : 8;
     int ch = g_cell_h > 0 ? g_cell_h : 16;
-    up_win_fill_rect(hdc, ix, iy, iw, ih, up_rgb_to_cref(t->bg_canvas));
-    HPEN fpen = CreatePen(PS_SOLID, 1, RGB(59, 130, 246));
-    HGDIOBJ fop = SelectObject(hdc, fpen);
-    HGDIOBJ fob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-    Rectangle(hdc, ix, iy, ix + iw, iy + ih);
-    SelectObject(hdc, fob); SelectObject(hdc, fop); DeleteObject(fpen);
 
     int saved = SaveDC(hdc);
-    IntersectClipRect(hdc, ix + 5, iy + 2, ix + iw - 5, iy + ih - 2);
+    IntersectClipRect(hdc, ix + 4, iy + 2, ix + iw - 4, iy + ih - 2);
     int tx = ix + 8;
     int ty = iy + (ih - ch) / 2;
     if (ty < iy + 2) ty = iy + 2;
@@ -1406,6 +1410,7 @@ static void up_win_paint_text_input(HDC hdc, int ix, int iy, int iw, int ih, con
     int caret_rel = (cur_cols + ime_cols) * cw;
     if (caret_rel > max_vis && max_vis > 20) scroll_px = caret_rel - max_vis;
 
+    COLORREF caret_col = up_rgb_to_cref(t->text_primary);
     if (ti->len == 0 && !ime_on) {
         SelectObject(hdc, g_font_mono);
         SetTextColor(hdc, up_rgb_to_cref(t->text_secondary));
@@ -1413,21 +1418,18 @@ static void up_win_paint_text_input(HDC hdc, int ix, int iy, int iw, int ih, con
         wchar_t wp[64];
         MultiByteToWideChar(CP_UTF8, 0, placeholder ? placeholder : "Find...", -1, wp, 64);
         TextOutW(hdc, tx, ty, wp, (int)wcslen(wp));
-        if (up_cursor_is_visible()) up_win_fill_rect(hdc, tx, ty + 1, 2, ch - 2, RGB(59, 130, 246));
+        if (up_cursor_is_visible()) up_win_fill_rect(hdc, tx, ty + 1, 1, ch - 2, caret_col);
     } else {
         int bx0 = tx - scroll_px;
-        /* Selection highlight inside text box */
         if (up_ti_has_sel(ti)) {
             int s0, s1;
             up_ti_sel_range(ti, &s0, &s1);
             int c0 = up_utf8_display_width(ti->buf, s0);
             int c1 = up_utf8_display_width(ti->buf, s1);
-            up_win_fill_rect(hdc, bx0 + c0 * cw, ty, (c1 - c0) * cw, ch, t->is_dark ? RGB(38, 79, 120) : RGB(191, 219, 254));
+            up_win_fill_rect(hdc, bx0 + c0 * cw, ty, (c1 - c0) * cw, ch, t->is_dark ? RGB(52, 58, 70) : RGB(212, 218, 228));
         }
-        /* Text before cursor */
         up_win_draw_text_clusters(hdc, bx0, ty, cw, ch, ti->buf, ti->cursor, up_rgb_to_cref(t->text_primary), 0);
         int cx = bx0 + cur_cols * cw;
-        /* Inline IME preedit right inside text input with selected-style highlight + underline */
         if (ime_on) {
             up_win_fill_rect(hdc, cx, ty, ime_cols * cw, ch, t->is_dark ? RGB(37, 99, 235) : RGB(191, 219, 254));
             up_win_draw_text_clusters(hdc, cx, ty, cw, ch, g_app.ime_preedit, g_app.ime_preedit_len,
@@ -1435,9 +1437,8 @@ static void up_win_paint_text_input(HDC hdc, int ix, int iy, int iw, int ih, con
             up_win_fill_rect(hdc, cx, ty + ch - 2, ime_cols * cw, 2, t->is_dark ? RGB(147, 197, 253) : RGB(37, 99, 235));
             cx += ime_cols * cw;
         } else if (up_cursor_is_visible()) {
-            up_win_fill_rect(hdc, cx, ty + 1, 2, ch - 2, RGB(59, 130, 246));
+            up_win_fill_rect(hdc, cx, ty + 1, 1, ch - 2, caret_col);
         }
-        /* Text after cursor */
         if (ti->cursor < ti->len) {
             up_win_draw_text_clusters(hdc, cx, ty, cw, ch, ti->buf + ti->cursor, ti->len - ti->cursor,
                 up_rgb_to_cref(t->text_primary), 0);
@@ -1451,11 +1452,11 @@ static void up_win_paint_search_bar(HDC hdc, UpWindow* win, int w) {
     const UpTheme* t = up_cur_theme();
     int bx, by, bw, bh, ix, iy, iw, ih;
     up_win_search_bar_rect(win, w, &bx, &by, &bw, &bh, &ix, &iy, &iw, &ih);
-    COLORREF border = t->is_dark ? RGB(64, 64, 72) : RGB(196, 196, 204);
-    COLORREF elev = up_rgb_to_cref(t->bg_elevated);
+    COLORREF border = t->is_dark ? RGB(52, 52, 60) : RGB(208, 208, 214);
     COLORREF fg1 = up_rgb_to_cref(t->text_primary);
     COLORREF fg2 = up_rgb_to_cref(t->text_secondary);
 
+    /* Single flat bar: entire left area IS the text input directly (zero nested box) */
     up_win_fill_rect(hdc, bx, by, bw, bh, up_rgb_to_cref(t->bg_subtle));
     HPEN pen = CreatePen(PS_SOLID, 1, border);
     HGDIOBJ op = SelectObject(hdc, pen);
@@ -1463,10 +1464,9 @@ static void up_win_paint_search_bar(HDC hdc, UpWindow* win, int w) {
     Rectangle(hdc, bx, by, bx + bw, by + bh);
     SelectObject(hdc, ob); SelectObject(hdc, op); DeleteObject(pen);
 
-    /* Real interactive UTF-8 + IME text input box */
-    up_win_paint_text_input(hdc, ix, iy, iw, ih, &g_app.search_input, "Find in terminal...", 1);
+    up_win_paint_text_input(hdc, ix, iy, iw, ih, &g_app.search_input, "Find...", 1);
 
-    /* Match counter + Prev (^), Next (v), Close (x) controls */
+    /* Match counter + symmetric borderless Prev (^), Next (v), Close (x) controls */
     SetBkMode(hdc, TRANSPARENT);
     char cnt[32];
     if (g_app.search_hit_count > 0) snprintf(cnt, sizeof(cnt), "%d/%d", g_app.search_active_idx + 1, g_app.search_hit_count);
@@ -1475,24 +1475,23 @@ static void up_win_paint_search_bar(HDC hdc, UpWindow* win, int w) {
     MultiByteToWideChar(CP_UTF8, 0, cnt, -1, wc, 32);
     SelectObject(hdc, g_font_ui_sm);
     SetTextColor(hdc, fg2);
-    RECT cr = { ix + iw + 6, by, ix + iw + 54, by + bh };
-    DrawTextW(hdc, wc, -1, &cr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    RECT cr = { ix + iw + 2, by, bx + bw - 86, by + bh };
+    DrawTextW(hdc, wc, -1, &cr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 
-    int btn_y = by + 8;
-    int px = bx + bw - 82, nx = bx + bw - 56, xx = bx + bw - 30;
-    up_win_draw_btn_box(hdc, px, btn_y, 22, 24, t, 1, 0, win->hover_search_btn == 1, win->pressed_search_btn == 1);
-    up_win_draw_btn_box(hdc, nx, btn_y, 22, 24, t, 1, 0, win->hover_search_btn == 2, win->pressed_search_btn == 2);
-    up_win_draw_btn_box(hdc, xx, btn_y, 22, 24, t, 1, 0, win->hover_search_btn == 3, win->pressed_search_btn == 3);
-    /* Up chevron */
-    up_win_draw_line(hdc, px + 7, btn_y + 14, px + 11, btn_y + 10, fg1, 1);
-    up_win_draw_line(hdc, px + 11, btn_y + 10, px + 15, btn_y + 14, fg1, 1);
-    /* Down chevron */
-    up_win_draw_line(hdc, nx + 7, btn_y + 10, nx + 11, btn_y + 14, fg1, 1);
-    up_win_draw_line(hdc, nx + 11, btn_y + 14, nx + 15, btn_y + 10, fg1, 1);
-    /* Close X */
+    int btn_y = by + (bh - 24) / 2; /* exact 7px top & 7px bottom symmetry */
+    int px = bx + bw - 80, nx = bx + bw - 54, xx = bx + bw - 28;
+    up_win_draw_btn_box(hdc, px, btn_y, 24, 24, t, 0, 0, win->hover_search_btn == 1, win->pressed_search_btn == 1);
+    up_win_draw_btn_box(hdc, nx, btn_y, 24, 24, t, 0, 0, win->hover_search_btn == 2, win->pressed_search_btn == 2);
+    up_win_draw_btn_box(hdc, xx, btn_y, 24, 24, t, 0, 0, win->hover_search_btn == 3, win->pressed_search_btn == 3);
+    /* Symmetric centered chevrons & X */
+    int pcx = px + 12, pcy = btn_y + 12;
+    up_win_draw_line(hdc, pcx - 4, pcy + 2, pcx, pcy - 2, fg1, 1);
+    up_win_draw_line(hdc, pcx, pcy - 2, pcx + 5, pcy + 3, fg1, 1);
+    int ncx = nx + 12, ncy = btn_y + 12;
+    up_win_draw_line(hdc, ncx - 4, ncy - 2, ncx, ncy + 2, fg1, 1);
+    up_win_draw_line(hdc, ncx, ncy + 2, ncx + 5, ncy - 3, fg1, 1);
     COLORREF xfg = (win->hover_search_btn == 3 || win->pressed_search_btn == 3) ? fg1 : fg2;
-    up_win_draw_line(hdc, xx + 7, btn_y + 8, xx + 15, btn_y + 16, xfg, 1);
-    up_win_draw_line(hdc, xx + 15, btn_y + 8, xx + 7, btn_y + 16, xfg, 1);
+    up_win_draw_x_sym(hdc, xx + 12, btn_y + 12, 4, xfg);
 }
 
 static void up_win_paint_clip_history(HDC hdc, UpWindow* win, int w) {
@@ -1550,52 +1549,52 @@ static void up_win_paint_clip_history(HDC hdc, UpWindow* win, int w) {
     }
 }
 
-/* Full-width bottom-docked Fuzzy Command History Search (Ctrl+Shift+F) */
+/* Full-width bottom-docked command history search (Ctrl+Shift+F) - minimal, borderless input bar, zero blue accent bars */
 static void up_win_paint_fzf_overlay(HDC hdc, UpWindow* win, int w, int h) {
     if (!win || !win->fzf_open) return;
     const UpTheme* t = up_cur_theme();
     int px, py, pw, ph, ix, iy, iw, ih, list_y, row_h, max_rows;
     up_fzf_panel_rect(w, h, win->settings_open, UP_DRAWER_W, UP_TITLEBAR_H,
                       &px, &py, &pw, &ph, &ix, &iy, &iw, &ih, &list_y, &row_h, &max_rows);
-    COLORREF border = t->is_dark ? RGB(54, 54, 62) : RGB(204, 204, 212);
+    COLORREF border = t->is_dark ? RGB(42, 42, 48) : RGB(218, 218, 224);
     COLORREF fg1 = up_rgb_to_cref(t->text_primary);
     COLORREF fg2 = up_rgb_to_cref(t->text_secondary);
 
     up_win_fill_rect(hdc, px, py, pw, ph, up_rgb_to_cref(t->bg_subtle));
-    up_win_draw_line(hdc, px, py, px + pw, py, RGB(59, 130, 246), 1);
-    up_win_draw_line(hdc, px, py + 1, px + pw, py + 1, border, 1);
+    up_win_draw_line(hdc, px, py, px + pw, py, border, 1);
 
-    /* Header bar */
+    /* Top 44px strip IS the full-width input bar directly (no nested input box) */
     SetBkMode(hdc, TRANSPARENT);
+    SelectObject(hdc, g_font_mono);
+    SetTextColor(hdc, fg2);
+    RECT pr = { px + 14, py, px + 30, py + 44 };
+    DrawTextW(hdc, L">", 1, &pr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+    up_win_paint_text_input(hdc, ix, iy, iw, ih, &g_app.fzf_input, "Search commands...", 1);
+
+    char cnt[32];
+    snprintf(cnt, sizeof(cnt), "%d/%d", g_app.fzf_match_count, g_app.cmd_hist_count);
+    wchar_t wc[32];
+    MultiByteToWideChar(CP_UTF8, 0, cnt, -1, wc, 32);
     SelectObject(hdc, g_font_ui_sm);
     SetTextColor(hdc, fg2);
-    RECT hr = { px + 14, py + 4, px + pw - 160, py + 30 };
-    DrawTextW(hdc, L"FUZZY COMMAND HISTORY   (Ctrl+Shift+F   Enter to run, Esc to close)", -1, &hr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-
-    char cnt[48];
-    snprintf(cnt, sizeof(cnt), "%d / %d", g_app.fzf_match_count, g_app.cmd_hist_count);
-    wchar_t wc[48];
-    MultiByteToWideChar(CP_UTF8, 0, cnt, -1, wc, 48);
-    RECT cr = { px + pw - 140, py + 4, px + pw - 42, py + 30 };
+    RECT cr = { px + pw - 102, py, px + pw - 44, py + 44 };
     DrawTextW(hdc, wc, -1, &cr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 
-    /* Close button with hover/pressed feedback */
-    int xx = px + pw - 34, xy = py + 6;
-    up_win_draw_btn_box(hdc, xx, xy, 22, 22, t, 1, 0, win->hover_fzf_row == -2, win->pressed_fzf_row == -2);
+    /* Symmetric centered borderless Close button (10px top/bottom, 12px right) */
+    int xx = px + pw - 36, xy = py + 10;
+    up_win_draw_btn_box(hdc, xx, xy, 24, 24, t, 0, 0, win->hover_fzf_row == -2, win->pressed_fzf_row == -2);
     COLORREF xfg = (win->hover_fzf_row == -2 || win->pressed_fzf_row == -2) ? fg1 : fg2;
-    up_win_draw_line(hdc, xx + 7, xy + 7, xx + 15, xy + 15, xfg, 1);
-    up_win_draw_line(hdc, xx + 15, xy + 7, xx + 7, xy + 15, xfg, 1);
+    up_win_draw_x_sym(hdc, xx + 12, xy + 12, 4, xfg);
 
-    /* Full-width UTF-8 + IME input box */
-    up_win_paint_text_input(hdc, ix, iy, iw, ih, &g_app.fzf_input, "Type to filter command history...", 1);
-    up_win_draw_line(hdc, px + 14, list_y - 4, px + pw - 14, list_y - 4, border, 1);
+    up_win_draw_line(hdc, px, py + 44, px + pw, py + 44, border, 1);
 
     int show_n = g_app.fzf_match_count < max_rows ? g_app.fzf_match_count : max_rows;
     if (show_n == 0) {
         SelectObject(hdc, g_font_ui);
         SetTextColor(hdc, fg2);
-        RECT er = { px + 18, list_y + 4, px + pw - 18, list_y + 30 };
-        DrawTextW(hdc, L"No matching commands in session history.", -1, &er, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        RECT er = { px + 16, list_y, px + pw - 16, list_y + row_h };
+        DrawTextW(hdc, L"No matching commands.", -1, &er, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         return;
     }
     for (int i = 0; i < show_n; i++) {
@@ -1603,17 +1602,16 @@ static void up_win_paint_fzf_overlay(HDC hdc, UpWindow* win, int w, int h) {
         int is_sel = (i == g_app.fzf_sel);
         int is_hov = (i == win->hover_fzf_row);
         int is_prs = (i == win->pressed_fzf_row);
-        if (is_prs) up_win_fill_rect(hdc, px + 10, ry, pw - 20, row_h - 2, up_rgb_to_cref(up_ui_press_bg(t)));
-        else if (is_sel) up_win_fill_rect(hdc, px + 10, ry, pw - 20, row_h - 2, up_rgb_to_cref(t->bg_active));
-        else if (is_hov) up_win_fill_rect(hdc, px + 10, ry, pw - 20, row_h - 2, up_rgb_to_cref(t->bg_elevated));
-        if (is_sel) up_win_fill_rect(hdc, px + 10, ry, 3, row_h - 2, RGB(59, 130, 246));
+        if (is_prs) up_win_fill_rect(hdc, px + 12, ry, pw - 24, row_h - 2, up_rgb_to_cref(up_ui_press_bg(t)));
+        else if (is_sel) up_win_fill_rect(hdc, px + 12, ry, pw - 24, row_h - 2, up_rgb_to_cref(t->bg_active));
+        else if (is_hov) up_win_fill_rect(hdc, px + 12, ry, pw - 24, row_h - 2, up_rgb_to_cref(t->bg_elevated));
 
         const char* cmd = g_app.cmd_history[g_app.fzf_indices[i]];
         wchar_t wr[260];
         MultiByteToWideChar(CP_UTF8, 0, cmd, -1, wr, 260);
         SelectObject(hdc, g_font_mono);
         SetTextColor(hdc, (is_sel || is_hov || is_prs) ? fg1 : fg2);
-        RECT tr = { px + 22, ry, px + pw - 24, ry + row_h - 2 };
+        RECT tr = { px + 24, ry, px + pw - 24, ry + row_h - 2 };
         DrawTextW(hdc, wr, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     }
 }
@@ -2869,11 +2867,11 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             if (win->search_open) {
                 int bx, by, bw, bh;
                 up_win_search_bar_rect(win, win->win_w, &bx, &by, &bw, &bh, NULL, NULL, NULL, NULL);
-                int btn_y = by + 8;
+                int btn_y = by + (bh - 24) / 2;
                 if (y >= btn_y && y < btn_y + 24) {
-                    if (x >= bx + bw - 82 && x < bx + bw - 60) sb = 1;
-                    else if (x >= bx + bw - 56 && x < bx + bw - 34) sb = 2;
-                    else if (x >= bx + bw - 30 && x < bx + bw - 8) sb = 3;
+                    if (x >= bx + bw - 80 && x < bx + bw - 56) sb = 1;
+                    else if (x >= bx + bw - 54 && x < bx + bw - 30) sb = 2;
+                    else if (x >= bx + bw - 28 && x < bx + bw - 4) sb = 3;
                 }
             }
             if (sb != win->hover_search_btn) { win->hover_search_btn = sb; hover_changed = 1; }
@@ -2898,8 +2896,8 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 up_fzf_panel_rect(win->win_w, win->win_h, win->settings_open, UP_DRAWER_W, UP_TITLEBAR_H,
                                   &px, &py, &pw, &ph, NULL, NULL, NULL, NULL, &list_y, &row_h, &max_rows);
                 int show_n = g_app.fzf_match_count < max_rows ? g_app.fzf_match_count : max_rows;
-                if (x >= px + pw - 34 && x < px + pw - 12 && y >= py + 6 && y < py + 28) fr = -2;
-                else if (x >= px + 10 && x < px + pw - 10 && y >= list_y && y < list_y + show_n * row_h) {
+                if (x >= px + pw - 36 && x < px + pw - 12 && y >= py + 10 && y < py + 34) fr = -2;
+                else if (x >= px + 12 && x < px + pw - 12 && y >= list_y && y < list_y + show_n * row_h) {
                     fr = (y - list_y) / row_h;
                 }
             }
@@ -2949,12 +2947,12 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 if (psb > 0 && win->search_open) {
                     int bx, by, bw, bh;
                     up_win_search_bar_rect(win, win->win_w, &bx, &by, &bw, &bh, NULL, NULL, NULL, NULL);
-                    int btn_y = by + 8;
+                    int btn_y = by + (bh - 24) / 2;
                     int hit = 0;
                     if (y >= btn_y && y < btn_y + 24) {
-                        if (x >= bx + bw - 82 && x < bx + bw - 60) hit = 1;
-                        else if (x >= bx + bw - 56 && x < bx + bw - 34) hit = 2;
-                        else if (x >= bx + bw - 30 && x < bx + bw - 8) hit = 3;
+                        if (x >= bx + bw - 80 && x < bx + bw - 56) hit = 1;
+                        else if (x >= bx + bw - 54 && x < bx + bw - 30) hit = 2;
+                        else if (x >= bx + bw - 28 && x < bx + bw - 4) hit = 3;
                     }
                     if (hit == psb) {
                         if (hit == 1 && g_app.search_hit_count > 0) g_app.search_active_idx = (g_app.search_active_idx - 1 + g_app.search_hit_count) % g_app.search_hit_count;
@@ -3152,12 +3150,12 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                         InvalidateRect(hwnd, NULL, FALSE);
                         return 0;
                     }
-                    int btn_y = by + 8;
-                    int px = bx + bw - 82, nx = bx + bw - 56, xx = bx + bw - 30;
+                    int btn_y = by + (bh - 24) / 2;
+                    int px = bx + bw - 80, nx = bx + bw - 54, xx = bx + bw - 28;
                     if (y >= btn_y && y < btn_y + 24) {
-                        if (x >= px && x < px + 22) win->pressed_search_btn = 1;
-                        else if (x >= nx && x < nx + 22) win->pressed_search_btn = 2;
-                        else if (x >= xx && x < xx + 22) win->pressed_search_btn = 3;
+                        if (x >= px && x < px + 24) win->pressed_search_btn = 1;
+                        else if (x >= nx && x < nx + 24) win->pressed_search_btn = 2;
+                        else if (x >= xx && x < xx + 24) win->pressed_search_btn = 3;
                         if (win->pressed_search_btn > 0) {
                             SetCapture(hwnd);
                             InvalidateRect(hwnd, NULL, FALSE);
@@ -3172,13 +3170,13 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 up_fzf_panel_rect(win->win_w, win->win_h, win->settings_open, UP_DRAWER_W, UP_TITLEBAR_H,
                                   &px, &py, &pw, &ph, &ix, &iy, &iw, &ih, &list_y, &row_h, &max_rows);
                 if (x >= px && x < px + pw && y >= py && y < py + ph) {
-                    if (x >= px + pw - 34 && x < px + pw - 12 && y >= py + 6 && y < py + 28) {
+                    if (x >= px + pw - 36 && x < px + pw - 12 && y >= py + 10 && y < py + 34) {
                         win->pressed_fzf_row = -2;
                         SetCapture(hwnd);
                         InvalidateRect(hwnd, NULL, FALSE);
                         return 0;
                     }
-                    if (x >= ix && x < ix + iw && y >= iy && y < iy + ih) {
+                    if (x >= px && x < px + pw - 44 && y >= py && y < py + 44) {
                         int cw = g_cell_w > 0 ? g_cell_w : 8;
                         int col = (x - (ix + 8) + cw / 2) / cw;
                         if (col < 0) col = 0;
@@ -3193,7 +3191,7 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                         return 0;
                     }
                     int show_n = g_app.fzf_match_count < max_rows ? g_app.fzf_match_count : max_rows;
-                    if (x >= px + 10 && x < px + pw - 10 && y >= list_y && y < list_y + show_n * row_h) {
+                    if (x >= px + 12 && x < px + pw - 12 && y >= list_y && y < list_y + show_n * row_h) {
                         int idx = (y - list_y) / row_h;
                         g_app.fzf_sel = idx;
                         win->pressed_fzf_row = idx;

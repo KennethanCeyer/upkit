@@ -472,7 +472,7 @@ static uint32_t up_ui_press_border(const UpTheme* t) {
     return (t && t->is_dark) ? 0x60A5FAu : 0x3B82F6u;
 }
 
-/* Full-width bottom-docked panel layout for Ctrl+Shift+F Fuzzy Command Search */
+/* Full-width bottom-docked command history search bar (Ctrl+Shift+F) - single clean bar, zero nested boxes */
 static void up_fzf_panel_rect(int win_w, int win_h, int settings_open, int drawer_w, int titlebar_h,
                               int* ox, int* oy, int* ow, int* oh,
                               int* ix, int* iy, int* iw, int* ih,
@@ -480,19 +480,19 @@ static void up_fzf_panel_rect(int win_w, int win_h, int settings_open, int drawe
     int pw = win_w - (settings_open ? drawer_w : 0);
     if (pw < 260) pw = win_w;
     int avail_h = win_h - titlebar_h;
-    int ph = (avail_h * 48) / 100;
-    if (ph < 270) ph = 270;
+    int ph = (avail_h * 46) / 100;
+    if (ph < 252) ph = 252;
     if (ph > avail_h - 48) ph = avail_h - 48;
     if (ph < 140) ph = avail_h;
     int px = 0;
     int py = win_h - ph;
-    int in_x = px + 14;
-    int in_y = py + 36;
-    int in_w = pw - 28;
-    int in_h = 34;
-    int ly = py + 80;
-    int rh = 28;
-    int mr = (win_h - ly - 8) / rh;
+    int in_x = px + 28;
+    int in_y = py + 2;
+    int in_w = pw - 132;
+    int in_h = 40;
+    int ly = py + 52;
+    int rh = 30;
+    int mr = (win_h - ly - 10) / rh;
     if (mr < 1) mr = 1;
     if (ox) *ox = px;
     if (oy) *oy = py;
