@@ -4,7 +4,7 @@ This guide walks you through building cross-platform desktop applications with `
 
 ## 1. How an upkit Application Works
 
-`upkit` keeps your application logic, state, layout geometry, theming, and widget trees in pure `up`, while delegating OS-specific features (windows, pseudo-terminals, and embedded JavaScript) to a small native C bridge compiled with `zig cc`.
+`upkit` keeps your application logic, state, layout geometry, theming, and widget trees in pure [`up`](https://github.com/KennethanCeyer/up), while delegating OS-specific features (windows, pseudo-terminals, and embedded JavaScript) to a small native C bridge compiled with [`zig cc`](https://ziglang.org/).
 
 Every interaction follows a clear four-step loop:
 
@@ -13,7 +13,7 @@ Every interaction follows a clear four-step loop:
 3. Declarative widget builders construct the next `UiNode` tree from that state.
 4. `uiDiffTrees` computes the minimal set of changes, and the renderer or `HeadlessDriver` applies them.
 
-Because `upkit` follows `up`'s lexical scope memory model, temporary widget trees, diff patches, and layout boxes are reclaimed deterministically as scopes exit.
+Because `upkit` follows [`up`](https://github.com/KennethanCeyer/up)'s lexical scope memory model, temporary widget trees, diff patches, and layout boxes are reclaimed deterministically as scopes exit.
 
 ## 2. Composing Screens with Widgets
 

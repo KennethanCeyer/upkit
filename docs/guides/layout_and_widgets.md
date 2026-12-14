@@ -1,6 +1,6 @@
 # Layout and Widgets Guide
 
-This guide explains how to arrange screens with `upkit`'s pure `up` layout solvers and assemble interactive forms, split workspaces, and fuzzy command palettes with the widget library.
+This guide explains how to arrange screens with `upkit`'s pure [`up`](https://github.com/KennethanCeyer/up) layout solvers and assemble interactive forms, split workspaces, and fuzzy command palettes with the widget library.
 
 ## 1. Flexbox and Grid Layouts
 

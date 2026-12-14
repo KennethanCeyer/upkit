@@ -4,7 +4,7 @@ This guide shows how to build the `upkit` native C bridge, spawn interactive OS 
 
 ## 1. Building Native Artifacts
 
-`native/upkit_native.c` compiles with `zig cc` and zero external GUI or JavaScript headers across Linux, macOS, and Windows.
+`native/upkit_native.c` compiles with [`zig cc`](https://ziglang.org/) and zero external GUI or JavaScript headers across Linux, macOS, and Windows.
 
 ```bash
 # Build the native shared library for your current OS
@@ -107,4 +107,4 @@ up test --coverage tests/
 up lint src/ tests/ examples/
 ```
 
-Every `test` block in `up test` checks that `memLive() == 0` on exit, confirming that widget trees, PTY sessions, and embedded JavaScript contexts release cleanly. For complete symbol signatures across all modules, see the [API Reference](../REFERENCE.md).
+Every `test` block in [`up test`](https://github.com/KennethanCeyer/up) checks that `memLive() == 0` on exit, confirming that widget trees, PTY sessions, and embedded JavaScript contexts release cleanly. For complete symbol signatures across all modules, see the [API Reference](../REFERENCE.md).
