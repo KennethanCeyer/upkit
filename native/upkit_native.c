@@ -222,6 +222,12 @@ UPKIT_EXPORT int64_t upkit_pty_spawn(const char* shell_cmd, const char* cwd) {
         setenv("TERM", "xterm-256color", 1);
         setenv("COLORTERM", "truecolor", 1);
         setenv("UPTERM_SESSION", "1", 1);
+        {
+            const char* cur_lang = getenv("LANG");
+            if (!cur_lang || !cur_lang[0] || strcmp(cur_lang, "C") == 0 || strcmp(cur_lang, "POSIX") == 0) {
+                setenv("LANG", "C.UTF-8", 1);
+            }
+        }
         const char* sh = (shell_cmd && shell_cmd[0] != '\0') ? shell_cmd : "/bin/sh";
         if (strchr(sh, ' ') != NULL) {
             execl("/bin/sh", "sh", "-c", sh, (char*)NULL);
@@ -553,6 +559,8 @@ UPKIT_EXPORT int64_t upkit_app_reset(void) {
     g_app.font_size = 13;
     g_app.last_time_bucket = -1;
     g_app.session_start_ms = up_now_ms();
+    g_app.last_activity_ms = g_app.session_start_ms;
+    g_app.cursor_blink_on = 1;
     g_app.guard_block_force = 1;
     g_app.guard_block_drop = 1;
     g_app.guard_block_network = 0;

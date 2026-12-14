@@ -242,12 +242,16 @@ static int up_sel_copy(UpPane* p, char* out_text, size_t out_cap) {
         int ce = (r == r1) ? c1 : (p->vt.cols - 1);
         int last_ink = cs - 1;
         for (int c = cs; c <= ce && c < p->vt.cols; c++) {
-            uint32_t ch = p->vt.cells[r * UP_VT_MAX_COLS + c].ch;
-            if (ch != ' ' && ch != 0) last_ink = c;
+            const UpCell* cell = &p->vt.cells[r * UP_VT_MAX_COLS + c];
+            if (cell->width > 0 && cell->ch != ' ' && cell->ch != 0) last_ink = c;
         }
-        for (int c = cs; c <= last_ink && pos + 2 < sizeof(buf); c++) {
-            uint32_t ch = p->vt.cells[r * UP_VT_MAX_COLS + c].ch;
-            buf[pos++] = (ch >= 32 && ch < 127) ? (char)ch : ' ';
+        for (int c = cs; c <= last_ink && pos + 16 < sizeof(buf); c++) {
+            const UpCell* cell = &p->vt.cells[r * UP_VT_MAX_COLS + c];
+            if (cell->width == 0) continue;
+            char u8[20];
+            int n = up_cell_to_utf8(cell, u8, sizeof(u8));
+            if (n > 0) { memcpy(buf + pos, u8, (size_t)n); pos += (size_t)n; }
+            else buf[pos++] = ' ';
         }
         if (r < r1) buf[pos++] = '\n';
     }
@@ -324,28 +328,48 @@ static void up_open_link_or_path(const char* target, int dry_run) {
 #endif
 }
 
-/* Terminal Content Search (Ctrl+F) */
+/* Terminal Content Search (Ctrl+F) - Full UTF-8 & 2-column CJK/Hangul aware */
 static void up_search_recompute(const UpPane* p) {
     g_app.search_hit_count = 0;
-    if (!p || !p->vt.cells || g_app.search_len <= 0) return;
-    char qlow[128];
-    for (int i = 0; i < g_app.search_len && i < 127; i++) qlow[i] = (char)tolower((unsigned char)g_app.search_query[i]);
-    qlow[g_app.search_len] = '\0';
-    int qlen = g_app.search_len;
+    if (!p || !p->vt.cells || g_app.search_input.len <= 0) return;
+    char qlow[256];
+    int qlen = g_app.search_input.len;
+    if (qlen > 255) qlen = 255;
+    for (int i = 0; i < qlen; i++) {
+        unsigned char b = (unsigned char)g_app.search_input.buf[i];
+        qlow[i] = (b < 128) ? (char)tolower(b) : (char)b;
+    }
+    qlow[qlen] = '\0';
 
     for (int r = 0; r < p->vt.rows && g_app.search_hit_count < UP_MAX_SEARCH_HITS; r++) {
-        char row_str[UP_VT_MAX_COLS + 1];
-        for (int c = 0; c < p->vt.cols; c++) {
-            uint32_t ch = p->vt.cells[r * UP_VT_MAX_COLS + c].ch;
-            row_str[c] = (ch >= 32 && ch < 127) ? (char)tolower((unsigned char)ch) : ' ';
+        char row_u8[UP_VT_MAX_COLS * 4 + 8];
+        int byte_to_col[UP_VT_MAX_COLS * 4 + 8];
+        int byte_to_endcol[UP_VT_MAX_COLS * 4 + 8];
+        int blen = 0;
+        for (int c = 0; c < p->vt.cols && blen + 16 < (int)sizeof(row_u8); c++) {
+            const UpCell* cell = &p->vt.cells[r * UP_VT_MAX_COLS + c];
+            if (cell->width == 0) continue;
+            char u8[20];
+            int n = up_cell_to_utf8(cell, u8, sizeof(u8));
+            if (n <= 0) { u8[0] = ' '; n = 1; }
+            int end_c = (cell->width == 2 && c + 1 < p->vt.cols) ? (c + 1) : c;
+            for (int k = 0; k < n; k++) {
+                unsigned char b = (unsigned char)u8[k];
+                row_u8[blen] = (b < 128) ? (char)tolower(b) : (char)b;
+                byte_to_col[blen] = c;
+                byte_to_endcol[blen] = end_c;
+                blen++;
+            }
         }
-        row_str[p->vt.cols] = '\0';
-        const char* cur = row_str;
+        row_u8[blen] = '\0';
+        const char* cur = row_u8;
         while ((cur = strstr(cur, qlow)) != NULL && g_app.search_hit_count < UP_MAX_SEARCH_HITS) {
-            int c0 = (int)(cur - row_str);
+            int boff = (int)(cur - row_u8);
+            int bend = boff + qlen - 1;
+            if (bend >= blen) bend = blen - 1;
             g_app.search_hits[g_app.search_hit_count].row = r;
-            g_app.search_hits[g_app.search_hit_count].col_start = c0;
-            g_app.search_hits[g_app.search_hit_count].col_end = c0 + qlen - 1;
+            g_app.search_hits[g_app.search_hit_count].col_start = byte_to_col[boff];
+            g_app.search_hits[g_app.search_hit_count].col_end = byte_to_endcol[bend];
             g_app.search_hit_count++;
             cur += qlen;
         }
@@ -369,7 +393,11 @@ static void up_cmd_history_seed_if_empty(void) {
     static const char* seeds[] = {
         "git status --short",
         "git log --oneline -n 10",
+        "git diff --stat HEAD~1",
         "docker ps --format 'table {{.Names}}\\t{{.Status}}'",
+        "kubectl get pods -A",
+        "rg --line-number TODO src/",
+        "tail -f /var/log/syslog",
         "ls -la",
         "pwd",
         NULL
@@ -421,7 +449,7 @@ static void up_fzf_recompute(void) {
     int scores[UP_MAX_CMD_HIST];
     g_app.fzf_match_count = 0;
     for (int i = 0; i < g_app.cmd_hist_count; i++) {
-        int sc = up_fuzzy_score(g_app.fzf_query, g_app.cmd_history[i]);
+        int sc = up_fuzzy_score(g_app.fzf_input.buf, g_app.cmd_history[i]);
         if (sc >= 0) {
             g_app.fzf_indices[g_app.fzf_match_count] = i;
             scores[g_app.fzf_match_count] = sc;
@@ -445,10 +473,11 @@ static void up_fzf_recompute(void) {
 /* Built-in live Auto-Suggestion: returns ghost suffix ONLY when cursor is at clean end-of-line
  * (suppresses duplicate ghost when zsh-autosuggestions/fish already rendered text after cursor!) */
 static const char* up_pane_autosuggest(const UpPane* p) {
-    if (!p || p->cur_input_len <= 0 || !p->vt.cells) return "";
+    if (!p || p->cur_input_len <= 0 || !p->vt.cells || g_app.ime_active) return "";
     int r = p->vt.cur_row;
     int c = p->vt.cur_col;
-    if (r < 0 || r >= p->vt.rows || c < p->cur_input_len || c >= p->vt.cols) return "";
+    int disp_w = up_utf8_display_width(p->cur_input, p->cur_input_len);
+    if (r < 0 || r >= p->vt.rows || c < disp_w || c >= p->vt.cols) return "";
 
     /* 1. If shell (e.g. zsh-autosuggestions) or mid-line text already occupies cells at/after cursor, DO NOT overlap! */
     for (int k = 0; k < 3 && (c + k) < p->vt.cols; k++) {
@@ -456,10 +485,15 @@ static const char* up_pane_autosuggest(const UpPane* p) {
         if (ch > ' ') return "";
     }
 
-    /* 2. Verify cells directly before cursor actually match p->cur_input (prevents stale ghost after Tab/Up-arrow) */
-    for (int k = 0; k < p->cur_input_len; k++) {
-        uint32_t ch = p->vt.cells[r * UP_VT_MAX_COLS + (c - p->cur_input_len + k)].ch;
-        if ((unsigned char)p->cur_input[k] != ch) return "";
+    /* 2. Verify cells directly before cursor actually match p->cur_input (UTF-8 & wide-char safe) */
+    int pos = 0, col_cur = c - disp_w;
+    while (pos < p->cur_input_len) {
+        uint32_t cp = up_utf8_decode_next(p->cur_input, p->cur_input_len, &pos);
+        int cw = up_wcwidth(cp);
+        if (cw <= 0) continue;
+        if (col_cur < 0 || col_cur >= p->vt.cols) return "";
+        if (p->vt.cells[r * UP_VT_MAX_COLS + col_cur].ch != cp) return "";
+        col_cur += cw;
     }
 
     up_cmd_history_seed_if_empty();
@@ -491,7 +525,10 @@ static void up_pane_track_char_input(UpPane* p, const char* utf8) {
         return;
     }
     if (b == 8 || b == 127) {
-        if (p->cur_input_len > 0) p->cur_input[--p->cur_input_len] = '\0';
+        if (p->cur_input_len > 0) {
+            p->cur_input_len = up_utf8_prev_char(p->cur_input, p->cur_input_len);
+            p->cur_input[p->cur_input_len] = '\0';
+        }
         return;
     }
     if (b >= 32) {

@@ -28,7 +28,7 @@ extern int64_t upkit_pty_resize(int64_t sid, int64_t cols, int64_t rows);
 extern int64_t upkit_pty_is_alive(int64_t sid);
 extern int64_t upkit_pty_close(int64_t sid);
 
-#define UP_MAX_THEMES    64
+#define UP_MAX_THEMES    128
 #define UP_MAX_SHELLS    16
 #define UP_MAX_TABS      16
 #define UP_MAX_PANES     8
@@ -63,6 +63,9 @@ typedef struct {
 
 typedef struct {
     uint32_t ch;
+    uint32_t comb[3];
+    uint8_t comb_len;
+    uint8_t width; /* 1=normal, 2=wide lead, 0=wide continuation spacer */
     uint32_t fg;
     uint32_t bg;
     uint8_t bold;
@@ -73,6 +76,9 @@ typedef struct {
     int rows;
     int cur_col;
     int cur_row;
+    int saved_col;
+    int saved_row;
+    int wrap_pending;
     int show_cursor;
     uint32_t cur_fg;
     uint32_t cur_bg;
@@ -120,6 +126,14 @@ typedef struct {
     int col_start;
     int col_end;
 } UpSearchHit;
+
+typedef struct {
+    char buf[256];
+    int len;        /* UTF-8 byte length */
+    int cursor;     /* byte offset */
+    int sel_anchor; /* byte offset; == cursor when no selection */
+    int dragging;
+} UpTextInput;
 
 typedef struct {
     int in_use;
@@ -245,9 +259,22 @@ typedef struct {
     int more_x, more_w;
     int min_x, max_x, close_x, cap_btn_w;
     int hover_zone;
+    int pressed_zone;
+    int hover_drawer_btn;
+    int pressed_drawer_btn;
+    int hover_search_btn;
+    int pressed_search_btn;
+    int hover_fzf_row;
+    int pressed_fzf_row;
+    int hover_hud_btn;
+    int pressed_hud_btn;
+    int hover_pane_close;
+    int pressed_pane_close;
+    int mouse_tracking;
     /* Native OS window handles */
     void* os_win;
     void* os_view;
+    void* os_im;
 } UpWindow;
 
 #define UP_AGENT_MODEL_COUNT 5
@@ -295,8 +322,7 @@ typedef struct {
     int clip_count;
 
     /* Terminal Search (Ctrl+F) */
-    char search_query[128];
-    int search_len;
+    UpTextInput search_input;
     UpSearchHit search_hits[UP_MAX_SEARCH_HITS];
     int search_hit_count;
     int search_active_idx;
@@ -304,12 +330,19 @@ typedef struct {
     /* fzf-style Fuzzy Command History Search (Ctrl+Shift+F) + Auto-suggestion */
     char cmd_history[UP_MAX_CMD_HIST][256];
     int cmd_hist_count;
-    char fzf_query[128];
-    int fzf_len;
+    UpTextInput fzf_input;
     int fzf_indices[UP_MAX_CMD_HIST];
     int fzf_match_count;
     int fzf_sel;
     char last_opened_link[512];
+
+    /* Native inline IME composition state (Hangul / CJK / dead keys) & cursor blink */
+    char ime_preedit[256];
+    int ime_preedit_len;
+    int ime_preedit_cursor;
+    int ime_active;
+    int64_t last_activity_ms;
+    int cursor_blink_on;
 
     /* Local LLM agent + interactive consent + guardrail config + live streaming HUD + 5s session context */
     int agent_ready;
@@ -374,6 +407,10 @@ static int up_win_alloc(int w, int h) {
             g_app.windows[i].lightbox_zoom = 100;
             g_app.windows[i].theme_dd_hover = -1;
             g_app.windows[i].shell_menu_hover = -1;
+            g_app.windows[i].hover_fzf_row = -1;
+            g_app.windows[i].pressed_fzf_row = -1;
+            g_app.windows[i].hover_pane_close = -1;
+            g_app.windows[i].pressed_pane_close = -1;
             g_app.active_win_idx = i;
             return i;
         }
@@ -423,15 +460,345 @@ static int64_t up_now_ms(void) {
 #endif
 }
 
+static uint32_t up_ui_press_bg(const UpTheme* t) {
+    return (t && t->is_dark) ? 0x2F3748u : 0xCBD5E1u;
+}
+
+static uint32_t up_ui_hover_border(const UpTheme* t) {
+    return (t && t->is_dark) ? 0x4E4E5Au : 0xA1A1AAu;
+}
+
+static uint32_t up_ui_press_border(const UpTheme* t) {
+    return (t && t->is_dark) ? 0x60A5FAu : 0x3B82F6u;
+}
+
+/* Full-width bottom-docked panel layout for Ctrl+Shift+F Fuzzy Command Search */
+static void up_fzf_panel_rect(int win_w, int win_h, int settings_open, int drawer_w, int titlebar_h,
+                              int* ox, int* oy, int* ow, int* oh,
+                              int* ix, int* iy, int* iw, int* ih,
+                              int* list_y, int* row_h, int* max_rows) {
+    int pw = win_w - (settings_open ? drawer_w : 0);
+    if (pw < 260) pw = win_w;
+    int avail_h = win_h - titlebar_h;
+    int ph = (avail_h * 48) / 100;
+    if (ph < 270) ph = 270;
+    if (ph > avail_h - 48) ph = avail_h - 48;
+    if (ph < 140) ph = avail_h;
+    int px = 0;
+    int py = win_h - ph;
+    int in_x = px + 14;
+    int in_y = py + 36;
+    int in_w = pw - 28;
+    int in_h = 34;
+    int ly = py + 80;
+    int rh = 28;
+    int mr = (win_h - ly - 8) / rh;
+    if (mr < 1) mr = 1;
+    if (ox) *ox = px;
+    if (oy) *oy = py;
+    if (ow) *ow = pw;
+    if (oh) *oh = ph;
+    if (ix) *ix = in_x;
+    if (iy) *iy = in_y;
+    if (iw) *iw = in_w;
+    if (ih) *ih = in_h;
+    if (list_y) *list_y = ly;
+    if (row_h) *row_h = rh;
+    if (max_rows) *max_rows = mr;
+}
+
 static const UpTheme* up_cur_theme(void) {
     static const UpTheme fallback = {
-        "sungmin-dark", "Sungmin Dark", 1,
+        "mono-dark", "Mono Dark", 1,
         0x0B0B0C, 0x141416, 0x1D1D20, 0x27272B,
         0xF4F4F5, 0xA1A1AA, 0x0B0B0C, 0xF4F4F5
     };
     if (g_app.theme_count <= 0) return &fallback;
     if (g_app.active_theme < 0 || g_app.active_theme >= g_app.theme_count) return &g_app.themes[0];
     return &g_app.themes[g_app.active_theme];
+}
+
+/* --- Cursor Blink & Unicode / UTF-8 / East Asian Width Engine --- */
+static void up_cursor_touch_activity(void) {
+    g_app.last_activity_ms = up_now_ms();
+    g_app.cursor_blink_on = 1;
+}
+
+static int up_cursor_is_visible(void) {
+    int64_t now = up_now_ms();
+    int64_t dt = now - g_app.last_activity_ms;
+    if (dt < 550) return 1;
+    return (((dt - 550) / 530) % 2) == 0 ? 0 : 1;
+}
+
+static int up_wcwidth(uint32_t cp) {
+    if (cp == 0) return 0;
+    if (cp < 0x20 || (cp >= 0x7F && cp < 0xA0)) return 0;
+    /* Combining marks, zero-width formatters, Hangul Jungseong/Jongseong Jamo */
+    if ((cp >= 0x0300 && cp <= 0x036F) ||
+        (cp >= 0x0483 && cp <= 0x0489) ||
+        (cp >= 0x0591 && cp <= 0x05BD) ||
+        (cp >= 0x0610 && cp <= 0x061A) ||
+        (cp >= 0x064B && cp <= 0x065F) ||
+        (cp >= 0x1160 && cp <= 0x11FF) ||
+        (cp >= 0x1AB0 && cp <= 0x1AFF) ||
+        (cp >= 0x1DC0 && cp <= 0x1DFF) ||
+        (cp >= 0x200B && cp <= 0x200F) ||
+        (cp >= 0x202A && cp <= 0x202E) ||
+        (cp >= 0x20D0 && cp <= 0x20FF) ||
+        (cp >= 0xD7B0 && cp <= 0xD7FF) ||
+        (cp >= 0xFE00 && cp <= 0xFE0F) ||
+        (cp >= 0xFE20 && cp <= 0xFE2F) ||
+        (cp == 0xFEFF)) return 0;
+    /* East Asian Wide / Fullwidth: Hangul, CJK, Kana, Fullwidth ASCII, Emoji */
+    if ((cp >= 0x1100 && cp <= 0x115F) ||
+        (cp == 0x2329 || cp == 0x232A) ||
+        (cp >= 0x2E80 && cp <= 0xA4CF && cp != 0x303F) ||
+        (cp >= 0xA960 && cp <= 0xA97F) ||
+        (cp >= 0xAC00 && cp <= 0xD7A3) ||
+        (cp >= 0xF900 && cp <= 0xFAFF) ||
+        (cp >= 0xFE10 && cp <= 0xFE19) ||
+        (cp >= 0xFE30 && cp <= 0xFE6F) ||
+        (cp >= 0xFF00 && cp <= 0xFF60) ||
+        (cp >= 0xFFE0 && cp <= 0xFFE6) ||
+        (cp >= 0x1F300 && cp <= 0x1FAFF) ||
+        (cp >= 0x20000 && cp <= 0x3FFFD)) return 2;
+    return 1;
+}
+
+static int up_utf8_encode(uint32_t cp, char* out) {
+    if (cp < 0x80) {
+        out[0] = (char)cp;
+        return 1;
+    } else if (cp < 0x800) {
+        out[0] = (char)(0xC0 | (cp >> 6));
+        out[1] = (char)(0x80 | (cp & 0x3F));
+        return 2;
+    } else if (cp < 0x10000) {
+        out[0] = (char)(0xE0 | (cp >> 12));
+        out[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        out[2] = (char)(0x80 | (cp & 0x3F));
+        return 3;
+    } else if (cp <= 0x10FFFF) {
+        out[0] = (char)(0xF0 | (cp >> 18));
+        out[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+        out[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        out[3] = (char)(0x80 | (cp & 0x3F));
+        return 4;
+    }
+    out[0] = '?';
+    return 1;
+}
+
+static uint32_t up_utf8_decode_next(const char* s, int len, int* pos) {
+    if (!s || !pos || *pos >= len) return 0;
+    unsigned char b0 = (unsigned char)s[*pos];
+    if (b0 < 0x80) { (*pos)++; return (uint32_t)b0; }
+    if ((b0 & 0xE0) == 0xC0 && *pos + 1 < len) {
+        uint32_t cp = ((uint32_t)(b0 & 0x1F) << 6) | (uint32_t)((unsigned char)s[*pos + 1] & 0x3F);
+        *pos += 2; return cp;
+    }
+    if ((b0 & 0xF0) == 0xE0 && *pos + 2 < len) {
+        uint32_t cp = ((uint32_t)(b0 & 0x0F) << 12) |
+                      ((uint32_t)((unsigned char)s[*pos + 1] & 0x3F) << 6) |
+                      (uint32_t)((unsigned char)s[*pos + 2] & 0x3F);
+        *pos += 3; return cp;
+    }
+    if ((b0 & 0xF8) == 0xF0 && *pos + 3 < len) {
+        uint32_t cp = ((uint32_t)(b0 & 0x07) << 18) |
+                      ((uint32_t)((unsigned char)s[*pos + 1] & 0x3F) << 12) |
+                      ((uint32_t)((unsigned char)s[*pos + 2] & 0x3F) << 6) |
+                      (uint32_t)((unsigned char)s[*pos + 3] & 0x3F);
+        *pos += 4; return cp;
+    }
+    (*pos)++;
+    return (uint32_t)b0;
+}
+
+static int up_utf8_prev_char(const char* s, int pos) {
+    if (!s || pos <= 0) return 0;
+    pos--;
+    while (pos > 0 && (((unsigned char)s[pos]) & 0xC0) == 0x80) pos--;
+    return pos;
+}
+
+static int up_utf8_next_char(const char* s, int len, int pos) {
+    if (!s || pos >= len) return len;
+    pos++;
+    while (pos < len && (((unsigned char)s[pos]) & 0xC0) == 0x80) pos++;
+    return pos;
+}
+
+static int up_utf8_display_width(const char* s, int byte_len) {
+    int cols = 0, pos = 0;
+    if (!s || byte_len <= 0) return 0;
+    while (pos < byte_len) {
+        uint32_t cp = up_utf8_decode_next(s, byte_len, &pos);
+        cols += up_wcwidth(cp);
+    }
+    return cols;
+}
+
+static int up_utf8_col_to_byte(const char* s, int byte_len, int target_col) {
+    if (!s || byte_len <= 0 || target_col <= 0) return 0;
+    int col = 0, pos = 0;
+    while (pos < byte_len) {
+        int prev = pos;
+        uint32_t cp = up_utf8_decode_next(s, byte_len, &pos);
+        int w = up_wcwidth(cp);
+        if (w <= 0) w = 1;
+        if (target_col < col + (w > 1 ? 1 : 1)) return prev;
+        col += w;
+        if (target_col < col) return (target_col - (col - w) >= w / 2) ? pos : prev;
+    }
+    return byte_len;
+}
+
+static int up_cell_to_utf8(const UpCell* cell, char* out, size_t cap) {
+    if (!cell || !out || cap < 8) return 0;
+    if (cell->width == 0 || cell->ch == 0) { out[0] = '\0'; return 0; }
+    int n = up_utf8_encode(cell->ch, out);
+    for (int i = 0; i < cell->comb_len && i < 3 && (size_t)(n + 5) < cap; i++) {
+        n += up_utf8_encode(cell->comb[i], out + n);
+    }
+    out[n] = '\0';
+    return n;
+}
+
+/* --- UTF-8 & IME-aware Text Input Controller (used by Ctrl+F & Ctrl+Shift+F) --- */
+static void up_ti_clear(UpTextInput* ti) {
+    if (!ti) return;
+    ti->buf[0] = '\0';
+    ti->len = 0;
+    ti->cursor = 0;
+    ti->sel_anchor = 0;
+    ti->dragging = 0;
+}
+
+static void up_ti_set(UpTextInput* ti, const char* utf8) {
+    if (!ti) return;
+    snprintf(ti->buf, sizeof(ti->buf), "%s", utf8 ? utf8 : "");
+    ti->len = (int)strlen(ti->buf);
+    ti->cursor = ti->len;
+    ti->sel_anchor = ti->len;
+    ti->dragging = 0;
+}
+
+static int up_ti_has_sel(const UpTextInput* ti) {
+    return ti && ti->cursor != ti->sel_anchor;
+}
+
+static void up_ti_sel_range(const UpTextInput* ti, int* s0, int* s1) {
+    int a = ti ? ti->sel_anchor : 0;
+    int b = ti ? ti->cursor : 0;
+    if (a > b) { int tmp = a; a = b; b = tmp; }
+    if (s0) *s0 = a;
+    if (s1) *s1 = b;
+}
+
+static int up_ti_delete_sel(UpTextInput* ti) {
+    if (!up_ti_has_sel(ti)) return 0;
+    int s0, s1;
+    up_ti_sel_range(ti, &s0, &s1);
+    memmove(ti->buf + s0, ti->buf + s1, (size_t)(ti->len - s1 + 1));
+    ti->len -= (s1 - s0);
+    ti->cursor = ti->sel_anchor = s0;
+    return 1;
+}
+
+static void up_ti_insert_utf8(UpTextInput* ti, const char* utf8) {
+    if (!ti || !utf8 || !utf8[0]) return;
+    up_ti_delete_sel(ti);
+    int n = (int)strlen(utf8);
+    if (ti->len + n >= (int)sizeof(ti->buf) - 1) return;
+    memmove(ti->buf + ti->cursor + n, ti->buf + ti->cursor, (size_t)(ti->len - ti->cursor + 1));
+    memcpy(ti->buf + ti->cursor, utf8, (size_t)n);
+    ti->len += n;
+    ti->cursor += n;
+    ti->sel_anchor = ti->cursor;
+    up_cursor_touch_activity();
+}
+
+static int up_ti_backspace(UpTextInput* ti) {
+    if (!ti) return 0;
+    up_cursor_touch_activity();
+    if (up_ti_delete_sel(ti)) return 1;
+    if (ti->cursor <= 0) return 0;
+    int prev = up_utf8_prev_char(ti->buf, ti->cursor);
+    memmove(ti->buf + prev, ti->buf + ti->cursor, (size_t)(ti->len - ti->cursor + 1));
+    ti->len -= (ti->cursor - prev);
+    ti->cursor = ti->sel_anchor = prev;
+    return 1;
+}
+
+static int up_ti_delete(UpTextInput* ti) {
+    if (!ti) return 0;
+    up_cursor_touch_activity();
+    if (up_ti_delete_sel(ti)) return 1;
+    if (ti->cursor >= ti->len) return 0;
+    int next = up_utf8_next_char(ti->buf, ti->len, ti->cursor);
+    memmove(ti->buf + ti->cursor, ti->buf + next, (size_t)(ti->len - next + 1));
+    ti->len -= (next - ti->cursor);
+    ti->sel_anchor = ti->cursor;
+    return 1;
+}
+
+static void up_ti_move_left(UpTextInput* ti, int extend_sel) {
+    if (!ti) return;
+    up_cursor_touch_activity();
+    if (!extend_sel && up_ti_has_sel(ti)) {
+        int s0, s1; up_ti_sel_range(ti, &s0, &s1);
+        ti->cursor = ti->sel_anchor = s0;
+        return;
+    }
+    ti->cursor = up_utf8_prev_char(ti->buf, ti->cursor);
+    if (!extend_sel) ti->sel_anchor = ti->cursor;
+}
+
+static void up_ti_move_right(UpTextInput* ti, int extend_sel) {
+    if (!ti) return;
+    up_cursor_touch_activity();
+    if (!extend_sel && up_ti_has_sel(ti)) {
+        int s0, s1; up_ti_sel_range(ti, &s0, &s1);
+        ti->cursor = ti->sel_anchor = s1;
+        return;
+    }
+    ti->cursor = up_utf8_next_char(ti->buf, ti->len, ti->cursor);
+    if (!extend_sel) ti->sel_anchor = ti->cursor;
+}
+
+static void up_ti_move_home(UpTextInput* ti, int extend_sel) {
+    if (!ti) return;
+    up_cursor_touch_activity();
+    ti->cursor = 0;
+    if (!extend_sel) ti->sel_anchor = 0;
+}
+
+static void up_ti_move_end(UpTextInput* ti, int extend_sel) {
+    if (!ti) return;
+    up_cursor_touch_activity();
+    ti->cursor = ti->len;
+    if (!extend_sel) ti->sel_anchor = ti->len;
+}
+
+static void up_ti_select_all(UpTextInput* ti) {
+    if (!ti) return;
+    ti->sel_anchor = 0;
+    ti->cursor = ti->len;
+    up_cursor_touch_activity();
+}
+
+static int up_ti_copy_sel(const UpTextInput* ti, char* out, size_t cap) {
+    if (!ti || !out || cap == 0) return 0;
+    out[0] = '\0';
+    if (!up_ti_has_sel(ti)) return 0;
+    int s0, s1;
+    up_ti_sel_range(ti, &s0, &s1);
+    int n = s1 - s0;
+    if (n >= (int)cap) n = (int)cap - 1;
+    memcpy(out, ti->buf + s0, (size_t)n);
+    out[n] = '\0';
+    return n;
 }
 
 static uint32_t up_ansi_color(int idx, int is_dark) {
@@ -458,9 +825,21 @@ static uint32_t up_ansi_color(int idx, int is_dark) {
 
 static void up_vt_clear_cell(UpCell* c, uint32_t fg, uint32_t bg) {
     c->ch = ' ';
+    c->comb_len = 0;
+    c->width = 1;
     c->fg = fg;
     c->bg = bg;
     c->bold = 0;
+}
+
+static void up_vt_clear_wide_pair(UpVt* vt, int r, int c) {
+    if (!vt || !vt->cells || r < 0 || r >= vt->rows || c < 0 || c >= vt->cols) return;
+    UpCell* row = &vt->cells[r * UP_VT_MAX_COLS];
+    if (row[c].width == 2 && c + 1 < vt->cols && row[c + 1].width == 0) {
+        up_vt_clear_cell(&row[c + 1], vt->def_fg, vt->def_bg);
+    } else if (row[c].width == 0 && c > 0 && row[c - 1].width == 2) {
+        up_vt_clear_cell(&row[c - 1], vt->def_fg, vt->def_bg);
+    }
 }
 
 static void up_vt_init(UpVt* vt, int cols, int rows, uint32_t fg, uint32_t bg) {
@@ -529,16 +908,76 @@ static void up_vt_newline(UpVt* vt) {
 
 static void up_vt_put_cp(UpVt* vt, uint32_t cp) {
     if (!vt->cells) return;
-    if (vt->cur_col >= vt->cols) {
+    int w = up_wcwidth(cp);
+
+    /* Zero-width combining mark or Hangul Jamo composition (NFD -> NFC syllable on the fly!) */
+    if (w == 0) {
+        int pr = vt->cur_row;
+        int pc = vt->wrap_pending ? (vt->cols - 1) : (vt->cur_col - 1);
+        if (pc >= 0 && pr >= 0 && pr < vt->rows) {
+            UpCell* row = &vt->cells[pr * UP_VT_MAX_COLS];
+            if (row[pc].width == 0 && pc > 0) pc--;
+            UpCell* prev = &row[pc];
+            /* Hangul NFD L + V -> LV syllable */
+            if (prev->ch >= 0x1100 && prev->ch <= 0x1112 && cp >= 0x1161 && cp <= 0x1175) {
+                uint32_t L = prev->ch - 0x1100;
+                uint32_t V = cp - 0x1161;
+                prev->ch = 0xAC00 + (L * 21 + V) * 28;
+                return;
+            }
+            /* Hangul NFD LV + T -> LVT syllable */
+            if (prev->ch >= 0xAC00 && prev->ch <= 0xD7A3 && ((prev->ch - 0xAC00) % 28) == 0 &&
+                cp >= 0x11A8 && cp <= 0x11C2) {
+                prev->ch += (cp - 0x11A7);
+                return;
+            }
+            if (prev->comb_len < 3 && prev->ch != ' ') {
+                prev->comb[prev->comb_len++] = cp;
+            }
+        }
+        return;
+    }
+
+    if (vt->wrap_pending || vt->cur_col >= vt->cols) {
+        vt->wrap_pending = 0;
         vt->cur_col = 0;
         up_vt_newline(vt);
     }
+    /* Wide 2-column glyph at last column wraps cleanly to next row */
+    if (w == 2 && vt->cur_col == vt->cols - 1) {
+        up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col);
+        up_vt_clear_cell(&vt->cells[vt->cur_row * UP_VT_MAX_COLS + vt->cur_col], vt->cur_fg, vt->cur_bg);
+        vt->cur_col = 0;
+        up_vt_newline(vt);
+    }
+
+    up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col);
     UpCell* cell = &vt->cells[vt->cur_row * UP_VT_MAX_COLS + vt->cur_col];
     cell->ch = cp;
+    cell->comb_len = 0;
+    cell->width = (uint8_t)w;
     cell->fg = vt->cur_inv ? vt->cur_bg : vt->cur_fg;
     cell->bg = vt->cur_inv ? vt->cur_fg : vt->cur_bg;
     cell->bold = vt->cur_bold;
-    vt->cur_col++;
+
+    if (w == 2 && vt->cur_col + 1 < vt->cols) {
+        up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col + 1);
+        UpCell* sp = &vt->cells[vt->cur_row * UP_VT_MAX_COLS + vt->cur_col + 1];
+        sp->ch = 0;
+        sp->comb_len = 0;
+        sp->width = 0;
+        sp->fg = cell->fg;
+        sp->bg = cell->bg;
+        sp->bold = cell->bold;
+    }
+
+    if (vt->cur_col + w >= vt->cols) {
+        vt->cur_col = vt->cols - 1;
+        vt->wrap_pending = 1;
+    } else {
+        vt->cur_col += w;
+        vt->wrap_pending = 0;
+    }
 }
 
 static void up_vt_handle_sgr(UpVt* vt, const int* p, int np) {
@@ -604,13 +1043,19 @@ static void up_vt_handle_csi(UpVt* vt, char final_ch) {
 
     switch (final_ch) {
         case 'm': up_vt_handle_sgr(vt, params, np); break;
-        case 'A': vt->cur_row -= p0; if (vt->cur_row < 0) vt->cur_row = 0; break;
-        case 'B': vt->cur_row += p0; if (vt->cur_row >= vt->rows) vt->cur_row = vt->rows - 1; break;
-        case 'C': vt->cur_col += p0; if (vt->cur_col >= vt->cols) vt->cur_col = vt->cols - 1; break;
-        case 'D': vt->cur_col -= p0; if (vt->cur_col < 0) vt->cur_col = 0; break;
-        case 'G': vt->cur_col = p0 - 1; if (vt->cur_col < 0) vt->cur_col = 0; if (vt->cur_col >= vt->cols) vt->cur_col = vt->cols - 1; break;
+        case 'A': vt->wrap_pending = 0; vt->cur_row -= p0; if (vt->cur_row < 0) vt->cur_row = 0; break;
+        case 'B': vt->wrap_pending = 0; vt->cur_row += p0; if (vt->cur_row >= vt->rows) vt->cur_row = vt->rows - 1; break;
+        case 'C': vt->wrap_pending = 0; vt->cur_col += p0; if (vt->cur_col >= vt->cols) vt->cur_col = vt->cols - 1; break;
+        case 'D': vt->wrap_pending = 0; vt->cur_col -= p0; if (vt->cur_col < 0) vt->cur_col = 0; break;
+        case 'E': vt->wrap_pending = 0; vt->cur_col = 0; vt->cur_row += p0; if (vt->cur_row >= vt->rows) vt->cur_row = vt->rows - 1; break;
+        case 'F': vt->wrap_pending = 0; vt->cur_col = 0; vt->cur_row -= p0; if (vt->cur_row < 0) vt->cur_row = 0; break;
+        case 'G': vt->wrap_pending = 0; vt->cur_col = p0 - 1; if (vt->cur_col < 0) vt->cur_col = 0; if (vt->cur_col >= vt->cols) vt->cur_col = vt->cols - 1; break;
+        case 'd': vt->wrap_pending = 0; vt->cur_row = p0 - 1; if (vt->cur_row < 0) vt->cur_row = 0; if (vt->cur_row >= vt->rows) vt->cur_row = vt->rows - 1; break;
+        case 's': vt->saved_col = vt->cur_col; vt->saved_row = vt->cur_row; break;
+        case 'u': vt->wrap_pending = 0; vt->cur_col = vt->saved_col; vt->cur_row = vt->saved_row; break;
         case 'H':
         case 'f':
+            vt->wrap_pending = 0;
             vt->cur_row = p0 - 1;
             vt->cur_col = p1 - 1;
             if (vt->cur_row < 0) vt->cur_row = 0;
@@ -619,6 +1064,7 @@ static void up_vt_handle_csi(UpVt* vt, char final_ch) {
             if (vt->cur_col >= vt->cols) vt->cur_col = vt->cols - 1;
             break;
         case 'J': {
+            vt->wrap_pending = 0;
             int mode = (np > 0) ? params[0] : 0;
             if (mode == 2 || mode == 3) {
                 for (int r = 0; r < vt->rows; r++)
@@ -626,26 +1072,97 @@ static void up_vt_handle_csi(UpVt* vt, char final_ch) {
                         up_vt_clear_cell(&vt->cells[r * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
                 if (mode == 2) { vt->cur_row = 0; vt->cur_col = 0; }
             } else if (mode == 0) {
+                up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col);
                 for (int c = vt->cur_col; c < vt->cols; c++)
                     up_vt_clear_cell(&vt->cells[vt->cur_row * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
                 for (int r = vt->cur_row + 1; r < vt->rows; r++)
                     for (int c = 0; c < vt->cols; c++)
                         up_vt_clear_cell(&vt->cells[r * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+            } else if (mode == 1) {
+                for (int r = 0; r < vt->cur_row; r++)
+                    for (int c = 0; c < vt->cols; c++)
+                        up_vt_clear_cell(&vt->cells[r * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+                up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col);
+                for (int c = 0; c <= vt->cur_col && c < vt->cols; c++)
+                    up_vt_clear_cell(&vt->cells[vt->cur_row * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
             }
             break;
         }
         case 'K': {
+            vt->wrap_pending = 0;
             int mode = (np > 0) ? params[0] : 0;
             int start = (mode == 0) ? vt->cur_col : 0;
             int end = (mode == 1) ? (vt->cur_col + 1) : vt->cols;
             if (end > vt->cols) end = vt->cols;
+            if (start > 0 && start < vt->cols) up_vt_clear_wide_pair(vt, vt->cur_row, start);
+            if (end > 0 && end < vt->cols) up_vt_clear_wide_pair(vt, vt->cur_row, end - 1);
             for (int c = start; c < end; c++)
                 up_vt_clear_cell(&vt->cells[vt->cur_row * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
             break;
         }
+        case 'P': { /* DCH: Delete p0 characters at cursor, shifting rest of line left */
+            vt->wrap_pending = 0;
+            int n = p0;
+            if (n > vt->cols - vt->cur_col) n = vt->cols - vt->cur_col;
+            if (n > 0) {
+                UpCell* row = &vt->cells[vt->cur_row * UP_VT_MAX_COLS];
+                up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col);
+                if (vt->cur_col + n < vt->cols) up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col + n);
+                int move = vt->cols - (vt->cur_col + n);
+                if (move > 0) memmove(&row[vt->cur_col], &row[vt->cur_col + n], (size_t)move * sizeof(UpCell));
+                for (int c = vt->cols - n; c < vt->cols; c++)
+                    up_vt_clear_cell(&row[c], vt->def_fg, vt->def_bg);
+            }
+            break;
+        }
+        case '@': { /* ICH: Insert p0 blank characters at cursor, shifting rest of line right */
+            vt->wrap_pending = 0;
+            int n = p0;
+            if (n > vt->cols - vt->cur_col) n = vt->cols - vt->cur_col;
+            if (n > 0) {
+                UpCell* row = &vt->cells[vt->cur_row * UP_VT_MAX_COLS];
+                up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col);
+                int move = vt->cols - (vt->cur_col + n);
+                if (move > 0) memmove(&row[vt->cur_col + n], &row[vt->cur_col], (size_t)move * sizeof(UpCell));
+                for (int c = vt->cur_col; c < vt->cur_col + n; c++)
+                    up_vt_clear_cell(&row[c], vt->def_fg, vt->def_bg);
+                if (vt->cols > 0 && row[vt->cols - 1].width == 2)
+                    up_vt_clear_cell(&row[vt->cols - 1], vt->def_fg, vt->def_bg);
+            }
+            break;
+        }
+        case 'L': { /* IL: Insert p0 lines */
+            vt->wrap_pending = 0;
+            int n = p0;
+            if (n > vt->rows - vt->cur_row) n = vt->rows - vt->cur_row;
+            for (int r = vt->rows - 1; r >= vt->cur_row + n; r--) {
+                memcpy(&vt->cells[r * UP_VT_MAX_COLS], &vt->cells[(r - n) * UP_VT_MAX_COLS],
+                       (size_t)UP_VT_MAX_COLS * sizeof(UpCell));
+            }
+            for (int r = vt->cur_row; r < vt->cur_row + n; r++)
+                for (int c = 0; c < vt->cols; c++)
+                    up_vt_clear_cell(&vt->cells[r * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+            break;
+        }
+        case 'M': { /* DL: Delete p0 lines */
+            vt->wrap_pending = 0;
+            int n = p0;
+            if (n > vt->rows - vt->cur_row) n = vt->rows - vt->cur_row;
+            for (int r = vt->cur_row; r < vt->rows - n; r++) {
+                memcpy(&vt->cells[r * UP_VT_MAX_COLS], &vt->cells[(r + n) * UP_VT_MAX_COLS],
+                       (size_t)UP_VT_MAX_COLS * sizeof(UpCell));
+            }
+            for (int r = vt->rows - n; r < vt->rows; r++)
+                for (int c = 0; c < vt->cols; c++)
+                    up_vt_clear_cell(&vt->cells[r * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+            break;
+        }
         case 'X': {
-            for (int c = vt->cur_col; c < vt->cur_col + p0 && c < vt->cols; c++)
+            vt->wrap_pending = 0;
+            for (int c = vt->cur_col; c < vt->cur_col + p0 && c < vt->cols; c++) {
+                up_vt_clear_wide_pair(vt, vt->cur_row, c);
                 up_vt_clear_cell(&vt->cells[vt->cur_row * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+            }
             break;
         }
         default: break;
@@ -661,6 +1178,8 @@ static void up_vt_feed(UpVt* vt, const char* data, size_t len) {
             if (b == '[') { vt->esc_state = 2; vt->csi_len = 0; }
             else if (b == ']') { vt->esc_state = 3; vt->osc_len = 0; }
             else if (b == '(' || b == ')') { vt->esc_state = 5; }
+            else if (b == '7') { vt->saved_col = vt->cur_col; vt->saved_row = vt->cur_row; vt->esc_state = 0; }
+            else if (b == '8') { vt->cur_col = vt->saved_col; vt->cur_row = vt->saved_row; vt->wrap_pending = 0; vt->esc_state = 0; }
             else { vt->esc_state = 0; }
             continue;
         }
@@ -699,10 +1218,14 @@ static void up_vt_feed(UpVt* vt, const char* data, size_t len) {
         }
 
         if (b == 0x1B) { vt->esc_state = 1; vt->utf8_rem = 0; continue; }
-        if (b == '\r') { vt->cur_col = 0; continue; }
-        if (b == '\n') { up_vt_newline(vt); continue; }
-        if (b == '\b') { if (vt->cur_col > 0) vt->cur_col--; continue; }
-        if (b == '\t') { int next = (vt->cur_col + 8) & ~7; vt->cur_col = next < vt->cols ? next : vt->cols - 1; continue; }
+        if (b == '\r') { vt->cur_col = 0; vt->wrap_pending = 0; continue; }
+        if (b == '\n') { vt->wrap_pending = 0; up_vt_newline(vt); continue; }
+        if (b == '\b') {
+            if (vt->wrap_pending) { vt->wrap_pending = 0; }
+            else if (vt->cur_col > 0) { vt->cur_col--; }
+            continue;
+        }
+        if (b == '\t') { vt->wrap_pending = 0; int next = (vt->cur_col + 8) & ~7; vt->cur_col = next < vt->cols ? next : vt->cols - 1; continue; }
         if (b < 0x20) continue;
 
         if (vt->utf8_rem > 0) {
@@ -748,15 +1271,19 @@ static void up_vt_print_local(UpVt* vt, const char* msg) {
 static void up_vt_extract_text(UpVt* vt, char* out, size_t cap) {
     size_t pos = 0;
     if (!vt || !vt->cells || cap == 0) return;
-    for (int r = 0; r < vt->rows && pos + 2 < cap; r++) {
+    for (int r = 0; r < vt->rows && pos + 8 < cap; r++) {
         int last_non_space = -1;
         for (int c = 0; c < vt->cols; c++) {
-            uint32_t ch = vt->cells[r * UP_VT_MAX_COLS + c].ch;
-            if (ch != ' ' && ch != 0) last_non_space = c;
+            const UpCell* cell = &vt->cells[r * UP_VT_MAX_COLS + c];
+            if (cell->width > 0 && cell->ch != ' ' && cell->ch != 0) last_non_space = c;
         }
-        for (int c = 0; c <= last_non_space && pos + 2 < cap; c++) {
-            uint32_t ch = vt->cells[r * UP_VT_MAX_COLS + c].ch;
-            out[pos++] = (ch >= 32 && ch < 127) ? (char)ch : ' ';
+        for (int c = 0; c <= last_non_space && pos + 16 < cap; c++) {
+            const UpCell* cell = &vt->cells[r * UP_VT_MAX_COLS + c];
+            if (cell->width == 0) continue;
+            char u8[20];
+            int n = up_cell_to_utf8(cell, u8, sizeof(u8));
+            if (n > 0) { memcpy(out + pos, u8, (size_t)n); pos += (size_t)n; }
+            else out[pos++] = ' ';
         }
         out[pos++] = '\n';
     }
@@ -1168,7 +1695,7 @@ static int up_select_theme_by_id(const char* id) {
 
 static void up_toggle_theme_mode(void) {
     int want_dark = up_cur_theme()->is_dark ? 0 : 1;
-    if (up_select_theme_by_id(want_dark ? "sungmin-dark" : "sungmin-light")) return;
+    if (up_select_theme_by_id(want_dark ? "mono-dark" : "mono-light")) return;
     for (int i = 0; i < g_app.theme_count; i++) {
         if (g_app.themes[i].is_dark == want_dark) { up_apply_theme_idx(i); return; }
     }
@@ -1238,7 +1765,9 @@ static void up_handle_at_command(const char* raw, int cols, int rows) {
             if (i > 0) strcat(buf, ", ");
             strcat(buf, g_app.themes[i].id);
         }
-        up_hud_set("@themes (45 built-in)", buf);
+        char hdr[64];
+        snprintf(hdr, sizeof(hdr), "@themes (%d built-in)", g_app.theme_count);
+        up_hud_set(hdr, buf);
         return;
     }
     if (strncmp(rest, "split", 5) == 0) {

@@ -23,8 +23,14 @@ typedef struct {
 } UpCairoTextExtents;
 
 typedef struct {
+    int x, y, width, height;
+} UpGdkRect;
+
+typedef struct {
     void* gtk;
     void* cairo;
+    void* pango;
+    void* pangocairo;
     int (*gtk_init_check)(int*, char***);
     int (*gtk_events_pending)(void);
     int (*gtk_main_iteration_do)(int);
@@ -47,14 +53,28 @@ typedef struct {
     void (*gtk_widget_add_events)(void*, int);
     void (*gtk_widget_queue_draw)(void*);
     void (*gtk_widget_destroy)(void*);
+    void* (*gtk_widget_get_window)(void*);
     int (*gtk_widget_get_allocated_width)(void*);
     int (*gtk_widget_get_allocated_height)(void*);
     void (*gtk_widget_show_all)(void*);
     void (*gtk_main)(void);
     void (*gtk_main_quit)(void);
+    /* GtkIMMulticontext for native IBus / Fcitx5 / Kime / XIM / Wayland IME */
+    void* (*gtk_im_multicontext_new)(void);
+    void (*gtk_im_context_set_client_window)(void*, void*);
+    int (*gtk_im_context_filter_keypress)(void*, void*);
+    void (*gtk_im_context_focus_in)(void*);
+    void (*gtk_im_context_focus_out)(void*);
+    void (*gtk_im_context_reset)(void*);
+    void (*gtk_im_context_set_cursor_location)(void*, const UpGdkRect*);
+    void (*gtk_im_context_get_preedit_string)(void*, char**, void**, int*);
+    void (*gtk_im_context_set_use_preedit)(void*, int);
+    void (*g_object_unref)(void*);
+    void (*g_free)(void*);
     unsigned long (*g_signal_connect_data)(void*, const char*, void*, void*, void*, int);
     unsigned int (*g_idle_add)(int (*)(void*), void*);
     unsigned int (*g_timeout_add)(unsigned int, int (*)(void*), void*);
+    /* Cairo */
     void* (*cairo_image_surface_create)(int, int, int);
     void* (*cairo_image_surface_create_for_data)(unsigned char*, int, int, int, int);
     void* (*cairo_create)(void*);
@@ -64,6 +84,7 @@ typedef struct {
     void (*cairo_set_source_surface)(void*, void*, double, double);
     void (*cairo_save)(void*);
     void (*cairo_restore)(void*);
+    void (*cairo_clip)(void*);
     void (*cairo_translate)(void*, double, double);
     void (*cairo_scale)(void*, double, double);
     void (*cairo_paint)(void*);
@@ -82,6 +103,13 @@ typedef struct {
     void (*cairo_set_font_size)(void*, double);
     void (*cairo_show_text)(void*, const char*);
     void (*cairo_text_extents)(void*, const char*, UpCairoTextExtents*);
+    /* Pango + PangoCairo for automatic Unicode / Hangul / CJK fontconfig fallback & shaping */
+    void* (*pango_cairo_create_layout)(void*);
+    void (*pango_cairo_show_layout)(void*, void*);
+    void (*pango_layout_set_text)(void*, const char*, int);
+    void (*pango_layout_set_font_description)(void*, void*);
+    void* (*pango_font_description_from_string)(const char*);
+    void (*pango_font_description_free)(void*);
 } UpLxApi;
 
 typedef struct {
@@ -178,11 +206,23 @@ static int up_lx_load_api(void) {
     g_lx.gtk_widget_add_events = dlsym(g_lx.gtk, "gtk_widget_add_events");
     g_lx.gtk_widget_queue_draw = dlsym(g_lx.gtk, "gtk_widget_queue_draw");
     g_lx.gtk_widget_destroy = dlsym(g_lx.gtk, "gtk_widget_destroy");
+    g_lx.gtk_widget_get_window = dlsym(g_lx.gtk, "gtk_widget_get_window");
     g_lx.gtk_widget_get_allocated_width = dlsym(g_lx.gtk, "gtk_widget_get_allocated_width");
     g_lx.gtk_widget_get_allocated_height = dlsym(g_lx.gtk, "gtk_widget_get_allocated_height");
     g_lx.gtk_widget_show_all = dlsym(g_lx.gtk, "gtk_widget_show_all");
     g_lx.gtk_main = dlsym(g_lx.gtk, "gtk_main");
     g_lx.gtk_main_quit = dlsym(g_lx.gtk, "gtk_main_quit");
+    g_lx.gtk_im_multicontext_new = dlsym(g_lx.gtk, "gtk_im_multicontext_new");
+    g_lx.gtk_im_context_set_client_window = dlsym(g_lx.gtk, "gtk_im_context_set_client_window");
+    g_lx.gtk_im_context_filter_keypress = dlsym(g_lx.gtk, "gtk_im_context_filter_keypress");
+    g_lx.gtk_im_context_focus_in = dlsym(g_lx.gtk, "gtk_im_context_focus_in");
+    g_lx.gtk_im_context_focus_out = dlsym(g_lx.gtk, "gtk_im_context_focus_out");
+    g_lx.gtk_im_context_reset = dlsym(g_lx.gtk, "gtk_im_context_reset");
+    g_lx.gtk_im_context_set_cursor_location = dlsym(g_lx.gtk, "gtk_im_context_set_cursor_location");
+    g_lx.gtk_im_context_get_preedit_string = dlsym(g_lx.gtk, "gtk_im_context_get_preedit_string");
+    g_lx.gtk_im_context_set_use_preedit = dlsym(g_lx.gtk, "gtk_im_context_set_use_preedit");
+    g_lx.g_object_unref = dlsym(g_lx.gtk, "g_object_unref");
+    g_lx.g_free = dlsym(g_lx.gtk, "g_free");
     g_lx.g_signal_connect_data = dlsym(g_lx.gtk, "g_signal_connect_data");
     g_lx.g_idle_add = dlsym(g_lx.gtk, "g_idle_add");
     g_lx.g_timeout_add = dlsym(g_lx.gtk, "g_timeout_add");
@@ -195,6 +235,7 @@ static int up_lx_load_api(void) {
     g_lx.cairo_set_source_surface = dlsym(g_lx.cairo, "cairo_set_source_surface");
     g_lx.cairo_save = dlsym(g_lx.cairo, "cairo_save");
     g_lx.cairo_restore = dlsym(g_lx.cairo, "cairo_restore");
+    g_lx.cairo_clip = dlsym(g_lx.cairo, "cairo_clip");
     g_lx.cairo_translate = dlsym(g_lx.cairo, "cairo_translate");
     g_lx.cairo_scale = dlsym(g_lx.cairo, "cairo_scale");
     g_lx.cairo_paint = dlsym(g_lx.cairo, "cairo_paint");
@@ -213,6 +254,36 @@ static int up_lx_load_api(void) {
     g_lx.cairo_set_font_size = dlsym(g_lx.cairo, "cairo_set_font_size");
     g_lx.cairo_show_text = dlsym(g_lx.cairo, "cairo_show_text");
     g_lx.cairo_text_extents = dlsym(g_lx.cairo, "cairo_text_extents");
+    g_lx.pango = dlopen("libpango-1.0.so.0", RTLD_LAZY | RTLD_GLOBAL);
+    g_lx.pangocairo = dlopen("libpangocairo-1.0.so.0", RTLD_LAZY | RTLD_GLOBAL);
+    if (g_lx.pango && g_lx.pangocairo) {
+        g_lx.pango_cairo_create_layout = dlsym(g_lx.pangocairo, "pango_cairo_create_layout");
+        g_lx.pango_cairo_show_layout = dlsym(g_lx.pangocairo, "pango_cairo_show_layout");
+        g_lx.pango_layout_set_text = dlsym(g_lx.pango, "pango_layout_set_text");
+        g_lx.pango_layout_set_font_description = dlsym(g_lx.pango, "pango_layout_set_font_description");
+        g_lx.pango_font_description_from_string = dlsym(g_lx.pango, "pango_font_description_from_string");
+        g_lx.pango_font_description_free = dlsym(g_lx.pango, "pango_font_description_free");
+    }
+    /* On WSL or minimal Linux installs lacking CJK packages, register host CJK fallback fonts via FontConfig */
+    {
+        void* fc = dlopen("libfontconfig.so.1", RTLD_LAZY | RTLD_LOCAL);
+        if (fc) {
+            typedef int (*fn_FcAddFile)(void*, const unsigned char*);
+            fn_FcAddFile pAdd = (fn_FcAddFile)dlsym(fc, "FcConfigAppFontAddFile");
+            if (pAdd) {
+                static const char* cjk_paths[] = {
+                    "/mnt/c/Windows/Fonts/malgun.ttf",
+                    "/mnt/c/Windows/Fonts/malgunbd.ttf",
+                    "/mnt/c/Windows/Fonts/YuGothR.ttc",
+                    "/mnt/c/Windows/Fonts/msgothic.ttc",
+                    NULL
+                };
+                for (int i = 0; cjk_paths[i]; i++) {
+                    if (access(cjk_paths[i], R_OK) == 0) pAdd(NULL, (const unsigned char*)cjk_paths[i]);
+                }
+            }
+        }
+    }
     return g_lx.gtk_init_check && g_lx.cairo_create && g_lx.cairo_surface_write_to_png;
 }
 
@@ -236,15 +307,170 @@ static void up_lx_notify(void* userdata) {
 
 static int up_lx_timer_tick(void* data) {
     (void)data;
+    int need_redraw = 0;
     if (g_app.agent_operating) {
         g_app.agent_pulse_phase++;
         if (g_app.agent_aura_ticks > 0) {
             g_app.agent_aura_ticks--;
             if (g_app.agent_aura_ticks == 0) g_app.agent_operating = 0;
         }
-        up_lx_redraw_all();
+        need_redraw = 1;
     }
+    int blink = up_cursor_is_visible();
+    if (blink != g_app.cursor_blink_on) {
+        g_app.cursor_blink_on = blink;
+        need_redraw = 1;
+    }
+    if (need_redraw) up_lx_redraw_all();
     return 1;
+}
+
+static void up_lx_draw_pango_cluster(void* cr, double x, double y, int fs, int bold, uint32_t rgb, const char* utf8, int blen) {
+    if (!utf8 || blen <= 0) return;
+    up_lx_set_rgb(cr, rgb);
+    if (g_lx.pango_cairo_create_layout && g_lx.pango_layout_set_text &&
+        g_lx.pango_font_description_from_string && g_lx.pango_layout_set_font_description &&
+        g_lx.pango_cairo_show_layout && g_lx.g_object_unref) {
+        void* layout = g_lx.pango_cairo_create_layout(cr);
+        if (layout) {
+            char fstr[220];
+            snprintf(fstr, sizeof(fstr), "DejaVu Sans Mono, D2Coding, NanumGothicCoding, Noto Sans Mono CJK KR, Noto Sans CJK KR, Malgun Gothic, Yu Gothic, Unifont, monospace %s%dpx",
+                     bold ? "Bold " : "", fs > 8 ? fs : 13);
+            void* desc = g_lx.pango_font_description_from_string(fstr);
+            if (desc) {
+                g_lx.pango_layout_set_font_description(layout, desc);
+                g_lx.pango_font_description_free(desc);
+            }
+            g_lx.pango_layout_set_text(layout, utf8, blen);
+            g_lx.cairo_move_to(cr, x, y + 1.0);
+            g_lx.pango_cairo_show_layout(cr, layout);
+            g_lx.g_object_unref(layout);
+            return;
+        }
+    }
+    char tmp[32];
+    int n = blen < 31 ? blen : 31;
+    memcpy(tmp, utf8, (size_t)n);
+    tmp[n] = '\0';
+    g_lx.cairo_select_font_face(cr, "DejaVu Sans Mono", 0, bold ? 1 : 0);
+    g_lx.cairo_set_font_size(cr, (double)fs);
+    g_lx.cairo_move_to(cr, x, y + fs);
+    g_lx.cairo_show_text(cr, tmp);
+}
+
+static int up_lx_draw_text_clusters(void* cr, double x, double y, double cell_w_f, int fs, int bold, uint32_t rgb, const char* utf8, int blen) {
+    if (!utf8 || blen <= 0) return 0;
+    int pos = 0, cols = 0;
+    while (pos < blen) {
+        int start = pos;
+        uint32_t cp = up_utf8_decode_next(utf8, blen, &pos);
+        if (cp < 0x20) continue;
+        int w = up_wcwidth(cp);
+        if (w <= 0) continue;
+        while (pos < blen) {
+            int save = pos;
+            uint32_t ncp = up_utf8_decode_next(utf8, blen, &pos);
+            if (!(up_wcwidth(ncp) == 0 && ncp >= 0x20)) { pos = save; break; }
+        }
+        int clen = pos - start;
+        double px = x + cols * cell_w_f;
+        if (cp < 128 && clen == 1) {
+            char ch2[2] = { (char)cp, '\0' };
+            g_lx.cairo_select_font_face(cr, "DejaVu Sans Mono", 0, bold ? 1 : 0);
+            g_lx.cairo_set_font_size(cr, (double)fs);
+            up_lx_set_rgb(cr, rgb);
+            g_lx.cairo_move_to(cr, px, y + fs);
+            g_lx.cairo_show_text(cr, ch2);
+        } else {
+            up_lx_draw_pango_cluster(cr, px, y, fs, bold, rgb, utf8 + start, clen);
+        }
+        cols += w;
+    }
+    return cols;
+}
+
+static void up_lx_search_bar_rect(UpWindow* win, int w, int* bx, int* by, int* bw, int* bh, int* ix, int* iy, int* iw, int* ih) {
+    int obw = 420;
+    if (obw > w - 32) obw = w - 32;
+    int obh = 42;
+    int obx = w - obw - (win && win->settings_open ? UP_LX_DRAWER_W + 14 : 16);
+    if (obx < 12) obx = 12;
+    int oby = UP_LX_TITLEBAR_H + 10;
+    if (bx) *bx = obx;
+    if (by) *by = oby;
+    if (bw) *bw = obw;
+    if (bh) *bh = obh;
+    if (ix) *ix = obx + 8;
+    if (iy) *iy = oby + 6;
+    if (iw) *iw = obw - 144;
+    if (ih) *ih = obh - 12;
+}
+
+static void up_lx_paint_text_input(void* cr, int ix, int iy, int iw, int ih, double cell_w_f, int fs, const UpTextInput* ti, const char* placeholder, int show_ime) {
+    const UpTheme* t = up_cur_theme();
+    int cell_h = fs + 5;
+    up_lx_set_rgb(cr, t->bg_canvas);
+    g_lx.cairo_rectangle(cr, ix, iy, iw, ih); g_lx.cairo_fill(cr);
+    up_lx_set_rgb(cr, 0x3B82F6u);
+    g_lx.cairo_set_line_width(cr, 1.0);
+    g_lx.cairo_rectangle(cr, ix + 0.5, iy + 0.5, iw - 1, ih - 1); g_lx.cairo_stroke(cr);
+
+    g_lx.cairo_save(cr);
+    if (g_lx.cairo_clip) {
+        g_lx.cairo_rectangle(cr, ix + 5, iy + 2, iw - 10, ih - 4);
+        g_lx.cairo_clip(cr);
+    }
+    double tx = ix + 8.0;
+    double ty = iy + (ih - cell_h) * 0.5;
+    if (ty < iy + 2.0) ty = iy + 2.0;
+
+    int ime_on = (show_ime && g_app.ime_active && g_app.ime_preedit_len > 0);
+    int ime_cols = ime_on ? up_utf8_display_width(g_app.ime_preedit, g_app.ime_preedit_len) : 0;
+    if (ime_on && ime_cols < 1) ime_cols = 1;
+    int cur_cols = up_utf8_display_width(ti->buf, ti->cursor);
+    double scroll_px = 0.0;
+    double max_vis = iw - 20.0;
+    double caret_rel = (cur_cols + ime_cols) * cell_w_f;
+    if (caret_rel > max_vis && max_vis > 20.0) scroll_px = caret_rel - max_vis;
+
+    if (ti->len == 0 && !ime_on) {
+        g_lx.cairo_select_font_face(cr, "DejaVu Sans Mono", 0, 0);
+        g_lx.cairo_set_font_size(cr, (double)fs);
+        up_lx_set_rgb(cr, t->text_secondary);
+        g_lx.cairo_move_to(cr, tx, ty + fs);
+        g_lx.cairo_show_text(cr, placeholder ? placeholder : "Find...");
+        if (up_cursor_is_visible()) {
+            up_lx_set_rgb(cr, 0x3B82F6u);
+            g_lx.cairo_rectangle(cr, tx, ty + 1, 2, cell_h - 2); g_lx.cairo_fill(cr);
+        }
+    } else {
+        double bx0 = tx - scroll_px;
+        if (up_ti_has_sel(ti)) {
+            int s0, s1;
+            up_ti_sel_range(ti, &s0, &s1);
+            int c0 = up_utf8_display_width(ti->buf, s0);
+            int c1 = up_utf8_display_width(ti->buf, s1);
+            up_lx_set_rgb(cr, t->is_dark ? 0x264F78u : 0xBFDBFEu);
+            g_lx.cairo_rectangle(cr, bx0 + c0 * cell_w_f, ty, (c1 - c0) * cell_w_f, cell_h); g_lx.cairo_fill(cr);
+        }
+        up_lx_draw_text_clusters(cr, bx0, ty, cell_w_f, fs, 0, t->text_primary, ti->buf, ti->cursor);
+        double cx = bx0 + cur_cols * cell_w_f;
+        if (ime_on) {
+            up_lx_set_rgb(cr, t->is_dark ? 0x2563EBu : 0xBFDBFEu);
+            g_lx.cairo_rectangle(cr, cx, ty, ime_cols * cell_w_f, cell_h); g_lx.cairo_fill(cr);
+            up_lx_draw_text_clusters(cr, cx, ty, cell_w_f, fs, 0, t->is_dark ? 0xFFFFFFu : 0x111113u, g_app.ime_preedit, g_app.ime_preedit_len);
+            up_lx_set_rgb(cr, t->is_dark ? 0x93C5FDu : 0x2563EBu);
+            g_lx.cairo_rectangle(cr, cx, ty + cell_h - 2, ime_cols * cell_w_f, 2); g_lx.cairo_fill(cr);
+            cx += ime_cols * cell_w_f;
+        } else if (up_cursor_is_visible()) {
+            up_lx_set_rgb(cr, 0x3B82F6u);
+            g_lx.cairo_rectangle(cr, cx, ty + 1, 2, cell_h - 2); g_lx.cairo_fill(cr);
+        }
+        if (ti->cursor < ti->len) {
+            up_lx_draw_text_clusters(cr, cx, ty, cell_w_f, fs, 0, t->text_primary, ti->buf + ti->cursor, ti->len - ti->cursor);
+        }
+    }
+    g_lx.cairo_restore(cr);
 }
 
 static void up_lx_draw_icon(void* cr, int kind, double cx, double cy, uint32_t rgb) {
@@ -290,6 +516,69 @@ static void up_lx_draw_icon(void* cr, int kind, double cx, double cy, uint32_t r
         g_lx.cairo_stroke(cr);
     }
     if (g_lx.cairo_new_path) g_lx.cairo_new_path(cr);
+}
+
+static void up_lx_draw_btn_box(void* cr, int x, int y, int w, int h, const UpTheme* t, int is_base_elev, int is_selected, int is_hover, int is_pressed) {
+    uint32_t bg = is_base_elev ? t->bg_elevated : t->bg_subtle;
+    if (is_selected) bg = t->bg_active;
+    if (is_hover) bg = is_base_elev ? t->bg_active : t->bg_elevated;
+    if (is_pressed) bg = up_ui_press_bg(t);
+    if (is_base_elev || is_selected || is_hover || is_pressed) {
+        up_lx_set_rgb(cr, bg);
+        g_lx.cairo_rectangle(cr, x, y, w, h); g_lx.cairo_fill(cr);
+    }
+    if (is_hover || is_pressed) {
+        up_lx_set_rgb(cr, is_pressed ? up_ui_press_border(t) : up_ui_hover_border(t));
+        g_lx.cairo_set_line_width(cr, 1.0);
+        g_lx.cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1); g_lx.cairo_stroke(cr);
+    }
+}
+
+static int up_lx_hit_titlebar_zone(UpWindow* win, int x, int y) {
+    if (!win || y < 0 || y >= UP_LX_TITLEBAR_H) return 0;
+    if (x >= win->close_x) return 6;
+    if (x >= win->max_x) return 5;
+    if (x >= win->min_x) return 4;
+    if (x >= win->more_x && x < win->more_x + win->more_w) return 3;
+    if (x >= win->plus_x && x < win->plus_x + win->plus_w) return 1;
+    if (x >= win->shell_btn_x && x < win->shell_btn_x + win->shell_btn_w) return 2;
+    for (int i = 0; i < win->tab_count; i++) {
+        UpTab* tab = &win->tabs[i];
+        if (x >= tab->tab_x && x < tab->tab_x + tab->tab_w) {
+            if (x >= tab->tab_x + tab->tab_w - 24) return 200 + i;
+            return 100 + i;
+        }
+    }
+    return 0;
+}
+
+static int up_lx_hit_drawer_btn(UpWindow* win, int x, int y) {
+    if (!win || !win->settings_open || win->theme_dd_open) return 0;
+    int dx = win->win_w - UP_LX_DRAWER_W;
+    if (x < dx || y < UP_LX_TITLEBAR_H) return 0;
+    int dy = UP_LX_TITLEBAR_H;
+    int bw = (UP_LX_DRAWER_W - 38) / 2;
+    int ty = dy + 66;
+    if (y >= ty && y < ty + 28 && x >= dx + 16 && x < dx + UP_LX_DRAWER_W - 16) return 1;
+    int my = ty + 36;
+    if (y >= my && y < my + 28) {
+        if (x >= dx + 16 && x < dx + 16 + bw) return 2;
+        if (x >= dx + 22 + bw && x < dx + 22 + bw * 2) return 3;
+    }
+    int iy = my + 58;
+    int iw = (UP_LX_DRAWER_W - 32 - 18) / 4;
+    if (y >= iy && y < iy + 28) {
+        for (int i = 0; i < 4; i++) {
+            int ix = dx + 16 + i * (iw + 6);
+            if (x >= ix && x < ix + iw) return 4 + i;
+        }
+    }
+    int fy = iy + 58;
+    if (y >= fy && y < fy + 26) {
+        if (x >= dx + 16 && x < dx + 16 + bw) return 9;
+        if (x >= dx + 22 + bw && x < dx + 22 + bw * 2) return 10;
+    }
+    return 0;
 }
 
 static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
@@ -350,17 +639,29 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
         tab->tab_x = x;
         tab->tab_w = tab_w;
         int is_act = (i == win->active_tab);
+        int is_hov = (win->hover_zone == 100 + i || win->hover_zone == 200 + i);
+        int is_prs = (win->pressed_zone == 100 + i);
         if (is_act) {
-            up_lx_set_rgb(cr, t->term_bg);
+            up_lx_set_rgb(cr, is_prs ? up_ui_press_bg(t) : t->term_bg);
             g_lx.cairo_rectangle(cr, x, 6, tab_w, UP_LX_TITLEBAR_H - 5);
             g_lx.cairo_fill(cr);
-            up_lx_set_rgb(cr, border);
+            up_lx_set_rgb(cr, is_prs ? up_ui_press_border(t) : (is_hov ? up_ui_hover_border(t) : border));
             g_lx.cairo_set_line_width(cr, 1.0);
             g_lx.cairo_move_to(cr, x + 0.5, UP_LX_TITLEBAR_H);
             g_lx.cairo_line_to(cr, x + 0.5, 6.5);
             g_lx.cairo_line_to(cr, x + tab_w - 0.5, 6.5);
             g_lx.cairo_line_to(cr, x + tab_w - 0.5, UP_LX_TITLEBAR_H);
             g_lx.cairo_stroke(cr);
+        } else if (is_prs) {
+            up_lx_set_rgb(cr, up_ui_press_bg(t));
+            g_lx.cairo_rectangle(cr, x, 6, tab_w, UP_LX_TITLEBAR_H - 7); g_lx.cairo_fill(cr);
+            up_lx_set_rgb(cr, up_ui_press_border(t));
+            g_lx.cairo_rectangle(cr, x, 6, tab_w, 1); g_lx.cairo_fill(cr);
+        } else if (is_hov) {
+            up_lx_set_rgb(cr, t->bg_elevated);
+            g_lx.cairo_rectangle(cr, x, 6, tab_w, UP_LX_TITLEBAR_H - 7); g_lx.cairo_fill(cr);
+            up_lx_set_rgb(cr, up_ui_hover_border(t));
+            g_lx.cairo_rectangle(cr, x, 6, tab_w, 1); g_lx.cairo_fill(cr);
         }
         if (g_app.alt_hints_visible && i < 9) {
             up_lx_set_rgb(cr, t->bg_active);
@@ -379,24 +680,40 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
             g_lx.cairo_select_font_face(cr, "sans-serif", 0, 0);
             g_lx.cairo_set_font_size(cr, 12.0);
         } else {
-            up_lx_draw_icon(cr, tab->icon_kind, x + 16, 22, is_act ? t->text_primary : t->text_secondary);
+            up_lx_draw_icon(cr, tab->icon_kind, x + 16, 22, (is_act || is_hov || is_prs) ? t->text_primary : t->text_secondary);
         }
-        up_lx_set_rgb(cr, is_act ? t->text_primary : t->text_secondary);
+        g_lx.cairo_select_font_face(cr, "sans-serif", 0, 0);
+        g_lx.cairo_set_font_size(cr, 12.0);
+        up_lx_set_rgb(cr, (is_act || is_hov || is_prs) ? t->text_primary : t->text_secondary);
         g_lx.cairo_move_to(cr, x + 28, 25);
         g_lx.cairo_show_text(cr, tab->title);
-        if (is_act) {
+        if (is_act || is_hov) {
             int cx = x + tab_w - 14, cy = 22;
+            int x_hov = (win->hover_zone == 200 + i);
+            int x_prs = (win->pressed_zone == 200 + i);
+            uint32_t xfg = t->text_secondary;
+            if (x_prs) {
+                up_lx_set_rgb(cr, 0xB91C1Cu);
+                g_lx.cairo_rectangle(cr, cx - 8, cy - 8, 16, 16); g_lx.cairo_fill(cr);
+                xfg = 0xFFFFFFu;
+            } else if (x_hov) {
+                up_lx_set_rgb(cr, t->bg_active);
+                g_lx.cairo_rectangle(cr, cx - 8, cy - 8, 16, 16); g_lx.cairo_fill(cr);
+                xfg = t->text_primary;
+            }
+            if (g_lx.cairo_new_path) g_lx.cairo_new_path(cr);
             g_lx.cairo_set_line_width(cr, 1.1);
-            up_lx_set_rgb(cr, t->text_secondary);
+            up_lx_set_rgb(cr, xfg);
             g_lx.cairo_move_to(cr, cx - 3, cy - 3); g_lx.cairo_line_to(cr, cx + 3, cy + 3); g_lx.cairo_stroke(cr);
             g_lx.cairo_move_to(cr, cx + 3, cy - 3); g_lx.cairo_line_to(cr, cx - 3, cy + 3); g_lx.cairo_stroke(cr);
         }
         x += tab_w + 2;
     }
 
-    /* [+] and default shell OS icon right beside it */
+    /* [+] and default shell OS icon right beside it with hover & pressed feedback */
     win->plus_x = x + 2;
     win->plus_w = 28;
+    up_lx_draw_btn_box(cr, win->plus_x, 8, win->plus_w, 24, t, 0, 0, win->hover_zone == 1, win->pressed_zone == 1);
     up_lx_set_rgb(cr, t->text_primary);
     g_lx.cairo_set_line_width(cr, 1.3);
     g_lx.cairo_move_to(cr, win->plus_x + 10, 20); g_lx.cairo_line_to(cr, win->plus_x + 18, 20); g_lx.cairo_stroke(cr);
@@ -404,25 +721,32 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
 
     win->shell_btn_x = win->plus_x + win->plus_w + 2;
     win->shell_btn_w = 28;
+    up_lx_draw_btn_box(cr, win->shell_btn_x, 8, win->shell_btn_w, 24, t, 0, win->shell_menu_open, win->hover_zone == 2, win->pressed_zone == 2);
     int def_ic = (g_app.default_shell >= 0 && g_app.default_shell < g_app.shell_count) ? g_app.shells[g_app.default_shell].icon_kind : 0;
     up_lx_draw_icon(cr, def_ic, win->shell_btn_x + 14, 20, t->text_primary);
 
     /* Single [...] button at far right before window caption controls */
-    if (win->settings_open) {
-        up_lx_set_rgb(cr, t->bg_elevated);
-        g_lx.cairo_rectangle(cr, win->more_x, 6, win->more_w, 26);
-        g_lx.cairo_fill(cr);
-    }
+    up_lx_draw_btn_box(cr, win->more_x, 6, win->more_w, 26, t, 0, win->settings_open, win->hover_zone == 3, win->pressed_zone == 3);
     up_lx_set_rgb(cr, t->text_primary);
     double mx = win->more_x + win->more_w / 2.0;
     g_lx.cairo_rectangle(cr, mx - 6, 18.5, 2, 2); g_lx.cairo_fill(cr);
     g_lx.cairo_rectangle(cr, mx - 1, 18.5, 2, 2); g_lx.cairo_fill(cr);
     g_lx.cairo_rectangle(cr, mx + 4, 18.5, 2, 2); g_lx.cairo_fill(cr);
 
-    /* Window caption buttons (_, [], x) */
+    /* Window caption buttons (_, [], x) with hover & pressed feedback */
+    if (win->pressed_zone == 4) { up_lx_set_rgb(cr, up_ui_press_bg(t)); g_lx.cairo_rectangle(cr, win->min_x, 0, cw, UP_LX_TITLEBAR_H - 1); g_lx.cairo_fill(cr); }
+    else if (win->hover_zone == 4) { up_lx_set_rgb(cr, t->bg_elevated); g_lx.cairo_rectangle(cr, win->min_x, 0, cw, UP_LX_TITLEBAR_H - 1); g_lx.cairo_fill(cr); }
+    if (win->pressed_zone == 5) { up_lx_set_rgb(cr, up_ui_press_bg(t)); g_lx.cairo_rectangle(cr, win->max_x, 0, cw, UP_LX_TITLEBAR_H - 1); g_lx.cairo_fill(cr); }
+    else if (win->hover_zone == 5) { up_lx_set_rgb(cr, t->bg_elevated); g_lx.cairo_rectangle(cr, win->max_x, 0, cw, UP_LX_TITLEBAR_H - 1); g_lx.cairo_fill(cr); }
+    uint32_t cl_fg = t->text_primary;
+    if (win->pressed_zone == 6) { up_lx_set_rgb(cr, 0xB91C1Cu); g_lx.cairo_rectangle(cr, win->close_x, 0, cw, UP_LX_TITLEBAR_H - 1); g_lx.cairo_fill(cr); cl_fg = 0xFFFFFFu; }
+    else if (win->hover_zone == 6) { up_lx_set_rgb(cr, 0xE81123u); g_lx.cairo_rectangle(cr, win->close_x, 0, cw, UP_LX_TITLEBAR_H - 1); g_lx.cairo_fill(cr); cl_fg = 0xFFFFFFu; }
+
     g_lx.cairo_set_line_width(cr, 1.1);
+    up_lx_set_rgb(cr, t->text_primary);
     g_lx.cairo_move_to(cr, win->min_x + 17, 19.5); g_lx.cairo_line_to(cr, win->min_x + 27, 19.5); g_lx.cairo_stroke(cr);
     g_lx.cairo_rectangle(cr, win->max_x + 17.5, 14.5, 9, 9); g_lx.cairo_stroke(cr);
+    up_lx_set_rgb(cr, cl_fg);
     g_lx.cairo_move_to(cr, win->close_x + 18, 15); g_lx.cairo_line_to(cr, win->close_x + 26, 23); g_lx.cairo_stroke(cr);
     g_lx.cairo_move_to(cr, win->close_x + 26, 15); g_lx.cairo_line_to(cr, win->close_x + 18, 23); g_lx.cairo_stroke(cr);
 
@@ -502,12 +826,40 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
                 UpCell* row_cells = &p->vt.cells[r * UP_VT_MAX_COLS];
                 int c = 0;
                 while (c < p->vt.cols) {
+                    if (row_cells[c].width == 0) { c++; continue; }
                     uint32_t fg = row_cells[c].fg;
                     uint32_t bg = row_cells[c].bg;
                     uint8_t bold = row_cells[c].bold;
+
+                    /* Non-ASCII, wide 2-column CJK/Hangul, or combining glyph -> render via PangoCairo fallback */
+                    if (row_cells[c].width > 1 || row_cells[c].ch >= 128 || row_cells[c].comb_len > 0) {
+                        int cw = row_cells[c].width > 0 ? row_cells[c].width : 1;
+                        double rx = pad_x + c * cell_w_f;
+                        if (bg != t->term_bg) {
+                            up_lx_set_rgb(cr, bg);
+                            g_lx.cairo_rectangle(cr, rx, y, cw * cell_w_f + 0.5, cell_h);
+                            g_lx.cairo_fill(cr);
+                        }
+                        for (int k = 0; k < cw && (c + k) < p->vt.cols; k++) {
+                            int cc = c + k;
+                            int sm = up_cell_search_match(win->search_open, r, cc);
+                            int sel = up_cell_in_selection(p, r, cc);
+                            double cx_c = pad_x + cc * cell_w_f;
+                            if (sm == 2) { up_lx_set_rgb(cr, 0xEAB308u); g_lx.cairo_rectangle(cr, cx_c, y, cell_w_f + 0.5, cell_h); g_lx.cairo_fill(cr); }
+                            else if (sm == 1) { up_lx_set_rgb(cr, t->is_dark ? 0x5C4A18u : 0xFEF08Au); g_lx.cairo_rectangle(cr, cx_c, y, cell_w_f + 0.5, cell_h); g_lx.cairo_fill(cr); }
+                            else if (sel) { up_lx_set_rgb(cr, t->is_dark ? 0x264F78u : 0xBFDBFEu); g_lx.cairo_rectangle(cr, cx_c, y, cell_w_f + 0.5, cell_h); g_lx.cairo_fill(cr); }
+                        }
+                        char u8[24];
+                        int n = up_cell_to_utf8(&row_cells[c], u8, sizeof(u8));
+                        if (n > 0) up_lx_draw_pango_cluster(cr, rx, y, fs, bold, fg, u8, n);
+                        c += cw;
+                        continue;
+                    }
+
                     char run[UP_VT_MAX_COLS + 1];
                     int rlen = 0, start_c = c;
-                    while (c < p->vt.cols && row_cells[c].fg == fg && row_cells[c].bg == bg && row_cells[c].bold == bold) {
+                    while (c < p->vt.cols && row_cells[c].width == 1 && row_cells[c].ch < 128 && row_cells[c].comb_len == 0 &&
+                           row_cells[c].fg == fg && row_cells[c].bg == bg && row_cells[c].bold == bold) {
                         uint32_t cp = row_cells[c].ch;
                         run[rlen++] = (cp >= 32 && cp < 127) ? (char)cp : ' ';
                         c++;
@@ -550,20 +902,31 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
                 }
             }
             /* Inline @ command text + ghost Auto-Suggestion directly at cursor (no modal panel!) */
+            int ime_in_pane = (pi == tab->active_pane_idx && !win->search_open && !win->fzf_open &&
+                               !win->clip_open && !g_app.agent_consent_open && !g_app.agent_config_open &&
+                               g_app.ime_active && g_app.ime_preedit_len > 0);
             if (pi == tab->active_pane_idx && p->inline_at_active) {
-                int gx = pad_x + (int)(p->vt.cur_col * cell_w_f + 0.5);
+                double gx = pad_x + p->vt.cur_col * cell_w_f;
                 int gy = pad_y + p->vt.cur_row * cell_h;
                 if (p->inline_at_len > 0) {
-                    g_lx.cairo_select_font_face(cr, "DejaVu Sans Mono", 0, 1);
-                    g_lx.cairo_set_font_size(cr, (double)fs);
-                    up_lx_set_rgb(cr, t->is_dark ? 0x60A5FAu : 0x2563EBu);
-                    g_lx.cairo_move_to(cr, gx, gy + fs);
-                    g_lx.cairo_show_text(cr, p->inline_at_buf);
-                    gx += (int)(p->inline_at_len * cell_w_f + 0.5);
+                    int drawn = up_lx_draw_text_clusters(cr, gx, gy, cell_w_f, fs, 1, t->is_dark ? 0x60A5FAu : 0x2563EBu, p->inline_at_buf, p->inline_at_len);
+                    gx += drawn * cell_w_f;
                 }
-                up_lx_set_rgb(cr, 0x60A5FAu);
-                g_lx.cairo_rectangle(cr, gx, gy + 1, 2, cell_h - 2);
-                g_lx.cairo_fill(cr);
+                if (ime_in_pane) {
+                    int pw = up_utf8_display_width(g_app.ime_preedit, g_app.ime_preedit_len);
+                    if (pw < 1) pw = 1;
+                    up_lx_set_rgb(cr, t->is_dark ? 0x2563EBu : 0xBFDBFEu);
+                    g_lx.cairo_rectangle(cr, gx, gy, pw * cell_w_f, cell_h); g_lx.cairo_fill(cr);
+                    up_lx_draw_text_clusters(cr, gx, gy, cell_w_f, fs, 0, t->is_dark ? 0xFFFFFFu : 0x111113u, g_app.ime_preedit, g_app.ime_preedit_len);
+                    up_lx_set_rgb(cr, t->is_dark ? 0x93C5FDu : 0x2563EBu);
+                    g_lx.cairo_rectangle(cr, gx, gy + cell_h - 2, pw * cell_w_f, 2); g_lx.cairo_fill(cr);
+                    gx += pw * cell_w_f;
+                }
+                if (up_cursor_is_visible()) {
+                    up_lx_set_rgb(cr, 0x60A5FAu);
+                    g_lx.cairo_rectangle(cr, gx, gy + 1, 2, cell_h - 2);
+                    g_lx.cairo_fill(cr);
+                }
                 char gbuf[128] = {0};
                 const char* ghost = up_at_inline_ghost(p, gbuf, sizeof(gbuf));
                 if (ghost && ghost[0]) {
@@ -583,8 +946,20 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
                     g_lx.cairo_show_text(cr, ghost);
                 }
             }
-            /* Crisp vertical bar cursor */
-            if (pi == tab->active_pane_idx && p->vt.show_cursor && !p->inline_at_active) {
+            /* Native inline IME preedit right inside the shell (selected-style highlight + bottom underline) */
+            if (ime_in_pane && !p->inline_at_active) {
+                double ix = pad_x + p->vt.cur_col * cell_w_f;
+                int iy = pad_y + p->vt.cur_row * cell_h;
+                int pw = up_utf8_display_width(g_app.ime_preedit, g_app.ime_preedit_len);
+                if (pw < 1) pw = 1;
+                up_lx_set_rgb(cr, t->is_dark ? 0x2563EBu : 0xBFDBFEu);
+                g_lx.cairo_rectangle(cr, ix, iy, pw * cell_w_f, cell_h); g_lx.cairo_fill(cr);
+                up_lx_draw_text_clusters(cr, ix, iy, cell_w_f, fs, 0, t->is_dark ? 0xFFFFFFu : 0x111113u, g_app.ime_preedit, g_app.ime_preedit_len);
+                up_lx_set_rgb(cr, t->is_dark ? 0x93C5FDu : 0x2563EBu);
+                g_lx.cairo_rectangle(cr, ix, iy + cell_h - 2, pw * cell_w_f, 2); g_lx.cairo_fill(cr);
+            } else if (pi == tab->active_pane_idx && p->vt.show_cursor && !p->inline_at_active &&
+                       !win->search_open && !win->fzf_open && up_cursor_is_visible()) {
+                /* Crisp blinking vertical bar cursor */
                 up_lx_set_rgb(cr, t->term_fg);
                 g_lx.cairo_rectangle(cr, pad_x + (int)(p->vt.cur_col * cell_w_f + 0.5), pad_y + p->vt.cur_row * cell_h + 1, 2, cell_h - 2);
                 g_lx.cairo_fill(cr);
@@ -644,17 +1019,19 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
         g_lx.cairo_select_font_face(cr, "sans-serif", 0, 0);
         g_lx.cairo_set_font_size(cr, 11.0);
         up_lx_set_rgb(cr, t->text_secondary);
-        g_lx.cairo_move_to(cr, dx + 16, y); g_lx.cairo_show_text(cr, "Color Theme");
+        char tlbl[48];
+        snprintf(tlbl, sizeof(tlbl), "Color Theme (%d)", g_app.theme_count);
+        g_lx.cairo_move_to(cr, dx + 16, y); g_lx.cairo_show_text(cr, tlbl);
         y += 10;
 
-        /* Theme Dropdown trigger button with live color swatch + chevron */
-        up_lx_set_rgb(cr, t->bg_elevated);
-        g_lx.cairo_rectangle(cr, dx + 16, y, UP_LX_DRAWER_W - 32, 28);
-        g_lx.cairo_fill(cr);
-        up_lx_set_rgb(cr, win->theme_dd_open ? t->text_secondary : border);
-        g_lx.cairo_set_line_width(cr, 1.0);
-        g_lx.cairo_rectangle(cr, dx + 16.5, y + 0.5, UP_LX_DRAWER_W - 33, 27);
-        g_lx.cairo_stroke(cr);
+        /* Theme Dropdown trigger button with live color swatch + chevron + hover/pressed feedback */
+        up_lx_draw_btn_box(cr, dx + 16, y, UP_LX_DRAWER_W - 32, 28, t, 1, win->theme_dd_open, win->hover_drawer_btn == 1, win->pressed_drawer_btn == 1);
+        if (!win->theme_dd_open && win->hover_drawer_btn != 1 && win->pressed_drawer_btn != 1) {
+            up_lx_set_rgb(cr, border);
+            g_lx.cairo_set_line_width(cr, 1.0);
+            g_lx.cairo_rectangle(cr, dx + 16.5, y + 0.5, UP_LX_DRAWER_W - 33, 27);
+            g_lx.cairo_stroke(cr);
+        }
         up_lx_set_rgb(cr, t->term_bg);
         g_lx.cairo_rectangle(cr, dx + 24, y + 8, 12, 12); g_lx.cairo_fill(cr);
         up_lx_set_rgb(cr, t->term_fg);
@@ -671,9 +1048,8 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
         y += 36;
 
         int bw = (UP_LX_DRAWER_W - 38) / 2;
-        up_lx_set_rgb(cr, t->bg_elevated);
-        g_lx.cairo_rectangle(cr, dx + 16, y, bw, 28); g_lx.cairo_fill(cr);
-        g_lx.cairo_rectangle(cr, dx + 22 + bw, y, bw, 28); g_lx.cairo_fill(cr);
+        up_lx_draw_btn_box(cr, dx + 16, y, bw, 28, t, 1, 0, win->hover_drawer_btn == 2, win->pressed_drawer_btn == 2);
+        up_lx_draw_btn_box(cr, dx + 22 + bw, y, bw, 28, t, 1, 0, win->hover_drawer_btn == 3, win->pressed_drawer_btn == 3);
         up_lx_set_rgb(cr, t->text_primary);
         g_lx.cairo_move_to(cr, dx + 44, y + 18); g_lx.cairo_show_text(cr, "Light / Dark");
         g_lx.cairo_move_to(cr, dx + 44 + bw, y + 18); g_lx.cairo_show_text(cr, ".colortheme");
@@ -687,9 +1063,11 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
         int iw = (UP_LX_DRAWER_W - 32 - 18) / 4;
         for (int i = 0; i < 4; i++) {
             int ix = dx + 16 + i * (iw + 6);
-            up_lx_set_rgb(cr, i == g_app.app_icon_preset ? t->bg_active : t->bg_elevated);
-            g_lx.cairo_rectangle(cr, ix, y, iw, 28); g_lx.cairo_fill(cr);
-            up_lx_set_rgb(cr, i == g_app.app_icon_preset ? t->text_primary : t->text_secondary);
+            int sel = (i == g_app.app_icon_preset);
+            int hov = (win->hover_drawer_btn == 4 + i);
+            int prs = (win->pressed_drawer_btn == 4 + i);
+            up_lx_draw_btn_box(cr, ix, y, iw, 28, t, 1, sel, hov, prs);
+            up_lx_set_rgb(cr, (sel || hov || prs) ? t->text_primary : t->text_secondary);
             g_lx.cairo_move_to(cr, ix + 16, y + 18); g_lx.cairo_show_text(cr, ilbls[i]);
         }
         y += 48;
@@ -699,9 +1077,8 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
         up_lx_set_rgb(cr, t->text_secondary);
         g_lx.cairo_move_to(cr, dx + 16, y); g_lx.cairo_show_text(cr, flbl);
         y += 10;
-        up_lx_set_rgb(cr, t->bg_elevated);
-        g_lx.cairo_rectangle(cr, dx + 16, y, bw, 26); g_lx.cairo_fill(cr);
-        g_lx.cairo_rectangle(cr, dx + 22 + bw, y, bw, 26); g_lx.cairo_fill(cr);
+        up_lx_draw_btn_box(cr, dx + 16, y, bw, 26, t, 1, 0, win->hover_drawer_btn == 9, win->pressed_drawer_btn == 9);
+        up_lx_draw_btn_box(cr, dx + 22 + bw, y, bw, 26, t, 1, 0, win->hover_drawer_btn == 10, win->pressed_drawer_btn == 10);
         up_lx_set_rgb(cr, t->text_primary);
         g_lx.cairo_move_to(cr, dx + 64, y + 17); g_lx.cairo_show_text(cr, "A-");
         g_lx.cairo_move_to(cr, dx + 68 + bw, y + 17); g_lx.cairo_show_text(cr, "A+");
@@ -748,8 +1125,8 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
                 int iy = ddy + 4 + i * 28;
                 int is_act = (tidx == g_app.active_theme);
                 int is_hov = (tidx == win->theme_dd_hover);
-                if (is_hov) { up_lx_set_rgb(cr, t->bg_active); g_lx.cairo_rectangle(cr, ddx + 4, iy, ddw - 8, 25); g_lx.cairo_fill(cr); }
-                else if (is_act) { up_lx_set_rgb(cr, t->bg_elevated); g_lx.cairo_rectangle(cr, ddx + 4, iy, ddw - 8, 25); g_lx.cairo_fill(cr); }
+                if (is_hov) { up_lx_set_rgb(cr, t->bg_active); g_lx.cairo_rectangle(cr, ddx + 4, iy, ddw - 14, 25); g_lx.cairo_fill(cr); }
+                else if (is_act) { up_lx_set_rgb(cr, t->bg_elevated); g_lx.cairo_rectangle(cr, ddx + 4, iy, ddw - 14, 25); g_lx.cairo_fill(cr); }
                 up_lx_set_rgb(cr, ti->term_bg); g_lx.cairo_rectangle(cr, ddx + 10, iy + 7, 10, 10); g_lx.cairo_fill(cr);
                 up_lx_set_rgb(cr, ti->term_fg); g_lx.cairo_rectangle(cr, ddx + 15, iy + 7, 5, 10); g_lx.cairo_fill(cr);
                 g_lx.cairo_select_font_face(cr, "sans-serif", 0, 0);
@@ -757,12 +1134,23 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
                 up_lx_set_rgb(cr, (is_act || is_hov) ? t->text_primary : t->text_secondary);
                 g_lx.cairo_move_to(cr, ddx + 28, iy + 17); g_lx.cairo_show_text(cr, ti->name);
                 if (is_act) {
-                    int cx = ddx + ddw - 14, cy = iy + 12;
+                    int cx = ddx + ddw - 20, cy = iy + 12;
                     if (g_lx.cairo_new_path) g_lx.cairo_new_path(cr);
                     g_lx.cairo_set_line_width(cr, 1.3);
                     g_lx.cairo_move_to(cr, cx - 3, cy); g_lx.cairo_line_to(cr, cx - 1, cy + 3); g_lx.cairo_line_to(cr, cx + 4, cy - 3);
                     g_lx.cairo_stroke(cr);
                 }
+            }
+            if (g_app.theme_count > vis) {
+                int track_h = ddh - 8;
+                int thumb_h = (track_h * vis) / g_app.theme_count;
+                if (thumb_h < 18) thumb_h = 18;
+                int max_sc = g_app.theme_count - vis;
+                int thumb_y = ddy + 4 + (max_sc > 0 ? ((track_h - thumb_h) * win->theme_dd_scroll) / max_sc : 0);
+                up_lx_set_rgb(cr, t->bg_elevated);
+                g_lx.cairo_rectangle(cr, ddx + ddw - 7, ddy + 4, 4, track_h); g_lx.cairo_fill(cr);
+                up_lx_set_rgb(cr, t->text_secondary);
+                g_lx.cairo_rectangle(cr, ddx + ddw - 7, thumb_y, 4, thumb_h); g_lx.cairo_fill(cr);
             }
         }
     }
@@ -811,26 +1199,39 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
         }
     }
 
-    /* Terminal Search Bar (Ctrl+F) */
+    /* Terminal Search Bar (Ctrl+F) with real interactive UTF-8 + IME text box, caret, selection & buttons */
     if (win->search_open) {
-        int bw = 310, bh = 34;
-        int bx = w - bw - (win->settings_open ? UP_LX_DRAWER_W + 14 : 16);
-        int by = UP_LX_TITLEBAR_H + 10;
+        int bx, by, bw, bh, ix, iy, iw, ih;
+        up_lx_search_bar_rect(win, w, &bx, &by, &bw, &bh, &ix, &iy, &iw, &ih);
         up_lx_set_rgb(cr, t->bg_subtle);
         g_lx.cairo_rectangle(cr, bx, by, bw, bh); g_lx.cairo_fill(cr);
         up_lx_set_rgb(cr, border);
         g_lx.cairo_set_line_width(cr, 1.0);
         g_lx.cairo_rectangle(cr, bx + 0.5, by + 0.5, bw - 1, bh - 1); g_lx.cairo_stroke(cr);
-        g_lx.cairo_select_font_face(cr, "DejaVu Sans Mono", 0, 0);
-        g_lx.cairo_set_font_size(cr, 12.0);
-        up_lx_set_rgb(cr, g_app.search_len > 0 ? t->text_primary : t->text_secondary);
-        g_lx.cairo_move_to(cr, bx + 10, by + 21);
-        g_lx.cairo_show_text(cr, g_app.search_len > 0 ? g_app.search_query : "Find...");
+
+        up_lx_paint_text_input(cr, ix, iy, iw, ih, cell_w_f, fs > 12 ? 12 : fs, &g_app.search_input, "Find in terminal...", 1);
+
         char cnt[32];
         snprintf(cnt, sizeof(cnt), "%d/%d", g_app.search_hit_count > 0 ? g_app.search_active_idx + 1 : 0, g_app.search_hit_count);
+        g_lx.cairo_select_font_face(cr, "sans-serif", 0, 0);
+        g_lx.cairo_set_font_size(cr, 11.0);
         up_lx_set_rgb(cr, t->text_secondary);
-        g_lx.cairo_move_to(cr, bx + bw - 48, by + 21);
+        g_lx.cairo_move_to(cr, ix + iw + 12, by + 25);
         g_lx.cairo_show_text(cr, cnt);
+
+        int btn_y = by + 9;
+        int px = bx + bw - 82, nx = bx + bw - 56, xx = bx + bw - 30;
+        up_lx_draw_btn_box(cr, px, btn_y, 22, 24, t, 1, 0, win->hover_search_btn == 1, win->pressed_search_btn == 1);
+        up_lx_draw_btn_box(cr, nx, btn_y, 22, 24, t, 1, 0, win->hover_search_btn == 2, win->pressed_search_btn == 2);
+        up_lx_draw_btn_box(cr, xx, btn_y, 22, 24, t, 1, 0, win->hover_search_btn == 3, win->pressed_search_btn == 3);
+        if (g_lx.cairo_new_path) g_lx.cairo_new_path(cr);
+        g_lx.cairo_set_line_width(cr, 1.3);
+        up_lx_set_rgb(cr, t->text_primary);
+        g_lx.cairo_move_to(cr, px + 7, btn_y + 14); g_lx.cairo_line_to(cr, px + 11, btn_y + 10); g_lx.cairo_line_to(cr, px + 15, btn_y + 14); g_lx.cairo_stroke(cr);
+        g_lx.cairo_move_to(cr, nx + 7, btn_y + 10); g_lx.cairo_line_to(cr, nx + 11, btn_y + 14); g_lx.cairo_line_to(cr, nx + 15, btn_y + 10); g_lx.cairo_stroke(cr);
+        up_lx_set_rgb(cr, (win->hover_search_btn == 3 || win->pressed_search_btn == 3) ? t->text_primary : t->text_secondary);
+        g_lx.cairo_move_to(cr, xx + 7, btn_y + 8); g_lx.cairo_line_to(cr, xx + 15, btn_y + 16); g_lx.cairo_stroke(cr);
+        g_lx.cairo_move_to(cr, xx + 15, btn_y + 8); g_lx.cairo_line_to(cr, xx + 7, btn_y + 16); g_lx.cairo_stroke(cr);
     }
 
     /* Clipboard History Picker (Alt+Shift+V, newest on top) */
@@ -872,36 +1273,54 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
         }
     }
 
-    /* fzf-style Fuzzy Command History Search (Ctrl+Shift+F) */
+    /* Full-width bottom-docked Fuzzy Command History Search (Ctrl+Shift+F) */
     if (win->fzf_open) {
-        int mw = 520;
-        int show_n = g_app.fzf_match_count > 8 ? 8 : g_app.fzf_match_count;
-        int mh = 42 + (show_n > 0 ? show_n : 1) * 30 + 10;
-        int mx0 = (w - mw) / 2, my0 = UP_LX_TITLEBAR_H + 18;
+        int px, py, pw, ph, ix, iy, iw, ih, list_y, row_h, max_rows;
+        up_fzf_panel_rect(w, h, win->settings_open, UP_LX_DRAWER_W, UP_LX_TITLEBAR_H,
+                          &px, &py, &pw, &ph, &ix, &iy, &iw, &ih, &list_y, &row_h, &max_rows);
         up_lx_set_rgb(cr, t->bg_subtle);
-        g_lx.cairo_rectangle(cr, mx0, my0, mw, mh); g_lx.cairo_fill(cr);
+        g_lx.cairo_rectangle(cr, px, py, pw, ph); g_lx.cairo_fill(cr);
+        up_lx_set_rgb(cr, 0x3B82F6u);
+        g_lx.cairo_rectangle(cr, px, py, pw, 1); g_lx.cairo_fill(cr);
         up_lx_set_rgb(cr, border);
-        g_lx.cairo_set_line_width(cr, 1.0);
-        g_lx.cairo_rectangle(cr, mx0 + 0.5, my0 + 0.5, mw - 1, mh - 1); g_lx.cairo_stroke(cr);
-        char hdr[192], cnt[32];
-        snprintf(hdr, sizeof(hdr), "> %s", g_app.fzf_query);
-        snprintf(cnt, sizeof(cnt), "%d/%d", g_app.fzf_match_count, g_app.cmd_hist_count);
-        g_lx.cairo_select_font_face(cr, "DejaVu Sans Mono", 0, 0);
-        g_lx.cairo_set_font_size(cr, 12.5);
-        up_lx_set_rgb(cr, t->text_primary);
-        g_lx.cairo_move_to(cr, mx0 + 14, my0 + 25); g_lx.cairo_show_text(cr, hdr);
+        g_lx.cairo_rectangle(cr, px, py + 1, pw, 1); g_lx.cairo_fill(cr);
+
+        g_lx.cairo_select_font_face(cr, "sans-serif", 0, 0);
+        g_lx.cairo_set_font_size(cr, 11.0);
         up_lx_set_rgb(cr, t->text_secondary);
-        g_lx.cairo_move_to(cr, mx0 + mw - 56, my0 + 25); g_lx.cairo_show_text(cr, cnt);
+        g_lx.cairo_move_to(cr, px + 14, py + 21);
+        g_lx.cairo_show_text(cr, "FUZZY COMMAND HISTORY   (Ctrl+Shift+F   Enter to run, Esc to close)");
+
+        char cnt[48];
+        snprintf(cnt, sizeof(cnt), "%d / %d", g_app.fzf_match_count, g_app.cmd_hist_count);
+        g_lx.cairo_move_to(cr, px + pw - 90, py + 21); g_lx.cairo_show_text(cr, cnt);
+
+        int xx = px + pw - 34, xy = py + 6;
+        up_lx_draw_btn_box(cr, xx, xy, 22, 22, t, 1, 0, win->hover_fzf_row == -2, win->pressed_fzf_row == -2);
+        if (g_lx.cairo_new_path) g_lx.cairo_new_path(cr);
+        g_lx.cairo_set_line_width(cr, 1.2);
+        up_lx_set_rgb(cr, (win->hover_fzf_row == -2 || win->pressed_fzf_row == -2) ? t->text_primary : t->text_secondary);
+        g_lx.cairo_move_to(cr, xx + 7, xy + 7); g_lx.cairo_line_to(cr, xx + 15, xy + 15); g_lx.cairo_stroke(cr);
+        g_lx.cairo_move_to(cr, xx + 15, xy + 7); g_lx.cairo_line_to(cr, xx + 7, xy + 15); g_lx.cairo_stroke(cr);
+
+        up_lx_paint_text_input(cr, ix, iy, iw, ih, cell_w_f, fs > 13 ? 13 : fs, &g_app.fzf_input, "Type to filter command history...", 1);
         up_lx_set_rgb(cr, border);
-        g_lx.cairo_rectangle(cr, mx0 + 8, my0 + 38, mw - 16, 1); g_lx.cairo_fill(cr);
+        g_lx.cairo_rectangle(cr, px + 14, list_y - 4, pw - 28, 1); g_lx.cairo_fill(cr);
+
+        int show_n = g_app.fzf_match_count < max_rows ? g_app.fzf_match_count : max_rows;
+        g_lx.cairo_select_font_face(cr, "DejaVu Sans Mono", 0, 0);
+        g_lx.cairo_set_font_size(cr, 12.0);
         for (int i = 0; i < show_n; i++) {
-            int iy = my0 + 44 + i * 30;
-            if (i == g_app.fzf_sel) {
-                up_lx_set_rgb(cr, t->bg_elevated);
-                g_lx.cairo_rectangle(cr, mx0 + 6, iy, mw - 12, 26); g_lx.cairo_fill(cr);
-            }
-            up_lx_set_rgb(cr, i == g_app.fzf_sel ? t->text_primary : t->text_secondary);
-            g_lx.cairo_move_to(cr, mx0 + 16, iy + 18);
+            int ry = list_y + i * row_h;
+            int is_sel = (i == g_app.fzf_sel);
+            int is_hov = (i == win->hover_fzf_row);
+            int is_prs = (i == win->pressed_fzf_row);
+            if (is_prs) { up_lx_set_rgb(cr, up_ui_press_bg(t)); g_lx.cairo_rectangle(cr, px + 10, ry, pw - 20, row_h - 2); g_lx.cairo_fill(cr); }
+            else if (is_sel) { up_lx_set_rgb(cr, t->bg_active); g_lx.cairo_rectangle(cr, px + 10, ry, pw - 20, row_h - 2); g_lx.cairo_fill(cr); }
+            else if (is_hov) { up_lx_set_rgb(cr, t->bg_elevated); g_lx.cairo_rectangle(cr, px + 10, ry, pw - 20, row_h - 2); g_lx.cairo_fill(cr); }
+            if (is_sel) { up_lx_set_rgb(cr, 0x3B82F6u); g_lx.cairo_rectangle(cr, px + 10, ry, 3, row_h - 2); g_lx.cairo_fill(cr); }
+            up_lx_set_rgb(cr, (is_sel || is_hov || is_prs) ? t->text_primary : t->text_secondary);
+            g_lx.cairo_move_to(cr, px + 22, ry + 18);
             g_lx.cairo_show_text(cr, g_app.cmd_history[g_app.fzf_indices[i]]);
         }
     }
@@ -977,15 +1396,16 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
         up_lx_set_rgb(cr, t->text_primary);
         g_lx.cairo_move_to(cr, hx + 24, hy + 18); g_lx.cairo_show_text(cr, tcopy);
 
-        up_lx_set_rgb(cr, t->bg_subtle);
-        g_lx.cairo_rectangle(cr, hx + hw - 82, hy + 4, 52, 20); g_lx.cairo_fill(cr);
+        up_lx_draw_btn_box(cr, hx + hw - 82, hy + 4, 52, 20, t, 0, 0, win->hover_hud_btn == 1, win->pressed_hud_btn == 1);
         g_lx.cairo_select_font_face(cr, "sans-serif", 0, 0);
         g_lx.cairo_set_font_size(cr, 10.5);
-        up_lx_set_rgb(cr, t->text_secondary);
+        up_lx_set_rgb(cr, (win->hover_hud_btn == 1 || win->pressed_hud_btn == 1) ? t->text_primary : t->text_secondary);
         g_lx.cairo_move_to(cr, hx + hw - 72, hy + 17); g_lx.cairo_show_text(cr, "Config");
+        up_lx_draw_btn_box(cr, hx + hw - 24, hy + 4, 20, 20, t, 0, 0, win->hover_hud_btn == 2, win->pressed_hud_btn == 2);
         int cx = hx + hw - 14, cy = hy + 14;
         if (g_lx.cairo_new_path) g_lx.cairo_new_path(cr);
         g_lx.cairo_set_line_width(cr, 1.1);
+        up_lx_set_rgb(cr, (win->hover_hud_btn == 2 || win->pressed_hud_btn == 2) ? t->text_primary : t->text_secondary);
         g_lx.cairo_move_to(cr, cx - 3, cy - 3); g_lx.cairo_line_to(cr, cx + 3, cy + 3); g_lx.cairo_stroke(cr);
         g_lx.cairo_move_to(cr, cx + 3, cy - 3); g_lx.cairo_line_to(cr, cx - 3, cy + 3); g_lx.cairo_stroke(cr);
 
@@ -1300,10 +1720,259 @@ static int up_lx_capture_png(UpWindow* win, const char* path, int w, int h) {
     return st == 0 ? 0 : -2;
 }
 
+static double up_lx_approx_cell_w(void) {
+    int fs = g_app.font_size > 8 ? g_app.font_size : 13;
+    return fs * 0.60;
+}
+
+static void up_lx_update_ime_spot(UpWindow* win) {
+    if (!win || !win->os_im || !g_lx.gtk_im_context_set_cursor_location) return;
+    int fs = g_app.font_size > 8 ? g_app.font_size : 13;
+    double cw = up_lx_approx_cell_w();
+    int ch = fs + 5;
+    UpGdkRect r = { 16, UP_LX_TITLEBAR_H + 16, 2, ch };
+    if (win->search_open) {
+        int ix, iy, iw, ih;
+        up_lx_search_bar_rect(win, win->win_w, NULL, NULL, NULL, NULL, &ix, &iy, &iw, &ih);
+        int cols = up_utf8_display_width(g_app.search_input.buf, g_app.search_input.cursor);
+        r.x = ix + 8 + (int)(cols * cw);
+        if (r.x > ix + iw - 10) r.x = ix + iw - 10;
+        r.y = iy; r.height = ih;
+    } else if (win->fzf_open) {
+        int ix, iy, iw, ih;
+        up_fzf_panel_rect(win->win_w, win->win_h, win->settings_open, UP_LX_DRAWER_W, UP_LX_TITLEBAR_H,
+                          NULL, NULL, NULL, NULL, &ix, &iy, &iw, &ih, NULL, NULL, NULL);
+        int cols = up_utf8_display_width(g_app.fzf_input.buf, g_app.fzf_input.cursor);
+        r.x = ix + 8 + (int)(cols * cw);
+        if (r.x > ix + iw - 10) r.x = ix + iw - 10;
+        r.y = iy; r.height = ih;
+    } else {
+        UpTab* tab = up_win_active_tab(win);
+        UpPane* p = up_win_active_pane(win);
+        if (p) {
+            int hdr_h = (tab && tab->pane_count > 1 && !win->zoomed_pane_active) ? UP_PANE_HDR_H : 0;
+            r.x = p->rect_x + 10 + (int)(p->vt.cur_col * cw);
+            r.y = p->rect_y + hdr_h + 8 + p->vt.cur_row * ch;
+            r.height = ch;
+        }
+    }
+    g_lx.gtk_im_context_set_cursor_location(win->os_im, &r);
+}
+
+static void up_lx_commit_utf8(UpWindow* win, const char* utf8) {
+    if (!win || !utf8 || !utf8[0]) return;
+    up_cursor_touch_activity();
+    UpPane* p = up_win_active_pane(win);
+    if (win->fzf_open) {
+        up_ti_insert_utf8(&g_app.fzf_input, utf8);
+        up_fzf_recompute();
+        up_lx_update_ime_spot(win);
+        up_lx_redraw_all();
+        return;
+    }
+    if (win->search_open) {
+        up_ti_insert_utf8(&g_app.search_input, utf8);
+        up_search_recompute(p);
+        up_lx_update_ime_spot(win);
+        up_lx_redraw_all();
+        return;
+    }
+    if (g_app.agent_consent_open || g_app.agent_config_open || win->clip_open) return;
+    if (!p || p->sid <= 0) return;
+    if (p->inline_at_active) {
+        int n = (int)strlen(utf8);
+        if (p->inline_at_len + n < (int)sizeof(p->inline_at_buf) - 2) {
+            memcpy(p->inline_at_buf + p->inline_at_len, utf8, (size_t)n);
+            p->inline_at_len += n;
+            p->inline_at_buf[p->inline_at_len] = '\0';
+            p->inline_at_sel = 0;
+            up_lx_redraw_all();
+        }
+        return;
+    }
+    if (utf8[0] == '@' && utf8[1] == '\0' && up_is_whitespace_only(p->cur_input, p->cur_input_len)) {
+        p->inline_at_active = 1;
+        snprintf(p->inline_at_buf, sizeof(p->inline_at_buf), "@");
+        p->inline_at_len = 1;
+        p->inline_at_sel = 0;
+        up_lx_redraw_all();
+        return;
+    }
+    p->sel_active = 0;
+    up_pane_track_char_input(p, utf8);
+    upkit_pty_write(p->sid, utf8);
+    up_lx_update_ime_spot(win);
+    up_lx_redraw_all();
+}
+
+static void up_lx_im_commit(void* im, const char* str, void* data) {
+    (void)im;
+    UpWindow* win = up_win_at((int)(intptr_t)data);
+    g_app.ime_preedit[0] = '\0';
+    g_app.ime_preedit_len = 0;
+    g_app.ime_active = 0;
+    if (win && str && str[0]) up_lx_commit_utf8(win, str);
+}
+
+static void up_lx_im_preedit_changed(void* im, void* data) {
+    UpWindow* win = up_win_at((int)(intptr_t)data);
+    if (!g_lx.gtk_im_context_get_preedit_string) return;
+    char* str = NULL;
+    int cpos = 0;
+    g_lx.gtk_im_context_get_preedit_string(im, &str, NULL, &cpos);
+    if (str && str[0]) {
+        snprintf(g_app.ime_preedit, sizeof(g_app.ime_preedit), "%s", str);
+        g_app.ime_preedit_len = (int)strlen(g_app.ime_preedit);
+        g_app.ime_preedit_cursor = cpos;
+        g_app.ime_active = 1;
+    } else {
+        g_app.ime_preedit[0] = '\0';
+        g_app.ime_preedit_len = 0;
+        g_app.ime_active = 0;
+    }
+    if (str && g_lx.g_free) g_lx.g_free(str);
+    up_cursor_touch_activity();
+    if (win) up_lx_update_ime_spot(win);
+    up_lx_redraw_all();
+}
+
+static void up_lx_im_preedit_end(void* im, void* data) {
+    (void)im; (void)data;
+    g_app.ime_preedit[0] = '\0';
+    g_app.ime_preedit_len = 0;
+    g_app.ime_active = 0;
+    up_lx_redraw_all();
+}
+
+static void up_lx_on_realize(void* widget, void* data) {
+    UpWindow* win = up_win_at((int)(intptr_t)data);
+    if (win && win->os_im && g_lx.gtk_widget_get_window && g_lx.gtk_im_context_set_client_window) {
+        void* gwin = g_lx.gtk_widget_get_window(widget);
+        if (gwin) g_lx.gtk_im_context_set_client_window(win->os_im, gwin);
+    }
+}
+
+static int up_lx_on_focus_in(void* widget, void* ev, void* data) {
+    (void)widget; (void)ev;
+    UpWindow* win = up_win_at((int)(intptr_t)data);
+    if (win && win->os_im && g_lx.gtk_im_context_focus_in) {
+        g_lx.gtk_im_context_focus_in(win->os_im);
+        up_lx_update_ime_spot(win);
+    }
+    return 0;
+}
+
+static int up_lx_on_focus_out(void* widget, void* ev, void* data) {
+    (void)widget; (void)ev;
+    UpWindow* win = up_win_at((int)(intptr_t)data);
+    if (win && win->os_im && g_lx.gtk_im_context_focus_out) {
+        g_lx.gtk_im_context_focus_out(win->os_im);
+    }
+    return 0;
+}
+
+static int up_lx_on_leave(void* widget, void* ev, void* data) {
+    (void)widget; (void)ev;
+    UpWindow* win = up_win_at((int)(intptr_t)data);
+    if (win) {
+        win->hover_zone = 0;
+        win->hover_drawer_btn = 0;
+        win->hover_search_btn = 0;
+        win->hover_hud_btn = 0;
+        win->hover_fzf_row = -1;
+        win->hover_pane_close = -1;
+        up_lx_redraw_all();
+    }
+    return 0;
+}
+
 static int up_lx_on_motion(void* widget, UpGdkEventMotion* ev, void* data) {
     (void)widget;
     int widx = (int)(intptr_t)data;
-    if (!g_app.drag.pending) return 0;
+    UpWindow* curw = up_win_at(widx);
+    if (curw && curw->search_open && g_app.search_input.dragging) {
+        int ix, iy, iw, ih;
+        up_lx_search_bar_rect(curw, curw->win_w, NULL, NULL, NULL, NULL, &ix, &iy, &iw, &ih);
+        double cw = up_lx_approx_cell_w();
+        int col = (int)(((ev->x - (ix + 8.0)) + cw * 0.5) / cw);
+        if (col < 0) col = 0;
+        g_app.search_input.cursor = up_utf8_col_to_byte(g_app.search_input.buf, g_app.search_input.len, col);
+        up_cursor_touch_activity();
+        up_lx_redraw_all();
+        return 1;
+    }
+    if (curw && curw->fzf_open && g_app.fzf_input.dragging) {
+        int ix, iy, iw, ih;
+        up_fzf_panel_rect(curw->win_w, curw->win_h, curw->settings_open, UP_LX_DRAWER_W, UP_LX_TITLEBAR_H,
+                          NULL, NULL, NULL, NULL, &ix, &iy, &iw, &ih, NULL, NULL, NULL);
+        double cw = up_lx_approx_cell_w();
+        int col = (int)(((ev->x - (ix + 8.0)) + cw * 0.5) / cw);
+        if (col < 0) col = 0;
+        g_app.fzf_input.cursor = up_utf8_col_to_byte(g_app.fzf_input.buf, g_app.fzf_input.len, col);
+        up_cursor_touch_activity();
+        up_lx_redraw_all();
+        return 1;
+    }
+    if (!g_app.drag.pending) {
+        if (!curw) return 0;
+        int x = (int)ev->x, y = (int)ev->y;
+        int chg = 0;
+        int z = up_lx_hit_titlebar_zone(curw, x, y);
+        if (z != curw->hover_zone) { curw->hover_zone = z; chg = 1; }
+        int db = up_lx_hit_drawer_btn(curw, x, y);
+        if (db != curw->hover_drawer_btn) { curw->hover_drawer_btn = db; chg = 1; }
+        int sb = 0;
+        if (curw->search_open) {
+            int bx, by, bw, bh;
+            up_lx_search_bar_rect(curw, curw->win_w, &bx, &by, &bw, &bh, NULL, NULL, NULL, NULL);
+            int btn_y = by + 9;
+            if (y >= btn_y && y < btn_y + 24) {
+                if (x >= bx + bw - 82 && x < bx + bw - 60) sb = 1;
+                else if (x >= bx + bw - 56 && x < bx + bw - 34) sb = 2;
+                else if (x >= bx + bw - 30 && x < bx + bw - 8) sb = 3;
+            }
+        }
+        if (sb != curw->hover_search_btn) { curw->hover_search_btn = sb; chg = 1; }
+        int hb = 0;
+        if (g_app.agent_hud_open) {
+            int hw = 540; if (hw > curw->win_w - 28) hw = curw->win_w - 28;
+            int hh = 172;
+            int hx = curw->win_w - hw - (curw->settings_open ? UP_LX_DRAWER_W + 14 : 16);
+            int hy = curw->win_h - hh - 16;
+            if (hx < 12) hx = 12;
+            if (y >= hy + 4 && y < hy + 24) {
+                if (x >= hx + hw - 82 && x < hx + hw - 30) hb = 1;
+                else if (x >= hx + hw - 24 && x < hx + hw - 4) hb = 2;
+            }
+        }
+        if (hb != curw->hover_hud_btn) { curw->hover_hud_btn = hb; chg = 1; }
+        int fr = -1;
+        if (curw->fzf_open) {
+            int px, py, pw, ph, list_y, row_h, max_rows;
+            up_fzf_panel_rect(curw->win_w, curw->win_h, curw->settings_open, UP_LX_DRAWER_W, UP_LX_TITLEBAR_H,
+                              &px, &py, &pw, &ph, NULL, NULL, NULL, NULL, &list_y, &row_h, &max_rows);
+            int show_n = g_app.fzf_match_count < max_rows ? g_app.fzf_match_count : max_rows;
+            if (x >= px + pw - 34 && x < px + pw - 12 && y >= py + 6 && y < py + 28) fr = -2;
+            else if (x >= px + 10 && x < px + pw - 10 && y >= list_y && y < list_y + show_n * row_h) {
+                fr = (y - list_y) / row_h;
+            }
+        }
+        if (fr != curw->hover_fzf_row) { curw->hover_fzf_row = fr; chg = 1; }
+        if (curw->settings_open && curw->theme_dd_open && g_app.theme_count > 0) {
+            int dx = curw->win_w - UP_LX_DRAWER_W;
+            int ddx = dx + 16, ddy = UP_LX_TITLEBAR_H + 96, ddw = UP_LX_DRAWER_W - 32;
+            int vis = g_app.theme_count < 9 ? g_app.theme_count : 9;
+            int ddh = vis * 28 + 8;
+            int nh = -1;
+            if (x >= ddx && x < ddx + ddw && y >= ddy + 4 && y < ddy + ddh) {
+                int tidx = curw->theme_dd_scroll + (y - (ddy + 4)) / 28;
+                if (tidx >= 0 && tidx < g_app.theme_count) nh = tidx;
+            }
+            if (nh != curw->theme_dd_hover) { curw->theme_dd_hover = nh; chg = 1; }
+        }
+        if (chg) up_lx_redraw_all();
+        return 0;
+    }
     int sx = (int)ev->x_root, sy = (int)ev->y_root;
     int dst_widx = -1, dst_cx = (int)ev->x, dst_cy = (int)ev->y;
     for (int wi = 0; wi < UP_MAX_WINDOWS; wi++) {
@@ -1330,7 +1999,89 @@ static int up_lx_on_motion(void* widget, UpGdkEventMotion* ev, void* data) {
 }
 
 static int up_lx_on_button_release(void* widget, UpGdkEventButton* ev, void* data) {
-    (void)widget; (void)ev; (void)data;
+    (void)widget;
+    UpWindow* win = up_win_at((int)(intptr_t)data);
+    int x = ev ? (int)ev->x : -1, y = ev ? (int)ev->y : -1;
+    if (win) {
+        int pz = win->pressed_zone;
+        int pdb = win->pressed_drawer_btn;
+        int psb = win->pressed_search_btn;
+        int phb = win->pressed_hud_btn;
+        int pfr = win->pressed_fzf_row;
+        win->pressed_zone = 0;
+        win->pressed_drawer_btn = 0;
+        win->pressed_search_btn = 0;
+        win->pressed_hud_btn = 0;
+        win->pressed_fzf_row = -1;
+        win->pressed_pane_close = -1;
+        if (pz > 0 && pz < 100 && up_lx_hit_titlebar_zone(win, x, y) == pz) {
+            if (pz == 6) { g_lx.gtk_window_close(win->os_win); return 1; }
+            if (pz == 5) {
+                if (g_lx.gtk_window_is_maximized(win->os_win)) g_lx.gtk_window_unmaximize(win->os_win);
+                else g_lx.gtk_window_maximize(win->os_win);
+                up_lx_redraw_all();
+                return 1;
+            }
+            if (pz == 4) { g_lx.gtk_window_iconify(win->os_win); up_lx_redraw_all(); return 1; }
+            if (pz == 3) { win->settings_open = !win->settings_open; win->theme_dd_open = 0; up_lx_redraw_all(); return 1; }
+            if (pz == 2) { win->shell_menu_open = 1; win->shell_menu_x = win->shell_btn_x; up_lx_redraw_all(); return 1; }
+            if (pz == 1) { up_win_create_tab(win, g_app.default_shell, 110, 32); up_lx_redraw_all(); return 1; }
+        }
+        if (pz >= 200 && pz < 200 + win->tab_count && up_lx_hit_titlebar_zone(win, x, y) == pz) {
+            up_win_close_tab_idx(win, pz - 200);
+            if (win->tab_count == 0) g_lx.gtk_window_close(win->os_win);
+            up_lx_redraw_all();
+            return 1;
+        }
+        if (pdb > 0 && up_lx_hit_drawer_btn(win, x, y) == pdb) {
+            if (pdb == 1) {
+                win->theme_dd_open = !win->theme_dd_open;
+                if (win->theme_dd_open) {
+                    int sc = g_app.active_theme - 3;
+                    if (sc < 0) sc = 0;
+                    if (sc > g_app.theme_count - 9) sc = g_app.theme_count - 9;
+                    if (sc < 0) sc = 0;
+                    win->theme_dd_scroll = sc;
+                }
+            } else if (pdb == 2) { up_toggle_theme_mode(); }
+            else if (pdb >= 4 && pdb <= 7) { g_app.app_icon_preset = pdb - 4; }
+            else if (pdb == 9 && g_app.font_size > 10) { g_app.font_size--; }
+            else if (pdb == 10 && g_app.font_size < 28) { g_app.font_size++; }
+            up_lx_redraw_all();
+            return 1;
+        }
+        if (psb > 0 && win->search_open) {
+            if (psb == 1 && g_app.search_hit_count > 0) g_app.search_active_idx = (g_app.search_active_idx - 1 + g_app.search_hit_count) % g_app.search_hit_count;
+            else if (psb == 2 && g_app.search_hit_count > 0) g_app.search_active_idx = (g_app.search_active_idx + 1) % g_app.search_hit_count;
+            else if (psb == 3) win->search_open = 0;
+            up_lx_redraw_all();
+            return 1;
+        }
+        if (phb > 0 && g_app.agent_hud_open) {
+            if (phb == 2) { g_app.agent_hud_open = 0; g_app.agent_cancel_req = 1; }
+            else if (phb == 1) { g_app.agent_config_open = 1; }
+            up_lx_redraw_all();
+            return 1;
+        }
+        if (pfr != -1 && win->fzf_open) {
+            if (pfr == -2) {
+                win->fzf_open = 0;
+            } else if (pfr >= 0 && pfr < g_app.fzf_match_count) {
+                UpPane* p = up_win_active_pane(win);
+                if (p && p->sid > 0) {
+                    const char* cmd = g_app.cmd_history[g_app.fzf_indices[pfr]];
+                    upkit_pty_write(p->sid, cmd);
+                    upkit_pty_write(p->sid, "\r");
+                }
+                win->fzf_open = 0;
+            }
+            up_lx_redraw_all();
+            return 1;
+        }
+        if (pz != 0 || pdb != 0 || psb != 0 || phb != 0 || pfr != -1) up_lx_redraw_all();
+    }
+    if (g_app.search_input.dragging) { g_app.search_input.dragging = 0; return 1; }
+    if (g_app.fzf_input.dragging) { g_app.fzf_input.dragging = 0; return 1; }
     if (g_app.drag.pending) {
         up_drag_finish();
         up_lx_redraw_all();
@@ -1396,9 +2147,83 @@ static int up_lx_on_button(void* widget, UpGdkEventButton* ev, void* data) {
         int hy = win->win_h - hh - 16;
         if (hx < 12) hx = 12;
         if (x >= hx && x < hx + hw && y >= hy && y < hy + 28) {
-            if (x >= hx + hw - 28) { g_app.agent_hud_open = 0; g_app.agent_cancel_req = 1; up_lx_redraw_all(); return 1; }
-            if (x >= hx + hw - 84) { g_app.agent_config_open = 1; up_lx_redraw_all(); return 1; }
+            if (x >= hx + hw - 28) { win->pressed_hud_btn = 2; up_lx_redraw_all(); return 1; }
+            if (x >= hx + hw - 84) { win->pressed_hud_btn = 1; up_lx_redraw_all(); return 1; }
         }
+    }
+    if (win->search_open) {
+        int bx, by, bw, bh, ix, iy, iw, ih;
+        up_lx_search_bar_rect(win, win->win_w, &bx, &by, &bw, &bh, &ix, &iy, &iw, &ih);
+        if (x >= bx && x < bx + bw && y >= by && y < by + bh) {
+            if (x >= ix && x < ix + iw && y >= iy && y < iy + ih) {
+                if (ev->type == 5 /* GDK_2BUTTON_PRESS */) {
+                    up_ti_select_all(&g_app.search_input);
+                } else {
+                    double cw = up_lx_approx_cell_w();
+                    int col = (int)(((ev->x - (ix + 8.0)) + cw * 0.5) / cw);
+                    if (col < 0) col = 0;
+                    int bpos = up_utf8_col_to_byte(g_app.search_input.buf, g_app.search_input.len, col);
+                    g_app.search_input.cursor = bpos;
+                    if ((ev->state & 1) == 0) g_app.search_input.sel_anchor = bpos;
+                    g_app.search_input.dragging = 1;
+                }
+                up_cursor_touch_activity();
+                up_lx_update_ime_spot(win);
+                up_lx_redraw_all();
+                return 1;
+            }
+            int btn_y = by + 9;
+            int px = bx + bw - 82, nx = bx + bw - 56, xx = bx + bw - 30;
+            if (y >= btn_y && y < btn_y + 24) {
+                if (x >= px && x < px + 22) win->pressed_search_btn = 1;
+                else if (x >= nx && x < nx + 22) win->pressed_search_btn = 2;
+                else if (x >= xx && x < xx + 22) win->pressed_search_btn = 3;
+                up_lx_redraw_all();
+                return 1;
+            }
+            return 1;
+        }
+    }
+    if (win->fzf_open) {
+        int px, py, pw, ph, ix, iy, iw, ih, list_y, row_h, max_rows;
+        up_fzf_panel_rect(win->win_w, win->win_h, win->settings_open, UP_LX_DRAWER_W, UP_LX_TITLEBAR_H,
+                          &px, &py, &pw, &ph, &ix, &iy, &iw, &ih, &list_y, &row_h, &max_rows);
+        if (x >= px && x < px + pw && y >= py && y < py + ph) {
+            if (x >= px + pw - 34 && x < px + pw - 12 && y >= py + 6 && y < py + 28) {
+                win->pressed_fzf_row = -2;
+                up_lx_redraw_all();
+                return 1;
+            }
+            if (x >= ix && x < ix + iw && y >= iy && y < iy + ih) {
+                if (ev->type == 5) {
+                    up_ti_select_all(&g_app.fzf_input);
+                } else {
+                    double cw = up_lx_approx_cell_w();
+                    int col = (int)(((ev->x - (ix + 8.0)) + cw * 0.5) / cw);
+                    if (col < 0) col = 0;
+                    int bpos = up_utf8_col_to_byte(g_app.fzf_input.buf, g_app.fzf_input.len, col);
+                    g_app.fzf_input.cursor = bpos;
+                    if ((ev->state & 1) == 0) g_app.fzf_input.sel_anchor = bpos;
+                    g_app.fzf_input.dragging = 1;
+                }
+                up_cursor_touch_activity();
+                up_lx_update_ime_spot(win);
+                up_lx_redraw_all();
+                return 1;
+            }
+            int show_n = g_app.fzf_match_count < max_rows ? g_app.fzf_match_count : max_rows;
+            if (x >= px + 10 && x < px + pw - 10 && y >= list_y && y < list_y + show_n * row_h) {
+                int idx = (y - list_y) / row_h;
+                g_app.fzf_sel = idx;
+                win->pressed_fzf_row = idx;
+                up_lx_redraw_all();
+                return 1;
+            }
+            return 1;
+        }
+        win->fzf_open = 0;
+        up_lx_redraw_all();
+        return 1;
     }
     if (win->shell_menu_open) {
         int mw = 236, hdr_h = 26, mh = hdr_h + g_app.shell_count * 32 + 8;
@@ -1415,7 +2240,6 @@ static int up_lx_on_button(void* widget, UpGdkEventButton* ev, void* data) {
     if (win->settings_open && x >= win->win_w - UP_LX_DRAWER_W && y >= UP_LX_TITLEBAR_H) {
         int dx = win->win_w - UP_LX_DRAWER_W;
         int dy = UP_LX_TITLEBAR_H;
-        int bw = (UP_LX_DRAWER_W - 38) / 2;
         if (win->theme_dd_open && g_app.theme_count > 0) {
             int ddx = dx + 16, ddy = dy + 96, ddw = UP_LX_DRAWER_W - 32;
             int vis = g_app.theme_count < 9 ? g_app.theme_count : 9;
@@ -1428,37 +2252,10 @@ static int up_lx_on_button(void* widget, UpGdkEventButton* ev, void* data) {
             up_lx_redraw_all();
             return 1;
         }
-        int ty = dy + 66;
-        if (y >= ty && y < ty + 28 && x >= dx + 16 && x < dx + UP_LX_DRAWER_W - 16) {
-            win->theme_dd_open = !win->theme_dd_open;
-            if (win->theme_dd_open) {
-                int sc = g_app.active_theme - 3;
-                if (sc < 0) sc = 0;
-                if (sc > g_app.theme_count - 9) sc = g_app.theme_count - 9;
-                if (sc < 0) sc = 0;
-                win->theme_dd_scroll = sc;
-            }
+        int db = up_lx_hit_drawer_btn(win, x, y);
+        if (db > 0) {
+            win->pressed_drawer_btn = db;
             up_lx_redraw_all();
-            return 1;
-        }
-        int my = ty + 36;
-        if (y >= my && y < my + 28 && x >= dx + 16 && x < dx + 16 + bw) {
-            up_toggle_theme_mode();
-            up_lx_redraw_all();
-            return 1;
-        }
-        int iy = my + 58;
-        int iw = (UP_LX_DRAWER_W - 32 - 18) / 4;
-        if (y >= iy && y < iy + 28) {
-            for (int i = 0; i < 4; i++) {
-                int ix = dx + 16 + i * (iw + 6);
-                if (x >= ix && x < ix + iw) { g_app.app_icon_preset = i; up_lx_redraw_all(); return 1; }
-            }
-        }
-        int fy = iy + 58;
-        if (y >= fy && y < fy + 26) {
-            if (x >= dx + 16 && x < dx + 16 + bw && g_app.font_size > 10) { g_app.font_size--; up_lx_redraw_all(); return 1; }
-            if (x >= dx + 22 + bw && x < dx + 22 + bw * 2 && g_app.font_size < 28) { g_app.font_size++; up_lx_redraw_all(); return 1; }
         }
         return 1;
     }
@@ -1468,44 +2265,24 @@ static int up_lx_on_button(void* widget, UpGdkEventButton* ev, void* data) {
         return 1;
     }
     if (y < UP_LX_TITLEBAR_H) {
-        if (x >= win->close_x) { g_lx.gtk_window_close(win->os_win); return 1; }
-        if (x >= win->max_x) {
-            if (g_lx.gtk_window_is_maximized(win->os_win)) g_lx.gtk_window_unmaximize(win->os_win);
-            else g_lx.gtk_window_maximize(win->os_win);
-            return 1;
-        }
-        if (x >= win->min_x) { g_lx.gtk_window_iconify(win->os_win); return 1; }
-        if (x >= win->more_x && x < win->more_x + win->more_w) {
-            win->settings_open = !win->settings_open;
-            win->theme_dd_open = 0;
+        int z = up_lx_hit_titlebar_zone(win, x, y);
+        if (z == 1 && ev->button == 3) {
+            win->shell_menu_open = 1; win->shell_menu_x = win->shell_btn_x;
             up_lx_redraw_all();
             return 1;
         }
-        if (x >= win->shell_btn_x && x < win->shell_btn_x + win->shell_btn_w) {
-            win->shell_menu_open = 1;
-            win->shell_menu_x = win->shell_btn_x;
+        if ((z >= 1 && z <= 6) || (z >= 200 && z < 200 + win->tab_count)) {
+            win->pressed_zone = z;
             up_lx_redraw_all();
             return 1;
         }
-        if (x >= win->plus_x && x < win->plus_x + win->plus_w) {
-            if (ev->button == 3) { win->shell_menu_open = 1; win->shell_menu_x = win->shell_btn_x; }
-            else { up_win_create_tab(win, g_app.default_shell, 110, 32); }
+        if (z >= 100 && z < 100 + win->tab_count) {
+            win->pressed_zone = z;
+            up_drag_begin_tab(widx, z - 100, x, y);
+            win->active_tab = z - 100;
+            win->zoomed_pane_active = 0;
             up_lx_redraw_all();
             return 1;
-        }
-        for (int i = 0; i < win->tab_count; i++) {
-            if (x >= win->tabs[i].tab_x && x < win->tabs[i].tab_x + win->tabs[i].tab_w) {
-                if (x >= win->tabs[i].tab_x + win->tabs[i].tab_w - 24) {
-                    up_win_close_tab_idx(win, i);
-                    if (win->tab_count == 0) g_lx.gtk_window_close(win->os_win);
-                } else {
-                    up_drag_begin_tab(widx, i, x, y);
-                    win->active_tab = i;
-                    win->zoomed_pane_active = 0;
-                }
-                up_lx_redraw_all();
-                return 1;
-            }
         }
         if (ev->button == 1 && g_lx.gtk_window_begin_move_drag) {
             g_lx.gtk_window_begin_move_drag(win->os_win, 1, (int)ev->x_root, (int)ev->y_root, ev->time);
@@ -1670,12 +2447,28 @@ static int up_lx_on_key(void* widget, UpGdkEventKey* ev, void* data) {
     if (ctrl && !shift && kv == '0') { g_app.font_size = 13; up_lx_redraw_all(); return 1; }
     if (ctrl && !shift && (kv == 'l' || kv == 'L')) { if (curp && curp->sid > 0) upkit_pty_write(curp->sid, "\x0c"); return 1; }
     if ((alt && !shift && (kv == 'c' || kv == 'C')) || (ctrl && kv == 0xFF63)) {
-        if (curp) { char tmp[2048]; pthread_mutex_lock(&curp->lock); up_sel_copy(curp, tmp, sizeof(tmp)); pthread_mutex_unlock(&curp->lock); }
+        if (win->search_open) {
+            char sel[256];
+            if (up_ti_copy_sel(&g_app.search_input, sel, sizeof(sel)) > 0) up_clip_push(sel, NULL, 0);
+        } else if (win->fzf_open) {
+            char sel[256];
+            if (up_ti_copy_sel(&g_app.fzf_input, sel, sizeof(sel)) > 0) up_clip_push(sel, NULL, 0);
+        } else if (curp) {
+            char tmp[2048]; pthread_mutex_lock(&curp->lock); up_sel_copy(curp, tmp, sizeof(tmp)); pthread_mutex_unlock(&curp->lock);
+        }
         up_lx_redraw_all();
         return 1;
     }
     if ((alt && !shift && (kv == 'v' || kv == 'V')) || (shift && kv == 0xFF63)) {
-        if (curp && g_app.clip_count > 0) { pthread_mutex_lock(&curp->lock); up_clip_paste_entry(curp, 0); pthread_mutex_unlock(&curp->lock); }
+        if (win->search_open && g_app.clip_count > 0 && g_app.clip_history[0].text[0]) {
+            up_ti_insert_utf8(&g_app.search_input, g_app.clip_history[0].text);
+            up_search_recompute(curp);
+        } else if (win->fzf_open && g_app.clip_count > 0 && g_app.clip_history[0].text[0]) {
+            up_ti_insert_utf8(&g_app.fzf_input, g_app.clip_history[0].text);
+            up_fzf_recompute();
+        } else if (curp && g_app.clip_count > 0) {
+            pthread_mutex_lock(&curp->lock); up_clip_paste_entry(curp, 0); pthread_mutex_unlock(&curp->lock);
+        }
         up_lx_redraw_all();
         return 1;
     }
@@ -1686,13 +2479,20 @@ static int up_lx_on_key(void* widget, UpGdkEventKey* ev, void* data) {
     }
     if (ctrl && !shift && (kv == 'f' || kv == 'F')) {
         win->search_open = !win->search_open; win->fzf_open = 0;
-        if (win->search_open) up_search_recompute(curp);
+        if (win->search_open) {
+            up_ti_select_all(&g_app.search_input);
+            up_search_recompute(curp);
+            up_lx_update_ime_spot(win);
+        }
         up_lx_redraw_all();
         return 1;
     }
     if (ctrl && shift && (kv == 'f' || kv == 'F')) {
-        win->fzf_open = !win->fzf_open; win->search_open = 0; g_app.fzf_len = 0; g_app.fzf_query[0] = '\0'; g_app.fzf_sel = 0;
-        if (win->fzf_open) up_fzf_recompute();
+        win->fzf_open = !win->fzf_open; win->search_open = 0; up_ti_clear(&g_app.fzf_input); g_app.fzf_sel = 0;
+        if (win->fzf_open) {
+            up_fzf_recompute();
+            up_lx_update_ime_spot(win);
+        }
         up_lx_redraw_all();
         return 1;
     }
@@ -1709,6 +2509,64 @@ static int up_lx_on_key(void* widget, UpGdkEventKey* ev, void* data) {
             else { curp->inline_at_len = 0; curp->inline_at_buf[0] = '\0'; }
             up_lx_redraw_all();
         }
+        return 1;
+    }
+
+    up_cursor_touch_activity();
+
+    /* Let native GtkIMMulticontext (IBus / Fcitx5 / Kime / XIM / Wayland) process Hangul & CJK IME composition! */
+    if (!ctrl && !alt && win->os_im && g_lx.gtk_im_context_filter_keypress) {
+        if (g_lx.gtk_im_context_filter_keypress(win->os_im, ev)) {
+            return 1;
+        }
+    }
+
+    /* Interactive UTF-8 + IME text editing for Ctrl+F Finder and Ctrl+Shift+F fzf */
+    if (win->search_open || win->fzf_open) {
+        UpTextInput* ti = win->search_open ? &g_app.search_input : &g_app.fzf_input;
+        int chg = 0;
+        if (ctrl && !shift && (kv == 'a' || kv == 'A')) { up_ti_select_all(ti); up_lx_redraw_all(); return 1; }
+        if (ctrl && !shift && (kv == 'c' || kv == 'C')) {
+            char sel[256];
+            if (up_ti_copy_sel(ti, sel, sizeof(sel)) > 0) up_clip_push(sel, NULL, 0);
+            return 1;
+        }
+        if (ctrl && !shift && (kv == 'x' || kv == 'X')) {
+            char sel[256];
+            if (up_ti_copy_sel(ti, sel, sizeof(sel)) > 0) { up_clip_push(sel, NULL, 0); up_ti_delete_sel(ti); chg = 1; }
+        } else if (ctrl && !shift && (kv == 'v' || kv == 'V')) {
+            if (g_app.clip_count > 0 && g_app.clip_history[0].text[0]) { up_ti_insert_utf8(ti, g_app.clip_history[0].text); chg = 1; }
+        } else if (kv == 0xFF51) { up_ti_move_left(ti, shift); }
+        else if (kv == 0xFF53) { up_ti_move_right(ti, shift); }
+        else if (kv == 0xFF50) { up_ti_move_home(ti, shift); }
+        else if (kv == 0xFF57) { up_ti_move_end(ti, shift); }
+        else if (kv == 0xFF08) { chg = up_ti_backspace(ti); }
+        else if (kv == 0xFFFF) { chg = up_ti_delete(ti); }
+        else if (win->fzf_open && kv == 0xFF52 && g_app.fzf_sel > 0) { g_app.fzf_sel--; }
+        else if (win->fzf_open && kv == 0xFF54 && g_app.fzf_sel + 1 < g_app.fzf_match_count) { g_app.fzf_sel++; }
+        else if (kv == 0xFF0D) {
+            if (win->search_open && g_app.search_hit_count > 0) {
+                g_app.search_active_idx = shift
+                    ? (g_app.search_active_idx - 1 + g_app.search_hit_count) % g_app.search_hit_count
+                    : (g_app.search_active_idx + 1) % g_app.search_hit_count;
+            } else if (win->fzf_open) {
+                if (curp && g_app.fzf_match_count > 0 && curp->sid > 0) {
+                    const char* cmd = g_app.cmd_history[g_app.fzf_indices[g_app.fzf_sel]];
+                    upkit_pty_write(curp->sid, cmd);
+                    upkit_pty_write(curp->sid, "\r");
+                }
+                win->fzf_open = 0;
+            }
+        } else if (ev->string && ev->length > 0 && (unsigned char)ev->string[0] >= 32) {
+            up_ti_insert_utf8(ti, ev->string);
+            chg = 1;
+        }
+        if (chg) {
+            if (win->search_open) up_search_recompute(curp);
+            else up_fzf_recompute();
+        }
+        up_lx_update_ime_spot(win);
+        up_lx_redraw_all();
         return 1;
     }
 
@@ -1800,16 +2658,7 @@ static int up_lx_on_key(void* widget, UpGdkEventKey* ev, void* data) {
     if (kv == 0xFF53) { upkit_pty_write(p->sid, "\x1b[C"); return 1; }
     if (kv == 0xFF51) { upkit_pty_write(p->sid, "\x1b[D"); return 1; }
     if (ev->string && ev->length > 0) {
-        if (ev->string[0] == '@' && up_is_whitespace_only(p->cur_input, p->cur_input_len)) {
-            p->inline_at_active = 1;
-            snprintf(p->inline_at_buf, sizeof(p->inline_at_buf), "@");
-            p->inline_at_len = 1;
-            p->inline_at_sel = 0;
-            up_lx_redraw_all();
-            return 1;
-        }
-        up_pane_track_char_input(p, ev->string);
-        upkit_pty_write(p->sid, ev->string);
+        up_lx_commit_utf8(win, ev->string);
         return 1;
     }
     return 0;
@@ -1839,14 +2688,28 @@ static int up_lx_spawn_host_window(int widx, int sx, int sy, int w, int h) {
     g_lx.gtk_container_add(gw, da);
     nw->os_win = gw;
     nw->os_view = da;
+    nw->os_im = NULL;
     nw->win_w = w > 400 ? w : 1040;
     nw->win_h = h > 300 ? h : 680;
     void* ud = (void*)(intptr_t)widx;
+    if (g_lx.gtk_im_multicontext_new) {
+        nw->os_im = g_lx.gtk_im_multicontext_new();
+        if (nw->os_im) {
+            if (g_lx.gtk_im_context_set_use_preedit) g_lx.gtk_im_context_set_use_preedit(nw->os_im, 1);
+            g_lx.g_signal_connect_data(nw->os_im, "commit", (void*)up_lx_im_commit, ud, NULL, 0);
+            g_lx.g_signal_connect_data(nw->os_im, "preedit-changed", (void*)up_lx_im_preedit_changed, ud, NULL, 0);
+            g_lx.g_signal_connect_data(nw->os_im, "preedit-end", (void*)up_lx_im_preedit_end, ud, NULL, 0);
+        }
+    }
     g_lx.g_signal_connect_data(gw, "destroy", (void*)up_lx_on_destroy, ud, NULL, 0);
     g_lx.g_signal_connect_data(da, "draw", (void*)up_lx_on_draw, ud, NULL, 0);
+    g_lx.g_signal_connect_data(da, "realize", (void*)up_lx_on_realize, ud, NULL, 0);
+    g_lx.g_signal_connect_data(da, "focus-in-event", (void*)up_lx_on_focus_in, ud, NULL, 0);
+    g_lx.g_signal_connect_data(da, "focus-out-event", (void*)up_lx_on_focus_out, ud, NULL, 0);
     g_lx.g_signal_connect_data(da, "button-press-event", (void*)up_lx_on_button, ud, NULL, 0);
     g_lx.g_signal_connect_data(da, "button-release-event", (void*)up_lx_on_button_release, ud, NULL, 0);
     g_lx.g_signal_connect_data(da, "motion-notify-event", (void*)up_lx_on_motion, ud, NULL, 0);
+    g_lx.g_signal_connect_data(da, "leave-notify-event", (void*)up_lx_on_leave, ud, NULL, 0);
     g_lx.g_signal_connect_data(da, "scroll-event", (void*)up_lx_on_scroll, ud, NULL, 0);
     g_lx.g_signal_connect_data(da, "key-press-event", (void*)up_lx_on_key, ud, NULL, 0);
     g_lx.g_signal_connect_data(da, "key-release-event", (void*)up_lx_on_key_release, ud, NULL, 0);
@@ -1859,6 +2722,7 @@ static void up_lx_close_host_window(int widx) {
     UpWindow* w = up_win_at(widx);
     if (!w) return;
     void* gw = w->os_win;
+    if (w->os_im && g_lx.g_object_unref) { g_lx.g_object_unref(w->os_im); w->os_im = NULL; }
     w->os_win = NULL;
     w->os_view = NULL;
     w->in_use = 0;
@@ -1969,12 +2833,16 @@ static int64_t upkit_linux_capture_e2e(const char* out_dir) {
     up_win_create_tab(win, g_app.default_shell, 118, 32);
     up_lx_pump_ms(has_gtk, 400);
     g_app.alt_hints_visible = 1;
+    win->hover_zone = 100;
+    win->pressed_zone = 2;
     win->shell_menu_open = 1;
     win->shell_menu_x = win->shell_btn_x;
     up_lx_pump_ms(has_gtk, 80);
     snprintf(pbuf, sizeof(pbuf), "%s/linux_02_tabs_shellmenu.png", out_dir);
     if (up_lx_capture_png(win, pbuf, 1120, 720) != 0) fails++;
     g_app.alt_hints_visible = 0;
+    win->hover_zone = 0;
+    win->pressed_zone = 0;
 
     /* Pick native Bash shell as new default on Linux so split pane spawns native Linux shell cleanly */
     win->shell_menu_open = 0;
@@ -2012,7 +2880,7 @@ static int64_t upkit_linux_capture_e2e(const char* out_dir) {
     snprintf(pbuf, sizeof(pbuf), "%s/linux_04_settings_brogrammer.png", out_dir);
     if (up_lx_capture_png(win, pbuf, 1120, 720) != 0) fails++;
 
-    /* 5. Close dropdown & Light Theme (Sungmin Light #FFFFFF) with full 12-shortcut Settings Drawer */
+    /* 5. Close dropdown & Light Theme (Mono Light #FFFFFF) with full 12-shortcut Settings Drawer */
     win->theme_dd_open = 0;
     up_toggle_theme_mode();
     up_lx_pump_ms(has_gtk, 80);
@@ -2021,7 +2889,7 @@ static int64_t upkit_linux_capture_e2e(const char* out_dir) {
 
     /* 6. Interactive Consent Modal -> Live Streaming Guardrail HUD + Inline @th IntelliSense + Blue Aura */
     win->settings_open = 0;
-    up_select_theme_by_id("sungmin-dark");
+    up_select_theme_by_id("mono-dark");
     up_win_close_active_pane(win);
     g_app.agent_ready = 0;
     up_handle_at_command("@agent", 118, 32);
@@ -2095,14 +2963,47 @@ static int64_t upkit_linux_capture_e2e(const char* out_dir) {
         up_detect_link_at_cell(&pm->vt, link_row, 5, &pm->hover_link_c0, &pm->hover_link_c1, pm->hover_link_url, sizeof(pm->hover_link_url));
         pm->hover_link_row = link_row;
         win->search_open = 1;
-        snprintf(g_app.search_query, sizeof(g_app.search_query), "LINUX");
-        g_app.search_len = 5;
+        up_ti_set(&g_app.search_input, "LINUX");
+        g_app.search_input.sel_anchor = 0;
+        g_app.search_input.cursor = 5;
         up_search_recompute(pm);
         pthread_mutex_unlock(&pm->lock);
     }
     up_lx_pump_ms(has_gtk, 80);
     snprintf(pbuf, sizeof(pbuf), "%s/linux_08_selection_links_search.png", out_dir);
     if (up_lx_capture_png(win, pbuf, 1120, 720) != 0) fails++;
+
+    /* 18. Korean/Unicode wide chars + NFD Jamo composition + Real Ctrl+F Korean TextBox with selection & caret */
+    if (pm) {
+        pthread_mutex_lock(&pm->lock);
+        pm->sel_active = 0;
+        pm->hover_link_row = -1;
+        const char* ko_demo = "\r\n\r\n\r\nUnicode/IME: \xED\x95\x9C\xEA\xB8\x80 \xED\x85\x8C\xEC\x8A\xA4\xED\x8A\xB8 (NFD: \xE1\x84\x92\xE1\x85\xA1\xE1\x86\xAB\xE1\x84\x80\xE1\x85\xB3\xE1\x86\xAF) / \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E OK\r\n> \xEC\x95\x88\xEB\x85\x95 ";
+        up_vt_feed(&pm->vt, ko_demo, strlen(ko_demo));
+        win->search_open = 1;
+        up_ti_set(&g_app.search_input, "\xED\x95\x9C\xEA\xB8\x80");
+        g_app.search_input.sel_anchor = 0;
+        g_app.search_input.cursor = 3;
+        up_search_recompute(pm);
+        pthread_mutex_unlock(&pm->lock);
+        g_app.ime_active = 0;
+        g_app.ime_preedit_len = 0;
+        up_cursor_touch_activity();
+    }
+    up_lx_pump_ms(has_gtk, 80);
+    snprintf(pbuf, sizeof(pbuf), "%s/linux_18_unicode_ime_find.png", out_dir);
+    if (up_lx_capture_png(win, pbuf, 1120, 720) != 0) fails++;
+
+    /* 19. In-Shell IME Composition (composing Hangul syllable highlighted like selection + bottom underline right at cursor!) */
+    win->search_open = 0;
+    snprintf(g_app.ime_preedit, sizeof(g_app.ime_preedit), "\xEC\xA1\xB0");
+    g_app.ime_preedit_len = (int)strlen(g_app.ime_preedit);
+    g_app.ime_active = 1;
+    up_lx_pump_ms(has_gtk, 80);
+    snprintf(pbuf, sizeof(pbuf), "%s/linux_19_shell_ime_preedit.png", out_dir);
+    if (up_lx_capture_png(win, pbuf, 1120, 720) != 0) fails++;
+    g_app.ime_active = 0;
+    g_app.ime_preedit_len = 0;
 
     /* 9. Alt+Shift+V Clipboard History (newest on top) */
     win->search_open = 0;
@@ -2113,16 +3014,19 @@ static int64_t upkit_linux_capture_e2e(const char* out_dir) {
     snprintf(pbuf, sizeof(pbuf), "%s/linux_09_clipboard_history.png", out_dir);
     if (up_lx_capture_png(win, pbuf, 1120, 720) != 0) fails++;
 
-    /* 10. Ctrl+Shift+F fzf-style Fuzzy Command History Search */
+    /* 10. Ctrl+Shift+F Full-Width Bottom-Docked Fuzzy Command History Search */
     win->clip_open = 0;
     win->fzf_open = 1;
-    snprintf(g_app.fzf_query, sizeof(g_app.fzf_query), "git");
-    g_app.fzf_len = 3;
+    up_ti_set(&g_app.fzf_input, "git");
     g_app.fzf_sel = 0;
+    win->hover_fzf_row = 1;
+    win->hover_zone = 1;
     up_fzf_recompute();
     up_lx_pump_ms(has_gtk, 80);
     snprintf(pbuf, sizeof(pbuf), "%s/linux_10_fzf_cmd_search.png", out_dir);
     if (up_lx_capture_png(win, pbuf, 1120, 720) != 0) fails++;
+    win->hover_fzf_row = -1;
+    win->hover_zone = 0;
 
     /* 11. Click inline rounded image -> native zoomable Lightbox (125%) */
     win->fzf_open = 0;
