@@ -1,416 +1,200 @@
-# upkit/src/platform/native_host.up - Native FFI bridge for PTY, fastest JS runtime (JSC FTL / V8), and desktop window
+# upkit/src/platform/native_host.up - Pure up native host (PTY, JSC FTL JIT, Win32/GTK3 desktop GUI, zero C sidecar)
 
 import os
 import file
 import path
-import dynlib
 import process
 import time
-import platformCurrentOs, platformDirOf, platformTempDir, platformNativeLibFilename from platform.platform
-
-func nativeLocateLibrary(searchHint: str) -> str {
-    fname = platformNativeLibFilename()
-    envPath = os.env("UPKIT_NATIVE_LIB")
-    if envPath != "" && file.exists(envPath) { return envPath }
-    exeDir = ""
-    a = os.args()
-    if len(a) > 0 { exeDir = platformDirOf(a[0]) }
-    envDir = os.env("UPKIT_NATIVE_DIR")
-    homeDir = os.env("HOME")
-    candidates = [
-        path.join(exeDir, fname),
-        fname,
-        path.join(envDir, fname),
-        path.join(searchHint, fname),
-        path.join(path.join(searchHint, "native"), fname),
-        path.join("native", fname),
-        path.join("../upkit/native", fname),
-        path.join(path.join(homeDir, ".local/lib/upterm"), fname),
-        path.join(path.join(homeDir, ".local/lib/upkit"), fname),
-        path.join(path.join(homeDir, ".up/pkg/github.com/KennethanCeyer/upkit/native"), fname)
-    ]
-    for i in range(len(candidates)) {
-        c = candidates[i]
-        if c != "" && file.exists(c) { return c }
-    }
-    return ""
-}
+import platformCurrentOs, platformTempDir from platform.platform
+import NativePtyManager from native.pty_native
+import NativeJsManager from native.js_native
+import NativeDesktopManager from native.desktop_native
+import TermAppState from native.term_state
+import win32RunApp, win32SmokeTest, win32CaptureE2e from native.win32_gui
+import linuxWindowAvailable, linuxRunApp, linuxSmokeTest, linuxCaptureE2e from native.linux_gui
 
 class NativeHost {
     libPath: str
     loaded: bool
-    lib: DynLib?
-    symAbi: int
-    symPlatform: int
-    symPtySpawn: int
-    symPtyWrite: int
-    symPtyRead: int
-    symPtyResize: int
-    symPtyIsAlive: int
-    symPtyExitCode: int
-    symPtyChildPid: int
-    symPtyClose: int
-    symJsEngine: int
-    symJsCreate: int
-    symJsEval: int
-    symJsDestroy: int
-    symWinAvail: int
-    symAppReset: int
-    symAppAddTheme: int
-    symAppAddShell: int
-    symAppSetTheme: int
-    symAppSetIcon: int
-    symAppSetCwd: int
-    symAppSetConfigPath: int
-    symAppGetDefaultShell: int
-    symAppGetTheme: int
-    symAppGetIcon: int
-    symAppGetFontSize: int
-    symAppRun: int
-    symAppSmoke: int
-    symAppCapture: int
-    symWinSetIcon: int
-    symTrayCreate: int
-    symTrayTooltip: int
-    symTrayDestroy: int
-    symDeskReset: int
-    symDeskAddItem: int
-    symDeskRun: int
-    symDeskBench: int
+    pty: NativePtyManager
+    js: NativeJsManager
+    desk: NativeDesktopManager
+    appState: TermAppState
 
     func init(searchHint: str) {
-        this.libPath = nativeLocateLibrary(searchHint)
-        this.loaded = false
-        this.lib = nil
-        this.symAbi = 0
-        this.symPlatform = 0
-        this.symPtySpawn = 0
-        this.symPtyWrite = 0
-        this.symPtyRead = 0
-        this.symPtyResize = 0
-        this.symPtyIsAlive = 0
-        this.symPtyExitCode = 0
-        this.symPtyChildPid = 0
-        this.symPtyClose = 0
-        this.symJsEngine = 0
-        this.symJsCreate = 0
-        this.symJsEval = 0
-        this.symJsDestroy = 0
-        this.symWinAvail = 0
-        this.symAppReset = 0
-        this.symAppAddTheme = 0
-        this.symAppAddShell = 0
-        this.symAppSetTheme = 0
-        this.symAppSetIcon = 0
-        this.symAppSetCwd = 0
-        this.symAppSetConfigPath = 0
-        this.symAppGetDefaultShell = 0
-        this.symAppGetTheme = 0
-        this.symAppGetIcon = 0
-        this.symAppGetFontSize = 0
-        this.symAppRun = 0
-        this.symAppSmoke = 0
-        this.symAppCapture = 0
-        this.symWinSetIcon = 0
-        this.symTrayCreate = 0
-        this.symTrayTooltip = 0
-        this.symTrayDestroy = 0
-        this.symDeskReset = 0
-        this.symDeskAddItem = 0
-        this.symDeskRun = 0
-        this.symDeskBench = 0
-
-        # 1. Prefer statically/self-linked native symbols inside the current executable (single-binary build)
-        selfDl = dynlib.open("")
-        if selfDl.isValid() && selfDl.sym("upkit_native_abi_version") != 0 {
-            this.libPath = "self"
-            this.bindSymbols(selfDl)
-            return
-        }
-
-        if this.libPath == "" {
-            this.libPath = platformNativeLibFilename()
-        }
-        if this.libPath != "" {
-            dl = dynlib.open(this.libPath)
-            if dl.isValid() {
-                this.bindSymbols(dl)
-            }
-        }
-    }
-
-    func bindSymbols(dl: DynLib) -> nil {
-        this.symAbi = dl.sym("upkit_native_abi_version")
-        this.symPlatform = dl.sym("upkit_native_platform")
-        this.symPtySpawn = dl.sym("upkit_pty_spawn")
-        this.symPtyWrite = dl.sym("upkit_pty_write")
-        this.symPtyRead = dl.sym("upkit_pty_read")
-        this.symPtyResize = dl.sym("upkit_pty_resize")
-        this.symPtyIsAlive = dl.sym("upkit_pty_is_alive")
-        this.symPtyExitCode = dl.sym("upkit_pty_exit_code")
-        this.symPtyChildPid = dl.sym("upkit_pty_child_pid")
-        this.symPtyClose = dl.sym("upkit_pty_close")
-        this.symJsEngine = dl.sym("upkit_js_engine_name")
-        this.symJsCreate = dl.sym("upkit_js_create")
-        this.symJsEval = dl.sym("upkit_js_eval")
-        this.symJsDestroy = dl.sym("upkit_js_destroy")
-        this.symWinAvail = dl.sym("upkit_win_available")
-        this.symAppReset = dl.sym("upkit_app_reset")
-        this.symAppAddTheme = dl.sym("upkit_app_add_theme")
-        this.symAppAddShell = dl.sym("upkit_app_add_shell")
-        this.symAppSetTheme = dl.sym("upkit_app_set_theme")
-        this.symAppSetIcon = dl.sym("upkit_app_set_app_icon")
-        this.symAppSetCwd = dl.sym("upkit_app_set_cwd")
-        this.symAppSetConfigPath = dl.sym("upkit_app_set_config_path")
-        this.symAppGetDefaultShell = dl.sym("upkit_app_get_default_shell")
-        this.symAppGetTheme = dl.sym("upkit_app_get_theme")
-        this.symAppGetIcon = dl.sym("upkit_app_get_app_icon")
-        this.symAppGetFontSize = dl.sym("upkit_app_get_font_size")
-        this.symAppRun = dl.sym("upkit_app_run")
-        this.symAppSmoke = dl.sym("upkit_app_smoke_test")
-        this.symAppCapture = dl.sym("upkit_app_capture_e2e")
-        this.symWinSetIcon = dl.sym("upkit_win_set_icon_file")
-        this.symTrayCreate = dl.sym("upkit_tray_create")
-        this.symTrayTooltip = dl.sym("upkit_tray_set_tooltip")
-        this.symTrayDestroy = dl.sym("upkit_tray_destroy")
-        this.symDeskReset = dl.sym("upkit_desktop_reset")
-        this.symDeskAddItem = dl.sym("upkit_desktop_add_item")
-        this.symDeskRun = dl.sym("upkit_desktop_run")
-        this.symDeskBench = dl.sym("upkit_desktop_bench")
-        this.lib = dl
-        this.loaded = this.symAbi != 0
+        this.libPath = "pure-up"
+        this.loaded = true
+        this.pty = NativePtyManager()
+        this.js = NativeJsManager()
+        this.desk = NativeDesktopManager()
+        this.appState = TermAppState(this.pty)
     }
 
     func abiVersion() -> int {
-        if !this.loaded || isNil(this.lib) { return 0 }
-        dl = expect(this.lib, "native lib")
-        return dl.call0(this.symAbi)
+        return 1
     }
 
     func nativePlatform() -> str {
-        if !this.loaded || isNil(this.lib) { return os.platform() }
-        dl = expect(this.lib, "native lib")
-        return dl.call0Str(this.symPlatform)
+        return platformCurrentOs()
     }
 
     func ptySpawn(shellCmd: str, cwd: str) -> int {
-        if !this.loaded || isNil(this.lib) || this.symPtySpawn == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.callStr2(this.symPtySpawn, shellCmd, cwd)
+        return this.pty.spawn(shellCmd, cwd)
     }
 
     func ptyWrite(sid: int, data: str) -> int {
-        if !this.loaded || isNil(this.lib) || this.symPtyWrite == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.callI64Str1(this.symPtyWrite, sid, data)
+        return this.pty.write(sid, data)
     }
 
     func ptyRead(sid: int) -> str {
-        if !this.loaded || isNil(this.lib) || this.symPtyRead == 0 { return "" }
-        dl = expect(this.lib, "native lib")
-        return dl.call1Str(this.symPtyRead, sid)
+        return this.pty.read(sid)
     }
 
     func ptyResize(sid: int, cols: int, rows: int) -> int {
-        if !this.loaded || isNil(this.lib) || this.symPtyResize == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.call3(this.symPtyResize, sid, cols, rows)
+        return this.pty.resize(sid, cols, rows)
     }
 
     func ptyIsAlive(sid: int) -> bool {
-        if !this.loaded || isNil(this.lib) || this.symPtyIsAlive == 0 { return false }
-        dl = expect(this.lib, "native lib")
-        return dl.call1(this.symPtyIsAlive, sid) == 1
+        return this.pty.isAlive(sid)
     }
 
     func ptyExitCode(sid: int) -> int {
-        if !this.loaded || isNil(this.lib) || this.symPtyExitCode == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.call1(this.symPtyExitCode, sid)
+        return this.pty.exitCode(sid)
     }
 
     func ptyChildPid(sid: int) -> int {
-        if !this.loaded || isNil(this.lib) || this.symPtyChildPid == 0 { return 0 }
-        dl = expect(this.lib, "native lib")
-        return dl.call1(this.symPtyChildPid, sid)
+        return this.pty.childPid(sid)
     }
 
     func ptyClose(sid: int) -> int {
-        if !this.loaded || isNil(this.lib) || this.symPtyClose == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.call1(this.symPtyClose, sid)
+        return this.pty.close(sid)
     }
 
     func jsEngineName() -> str {
-        if this.loaded && !isNil(this.lib) && this.symJsEngine != 0 {
-            dl = expect(this.lib, "native lib")
-            return dl.call0Str(this.symJsEngine)
-        }
-        return "V8-Worker"
+        return this.js.engineName()
     }
 
     func jsCreate() -> int {
-        if !this.loaded || isNil(this.lib) || this.symJsCreate == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.call0(this.symJsCreate)
+        return this.js.create()
     }
 
     func jsEvalInProcess(ctxId: int, code: str) -> str {
-        if !this.loaded || isNil(this.lib) || this.symJsEval == 0 { return "{\"__error\":\"native jsc unavailable\"}" }
-        dl = expect(this.lib, "native lib")
-        return dl.callI64Str1Str(this.symJsEval, ctxId, code)
+        return this.js.eval(ctxId, code)
     }
 
     func jsDestroy(ctxId: int) -> int {
-        if !this.loaded || isNil(this.lib) || this.symJsDestroy == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.call1(this.symJsDestroy, ctxId)
+        return this.js.destroy(ctxId)
     }
 
     func windowAvailable() -> bool {
-        if !this.loaded || isNil(this.lib) || this.symWinAvail == 0 { return false }
-        dl = expect(this.lib, "native lib")
-        return dl.call0(this.symWinAvail) == 1
+        plat = platformCurrentOs()
+        if plat == "windows" || plat == "macos" { return true }
+        return linuxWindowAvailable()
     }
 
     func appReset() -> int {
-        if !this.loaded || isNil(this.lib) || this.symAppReset == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.call0(this.symAppReset)
+        return this.appState.reset()
     }
 
     func appAddTheme(spec: str) -> int {
-        if !this.loaded || isNil(this.lib) || this.symAppAddTheme == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.callStr1(this.symAppAddTheme, spec)
+        return this.appState.addThemeSpec(spec)
     }
 
     func appAddShell(spec: str) -> int {
-        if !this.loaded || isNil(this.lib) || this.symAppAddShell == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.callStr1(this.symAppAddShell, spec)
+        return this.appState.addShellSpec(spec)
     }
 
     func appSetTheme(themeId: str) -> int {
-        if !this.loaded || isNil(this.lib) || this.symAppSetTheme == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.callStr1(this.symAppSetTheme, themeId)
+        return this.appState.setThemeById(themeId)
     }
 
     func appSetAppIcon(preset: int, customPath: str) -> int {
-        if !this.loaded || isNil(this.lib) || this.symAppSetIcon == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.callI64Str1(this.symAppSetIcon, preset, customPath)
+        this.appState.appIconPreset = clamp(preset, 0, 3)
+        this.appState.customIconPath = customPath
+        return 0
     }
 
     func appSetCwd(cwd: str) -> int {
-        if !this.loaded || isNil(this.lib) || this.symAppSetCwd == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.callStr1(this.symAppSetCwd, cwd)
+        this.appState.initialCwd = cwd
+        return 0
     }
 
     func appSetConfigPath(cfgPath: str) -> int {
-        if !this.loaded || isNil(this.lib) || this.symAppSetConfigPath == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.callStr1(this.symAppSetConfigPath, cfgPath)
+        this.appState.configPath = cfgPath
+        return 0
     }
 
     func appGetDefaultShell() -> str {
-        if !this.loaded || isNil(this.lib) || this.symAppGetDefaultShell == 0 { return "" }
-        dl = expect(this.lib, "native lib")
-        return dl.call0Str(this.symAppGetDefaultShell)
+        return this.appState.getDefaultShellId()
     }
 
     func appGetTheme() -> str {
-        if !this.loaded || isNil(this.lib) || this.symAppGetTheme == 0 { return "" }
-        dl = expect(this.lib, "native lib")
-        return dl.call0Str(this.symAppGetTheme)
+        return this.appState.getThemeId()
     }
 
     func appGetAppIcon() -> int {
-        if !this.loaded || isNil(this.lib) || this.symAppGetIcon == 0 { return 0 }
-        dl = expect(this.lib, "native lib")
-        return dl.call0(this.symAppGetIcon)
+        return this.appState.appIconPreset
     }
 
     func appGetFontSize() -> int {
-        if !this.loaded || isNil(this.lib) || this.symAppGetFontSize == 0 { return 13 }
-        dl = expect(this.lib, "native lib")
-        return dl.call0(this.symAppGetFontSize)
+        return clamp(this.appState.fontSize, 9, 36)
     }
 
     func appRun(title: str) -> int {
-        if !this.loaded || isNil(this.lib) || this.symAppRun == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.callStr1(this.symAppRun, title)
+        plat = platformCurrentOs()
+        if plat == "windows" { return win32RunApp(this.appState, title, 1120, 720) }
+        if plat == "linux" { return linuxRunApp(this.appState, title, 1120, 720) }
+        return -1
     }
 
     func appSmokeTest() -> int {
-        if !this.loaded || isNil(this.lib) || this.symAppSmoke == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.call0(this.symAppSmoke)
+        plat = platformCurrentOs()
+        if plat == "windows" { return win32SmokeTest(this.appState) }
+        if plat == "linux" { return linuxSmokeTest(this.appState) }
+        return -1
     }
 
     func appCaptureE2e(outDir: str) -> int {
-        if !this.loaded || isNil(this.lib) || this.symAppCapture == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.callStr1(this.symAppCapture, outDir)
+        plat = platformCurrentOs()
+        if plat == "windows" { return win32CaptureE2e(this.appState, outDir) }
+        if plat == "linux" { return linuxCaptureE2e(this.appState, outDir) }
+        return -1
     }
 
     func setWindowIcon(iconPath: str) -> int {
-        if !this.loaded || isNil(this.lib) || this.symWinSetIcon == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.callStr1(this.symWinSetIcon, iconPath)
+        return this.desk.setWindowIcon(iconPath)
     }
 
     func trayCreate(id: str, iconPath: str, tooltip: str) -> int {
-        if !this.loaded || isNil(this.lib) || this.symTrayCreate == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.callStr2(this.symTrayCreate, id, iconPath + "|" + tooltip)
+        return this.desk.trayCreate(id, iconPath, tooltip)
     }
 
     func traySetTooltip(handle: int, tooltip: str) -> int {
-        if !this.loaded || isNil(this.lib) || this.symTrayTooltip == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.callI64Str1(this.symTrayTooltip, handle, tooltip)
+        return this.desk.traySetTooltip(handle, tooltip)
     }
 
     func trayDestroy(handle: int) -> int {
-        if !this.loaded || isNil(this.lib) || this.symTrayDestroy == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.call1(this.symTrayDestroy, handle)
+        return this.desk.trayDestroy(handle)
     }
 
     func desktopReset() -> int {
-        if !this.loaded || isNil(this.lib) || this.symDeskReset == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.call0(this.symDeskReset)
+        return this.desk.desktopReset()
     }
 
     func desktopAddItem(title: str, meta: str, body: str) -> int {
-        if !this.loaded || isNil(this.lib) || this.symDeskAddItem == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.callStr2(this.symDeskAddItem, title + "|" + meta, body)
+        return this.desk.desktopAddItem(title, meta, body)
     }
 
     func desktopRun(title: str, subtitle: str, mode: str, width: int, height: int, activeIdx: int, statusRight: str) -> int {
-        if !this.loaded || isNil(this.lib) || this.symDeskRun == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        spec = title + "|" + subtitle + "|" + mode + "|" + str(width) + "|" + str(height) + "|" + str(activeIdx) + "|" + statusRight
-        return dl.callStr2(this.symDeskRun, spec, "")
+        return this.desk.desktopRunOrCapture(title, subtitle, mode, width, height, activeIdx, statusRight, "")
     }
 
     func desktopCapture(title: str, subtitle: str, mode: str, width: int, height: int, activeIdx: int, statusRight: str, outPng: str) -> int {
-        if !this.loaded || isNil(this.lib) || this.symDeskRun == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        spec = title + "|" + subtitle + "|" + mode + "|" + str(width) + "|" + str(height) + "|" + str(activeIdx) + "|" + statusRight
-        return dl.callStr2(this.symDeskRun, spec, outPng)
+        return this.desk.desktopRunOrCapture(title, subtitle, mode, width, height, activeIdx, statusRight, outPng)
     }
 
     func desktopBench(frames: int) -> int {
-        if !this.loaded || isNil(this.lib) || this.symDeskBench == 0 { return -1 }
-        dl = expect(this.lib, "native lib")
-        return dl.call1(this.symDeskBench, frames)
+        return this.desk.desktopBench(frames)
     }
 }
 
@@ -460,7 +244,6 @@ class FastJsRuntime {
             }
             return JsEvalResult(true, this.engineName, raw, "", dt)
         }
-        # Fallback to V8 (Node.js) when in-process JSC is not available on the host OS
         tmpScript = path.join(platformTempDir(), "upkit_v8_" + str(os.pid()) + "_" + str(t0) + ".js")
         wrapped = "try { const __r = (function(){\n" + code + "\n})(); process.stdout.write(typeof __r === 'string' ? __r : JSON.stringify(__r ?? '')); } catch (e) { process.stdout.write(JSON.stringify({__error: String(e)})); }"
         file.writeAll(tmpScript, wrapped)

@@ -1,0 +1,3345 @@
+# upkit/src/native/term_state.up - Pure up VT100 terminal emulator, split tree, media scanner, @ commands, and local LLM agent
+
+import c
+import os
+import file
+import path
+import json
+import time
+import lock
+import platformCurrentOs from platform.platform
+import NativePtyManager from native.pty_native
+import CodePreviewCache from native.syntax
+import mediaKindFromPath, mediaBadgeLabel, mediaAccentColor, trimMediaPathToken, inspectMediaFile, MediaPreviewInfo, NativeAudioPlayer from native.media_preview
+
+# === Windows Registry WSL Distro Discovery (advapi32.dll, zero wsl.exe spawns) ===
+
+@c.extern(lib = "advapi32.dll", sym = "RegOpenKeyExW")
+func winRegOpenKeyExW(hKey: Ptr, subKey: Ptr, opts: uint32, sam: uint32, outKey: Ptr) -> int32
+
+@c.extern(lib = "advapi32.dll", sym = "RegEnumKeyExW")
+func winRegEnumKeyExW(hKey: Ptr, idx: uint32, nameBuf: Ptr, nameLen: Ptr, res: Ptr, cls: Ptr, clsLen: Ptr, lastW: Ptr) -> int32
+
+@c.extern(lib = "advapi32.dll", sym = "RegQueryValueExW")
+func winRegQueryValueExW(hKey: Ptr, valName: Ptr, res: Ptr, ty: Ptr, data: Ptr, dataLen: Ptr) -> int32
+
+@c.extern(lib = "advapi32.dll", sym = "RegCloseKey")
+func winRegCloseKey(hKey: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "GetFileAttributesW")
+func winGetFileAttributesW(filePath: Ptr) -> uint32
+
+@c.extern(lib = "kernel32.dll", sym = "MoveFileExW")
+func winMoveFileExW(existing: Ptr, newName: Ptr, flags: uint32) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "CloseHandle")
+func winCloseHandleYt(h: Ptr) -> int32
+
+@c.extern(lib = "urlmon.dll", sym = "URLDownloadToFileW")
+func winUrlDownloadToFileW(pCaller: Ptr, szUrl: Ptr, szFile: Ptr, dwReserved: uint32, lpfnCB: Ptr) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "popen")
+func cPopen(cmd: str, mode: str) -> Ptr
+
+@c.extern(lib = "libc.so.6", sym = "fread")
+func cFread(buf: Ptr, sz: int64, cnt: int64, stream: Ptr) -> int64
+
+@c.extern(lib = "libc.so.6", sym = "pclose")
+func cPclose(stream: Ptr) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "rename")
+func cRename(oldPath: str, newPath: str) -> int32
+
+@c.extern(lib = "libpthread.so.0|libc.so.6", sym = "pthread_detach")
+func cPthreadDetach(tid: int64) -> int32
+
+# === Color & Unicode Helpers ===
+
+func parseHexColor(hex: str, fallback: int) -> int {
+    if hex == "" { return fallback }
+    st = 0
+    if hex.byteAt(0) == 35 { st = 1 }
+    if len(hex) - st < 6 { return fallback }
+    val = 0
+    sp = hex.readN(st, 6)
+    for i in range(6) {
+        b = sp.byteAt(i)
+        d = 0
+        if b >= 48 && b <= 57 { d = b - 48 }
+        else if b >= 65 && b <= 70 { d = b - 55 }
+        else if b >= 97 && b <= 102 { d = b - 87 }
+        else { return fallback }
+        val = (val << 4) | d
+    }
+    return val
+}
+
+func ansi256Color(idx: int) -> int {
+    base16 = [
+        0x111113, 0xE06C75, 0x98C379, 0xE5C07B,
+        0x61AFEF, 0xC678DD, 0x56B6C2, 0xD4D4D8,
+        0x52525B, 0xF87171, 0x4ADE80, 0xFACC15,
+        0x60A5FA, 0xC084FC, 0x22D3EE, 0xFFFFFF
+    ]
+    if idx >= 0 && idx < 16 { return base16[idx] }
+    if idx >= 16 && idx < 232 {
+        v = idx - 16
+        r = v / 36
+        g = (v / 6) % 6
+        b = v % 6
+        rv = 0
+        gv = 0
+        bv = 0
+        if r > 0 { rv = 55 + r * 40 }
+        if g > 0 { gv = 55 + g * 40 }
+        if b > 0 { bv = 55 + b * 40 }
+        return (rv << 16) | (gv << 8) | bv
+    }
+    if idx >= 232 && idx <= 255 {
+        gr = 8 + (idx - 232) * 10
+        return (gr << 16) | (gr << 8) | gr
+    }
+    return 0xF4F4F5
+}
+
+func isCombiningCp(cp: int) -> bool {
+    if cp >= 0x0300 && cp <= 0x036F { return true }
+    if cp >= 0x1AB0 && cp <= 0x1AFF { return true }
+    if cp >= 0x1DC0 && cp <= 0x1DFF { return true }
+    if cp >= 0x20D0 && cp <= 0x20FF { return true }
+    if cp >= 0xFE00 && cp <= 0xFE0F { return true }
+    if cp >= 0xFE20 && cp <= 0xFE2F { return true }
+    return false
+}
+
+func isWideCp(cp: int) -> bool {
+    if cp >= 0x1100 && cp <= 0x115F { return true }
+    if cp >= 0x2E80 && cp <= 0x303E { return true }
+    if cp >= 0x3041 && cp <= 0x33FF { return true }
+    if cp >= 0x3400 && cp <= 0x4DBF { return true }
+    if cp >= 0x4E00 && cp <= 0x9FFF { return true }
+    if cp >= 0xA960 && cp <= 0xA97F { return true }
+    if cp >= 0xAC00 && cp <= 0xD7FF { return true }
+    if cp >= 0xF900 && cp <= 0xFAFF { return true }
+    if cp >= 0xFE10 && cp <= 0xFE6F { return true }
+    if cp >= 0xFF01 && cp <= 0xFF60 { return true }
+    if cp >= 0xFFE0 && cp <= 0xFFE6 { return true }
+    if cp >= 0x1F300 && cp <= 0x1FAFF { return true }
+    return false
+}
+
+func encodeUtf8Cp(cp: int) -> str {
+    if cp <= 0 { return " " }
+    sb = StrBuf()
+    if cp < 128 {
+        sb.appendByte(byte(cp))
+    } else if cp < 2048 {
+        sb.appendByte(byte(192 | (cp >> 6)))
+        sb.appendByte(byte(128 | (cp & 63)))
+    } else if cp < 65536 {
+        sb.appendByte(byte(224 | (cp >> 12)))
+        sb.appendByte(byte(128 | ((cp >> 6) & 63)))
+        sb.appendByte(byte(128 | (cp & 63)))
+    } else {
+        sb.appendByte(byte(240 | (cp >> 18)))
+        sb.appendByte(byte(128 | ((cp >> 12) & 63)))
+        sb.appendByte(byte(128 | ((cp >> 6) & 63)))
+        sb.appendByte(byte(128 | (cp & 63)))
+    }
+    return sb.str()
+}
+
+# Procedural cell glyph decoder for pixel-exact Block Elements, Box Drawing, and Braille
+# Returns: 0 = regular font glyph, 1 = Block (U+2580..259F), 2 = Box (U+2500..257F), 3 = Braille (U+2800..28FF)
+func classifyProceduralGlyph(cp: int) -> int {
+    if cp >= 0x2580 && cp <= 0x259F { return 1 }
+    if cp >= 0x2500 && cp <= 0x257F { return 2 }
+    if cp >= 0x2800 && cp <= 0x28FF { return 3 }
+    return 0
+}
+
+# Box-drawing arm mask: bit0=L, bit1=R, bit2=U, bit3=D, bit4=heavy, bit5=double
+func boxDrawingMask(cp: int) -> int {
+    match cp {
+        0x2500 => return 3
+        0x2501 => return 3 | 16
+        0x2502 => return 12
+        0x2503 => return 12 | 16
+        0x250C, 0x256D => return 2 | 8
+        0x250F => return 2 | 8 | 16
+        0x2510, 0x256E => return 1 | 8
+        0x2513 => return 1 | 8 | 16
+        0x2514, 0x2570 => return 2 | 4
+        0x2517 => return 2 | 4 | 16
+        0x2518, 0x256F => return 1 | 4
+        0x251B => return 1 | 4 | 16
+        0x251C => return 2 | 4 | 8
+        0x2523 => return 2 | 4 | 8 | 16
+        0x2524 => return 1 | 4 | 8
+        0x252B => return 1 | 4 | 8 | 16
+        0x252C => return 1 | 2 | 8
+        0x2533 => return 1 | 2 | 8 | 16
+        0x2534 => return 1 | 2 | 4
+        0x253B => return 1 | 2 | 4 | 16
+        0x253C => return 1 | 2 | 4 | 8
+        0x254B => return 1 | 2 | 4 | 8 | 16
+        0x2550 => return 3 | 32
+        0x2551 => return 12 | 32
+        0x2554 => return 2 | 8 | 32
+        0x2557 => return 1 | 8 | 32
+        0x255A => return 2 | 4 | 32
+        0x255D => return 1 | 4 | 32
+        0x2560 => return 2 | 4 | 8 | 32
+        0x2563 => return 1 | 4 | 8 | 32
+        0x2566 => return 1 | 2 | 8 | 32
+        0x2569 => return 1 | 2 | 4 | 32
+        0x256C => return 1 | 2 | 4 | 8 | 32
+        0x2574 => return 1
+        0x2575 => return 4
+        0x2576 => return 2
+        0x2577 => return 8
+        _ => return 3
+    }
+}
+
+# === Data Models ===
+
+class TermTheme {
+    id: str
+    name: str
+    isDark: bool
+    bgCanvas: int
+    bgSubtle: int
+    bgElevated: int
+    bgActive: int
+    textPrimary: int
+    textSecondary: int
+    termBg: int
+    termFg: int
+
+    func init() {
+        this.id = "mono-dark"
+        this.name = "Up Dark"
+        this.isDark = true
+        this.bgCanvas = 0x0B0B0C
+        this.bgSubtle = 0x141416
+        this.bgElevated = 0x1D1D20
+        this.bgActive = 0x27272B
+        this.textPrimary = 0xF4F4F5
+        this.textSecondary = 0xA1A1AA
+        this.termBg = 0x0B0B0C
+        this.termFg = 0xF4F4F5
+    }
+}
+
+class TermShell {
+    id: str
+    name: str
+    command: str
+    iconKind: int
+    isDefault: bool
+
+    func init(id: str, name: str, command: str, iconKind: int, isDef: bool) {
+        this.id = id
+        this.name = name
+        this.command = command
+        this.iconKind = iconKind
+        this.isDefault = isDef
+    }
+}
+
+class TermCell {
+    ch: int
+    comb0: int
+    comb1: int
+    combLen: int
+    width: int
+    fg: int
+    bg: int
+    bold: bool
+
+    func init(fg: int, bg: int) {
+        this.ch = 32
+        this.comb0 = 0
+        this.comb1 = 0
+        this.combLen = 0
+        this.width = 1
+        this.fg = fg
+        this.bg = bg
+        this.bold = false
+    }
+
+    func reset(fg: int, bg: int) -> nil {
+        this.ch = 32
+        this.comb0 = 0
+        this.comb1 = 0
+        this.combLen = 0
+        this.width = 1
+        this.fg = fg
+        this.bg = bg
+        this.bold = false
+    }
+
+    func copyFrom(src: TermCell) -> nil {
+        this.ch = src.ch
+        this.comb0 = src.comb0
+        this.comb1 = src.comb1
+        this.combLen = src.combLen
+        this.width = src.width
+        this.fg = src.fg
+        this.bg = src.bg
+        this.bold = src.bold
+    }
+
+    func toUtf8() -> str {
+        if this.ch <= 32 { return " " }
+        s = encodeUtf8Cp(this.ch)
+        if this.combLen >= 1 { s = s + encodeUtf8Cp(this.comb0) }
+        if this.combLen >= 2 { s = s + encodeUtf8Cp(this.comb1) }
+        return s
+    }
+}
+
+class TermVt {
+    cols: int
+    rows: int
+    curCol: int
+    curRow: int
+    savedCol: int
+    savedRow: int
+    wrapPending: bool
+    showCursor: bool
+    bracketedPaste: bool
+    lastCp: int
+    curFg: int
+    curBg: int
+    defFg: int
+    defBg: int
+    curBold: bool
+    curInv: bool
+
+    escState: int
+    csiBuf: StrBuf
+    oscBuf: StrBuf
+    utf8Cp: int
+    utf8Rem: int
+
+    # Interactive TUI support: DECSTBM scroll margins, Alternate Screen (?1049h), Sync Output (?2026h), OSC 7 CWD
+    scrollTop: int
+    scrollBottom: int
+    inAltScreen: bool
+    savedMainGrid: list<list<TermCell>>
+    savedMainCols: int
+    savedMainRows: int
+    savedMainCurCol: int
+    savedMainCurRow: int
+    syncUpdate: bool
+    syncUpdateSinceMs: int
+    cwd: str
+
+    grid: list<list<TermCell>>
+    scrollback: list<list<TermCell>>
+    scrollOffset: int
+    gen: int
+    title: str
+
+    func init(cols: int, rows: int, defFg: int, defBg: int) {
+        c2 = clamp(cols, 20, 240)
+        r2 = clamp(rows, 5, 96)
+        this.cols = c2
+        this.rows = r2
+        this.curCol = 0
+        this.curRow = 0
+        this.savedCol = 0
+        this.savedRow = 0
+        this.wrapPending = false
+        this.showCursor = true
+        this.bracketedPaste = false
+        this.lastCp = 32
+        this.curFg = defFg
+        this.curBg = defBg
+        this.defFg = defFg
+        this.defBg = defBg
+        this.curBold = false
+        this.curInv = false
+        this.escState = 0
+        this.csiBuf = StrBuf()
+        this.oscBuf = StrBuf()
+        this.utf8Cp = 0
+        this.utf8Rem = 0
+        this.scrollTop = 0
+        this.scrollBottom = r2 - 1
+        this.inAltScreen = false
+        this.savedMainGrid = list<list<TermCell>>()
+        this.savedMainCols = c2
+        this.savedMainRows = r2
+        this.savedMainCurCol = 0
+        this.savedMainCurRow = 0
+        this.syncUpdate = false
+        this.syncUpdateSinceMs = 0
+        this.cwd = ""
+        this.grid = list<list<TermCell>>()
+        for r in range(r2) {
+            row = list<TermCell>()
+            for col in range(c2) {
+                row.push(TermCell(defFg, defBg))
+            }
+            this.grid.push(row)
+        }
+        this.scrollback = list<list<TermCell>>()
+        this.scrollOffset = 0
+        this.gen = 1
+        this.title = ""
+    }
+
+    func applyThemeColors(newFg: int, newBg: int) -> nil {
+        oldFg = this.defFg
+        oldBg = this.defBg
+        this.defFg = newFg
+        this.defBg = newBg
+        if this.curFg == oldFg { this.curFg = newFg }
+        if this.curBg == oldBg { this.curBg = newBg }
+        for r in range(len(this.grid)) {
+            row = this.grid[r]
+            for col in range(len(row)) {
+                cl = row[col]
+                if cl.fg == oldFg { cl.fg = newFg }
+                if cl.bg == oldBg { cl.bg = newBg }
+            }
+        }
+    }
+
+    func resize(newCols: int, newRows: int) -> nil {
+        c2 = clamp(newCols, 20, 240)
+        r2 = clamp(newRows, 5, 96)
+        if c2 == this.cols && r2 == this.rows { return }
+        # Preserve bottom prompt into scrollback when shrinking main screen vertically
+        if !this.inAltScreen && r2 < this.rows && this.curRow >= r2 {
+            dropCnt = this.curRow - (r2 - 1)
+            for k in range(dropCnt) { this.scrollRegionUp(0, this.rows - 1) }
+            this.curRow = r2 - 1
+        }
+        newGrid = list<list<TermCell>>()
+        for r in range(r2) {
+            row = list<TermCell>()
+            for col in range(c2) {
+                cell = TermCell(this.defFg, this.defBg)
+                if r < len(this.grid) && col < len(this.grid[r]) {
+                    cell.copyFrom(this.grid[r][col])
+                }
+                row.push(cell)
+            }
+            newGrid.push(row)
+        }
+        this.grid = newGrid
+        this.cols = c2
+        this.rows = r2
+        this.scrollTop = 0
+        this.scrollBottom = r2 - 1
+        if this.curCol >= c2 { this.curCol = c2 - 1 }
+        if this.curRow >= r2 { this.curRow = r2 - 1 }
+        this.wrapPending = false
+        this.gen += 1
+    }
+
+    func makeBlankRow(bg: int) -> list<TermCell> {
+        row = list<TermCell>()
+        for col in range(this.cols) {
+            row.push(TermCell(this.defFg, bg))
+        }
+        return row
+    }
+
+    func clearWidePair(r: int, col: int) -> nil {
+        if r < 0 || r >= this.rows || col < 0 || col >= this.cols { return }
+        row = this.grid[r]
+        if row[col].width == 2 && col + 1 < this.cols && row[col + 1].width == 0 {
+            row[col + 1].reset(this.defFg, this.curBg)
+        } else if row[col].width == 0 && col > 0 && row[col - 1].width == 2 {
+            row[col - 1].reset(this.defFg, this.curBg)
+        }
+    }
+
+    func clearRow(r: int, fromCol: int, toCol: int) -> nil {
+        if r < 0 || r >= this.rows { return }
+        row = this.grid[r]
+        a = clamp(fromCol, 0, this.cols)
+        b = clamp(toCol, 0, this.cols)
+        if a > 0 && a < this.cols { this.clearWidePair(r, a) }
+        if b > 0 && b < this.cols { this.clearWidePair(r, b - 1) }
+        for col in range(a, b) {
+            row[col].reset(this.defFg, this.curBg)
+        }
+    }
+
+    func scrollRegionUp(top: int, bot: int) -> nil {
+        if this.rows <= 0 { return }
+        t = clamp(top, 0, this.rows - 1)
+        b = clamp(bot, t, this.rows - 1)
+        # Only push into scrollback on full-screen main-buffer scroll (never inside DECSTBM regions or alt screen)
+        if t == 0 && b == this.rows - 1 && !this.inAltScreen {
+            topRow = this.grid[0]
+            snap = list<TermCell>()
+            for col in range(len(topRow)) {
+                nc = TermCell(this.defFg, this.defBg)
+                nc.copyFrom(topRow[col])
+                snap.push(nc)
+            }
+            this.scrollback.push(snap)
+            if len(this.scrollback) > 400 {
+                this.scrollback.remove(0)
+            }
+            if this.scrollOffset > 0 {
+                this.scrollOffset += 1
+                if this.scrollOffset > len(this.scrollback) {
+                    this.scrollOffset = len(this.scrollback)
+                }
+            }
+        }
+        for r in range(t, b) {
+            this.grid[r] = this.grid[r + 1]
+        }
+        this.grid[b] = this.makeBlankRow(this.curBg)
+    }
+
+    func scrollRegionDown(top: int, bot: int) -> nil {
+        if this.rows <= 0 { return }
+        t = clamp(top, 0, this.rows - 1)
+        b = clamp(bot, t, this.rows - 1)
+        r = b
+        while r > t {
+            this.grid[r] = this.grid[r - 1]
+            r -= 1
+        }
+        this.grid[t] = this.makeBlankRow(this.curBg)
+    }
+
+    func scrollUp() -> nil {
+        this.scrollRegionUp(this.scrollTop, this.scrollBottom)
+    }
+
+    func scrollDown() -> nil {
+        this.scrollRegionDown(this.scrollTop, this.scrollBottom)
+    }
+
+    func newline() -> nil {
+        t = clamp(this.scrollTop, 0, this.rows - 1)
+        b = clamp(this.scrollBottom, t, this.rows - 1)
+        if this.curRow == b {
+            this.scrollRegionUp(t, b)
+        } else if this.curRow < this.rows - 1 {
+            this.curRow += 1
+        }
+    }
+
+    func enterAltScreen(saveCur: bool) -> nil {
+        if this.inAltScreen { return }
+        if saveCur {
+            this.savedMainCurCol = this.curCol
+            this.savedMainCurRow = this.curRow
+        }
+        this.savedMainGrid = this.grid
+        this.savedMainCols = this.cols
+        this.savedMainRows = this.rows
+        altGrid = list<list<TermCell>>()
+        for r in range(this.rows) {
+            altGrid.push(this.makeBlankRow(this.defBg))
+        }
+        this.grid = altGrid
+        this.inAltScreen = true
+        this.scrollOffset = 0
+        this.scrollTop = 0
+        this.scrollBottom = this.rows - 1
+        this.curCol = 0
+        this.curRow = 0
+        this.wrapPending = false
+    }
+
+    func leaveAltScreen(restoreCur: bool) -> nil {
+        if !this.inAltScreen { return }
+        curCols = this.cols
+        curRows = this.rows
+        if len(this.savedMainGrid) > 0 {
+            restored = list<list<TermCell>>()
+            for r in range(curRows) {
+                row = list<TermCell>()
+                for col in range(curCols) {
+                    cell = TermCell(this.defFg, this.defBg)
+                    if r < len(this.savedMainGrid) && col < len(this.savedMainGrid[r]) {
+                        cell.copyFrom(this.savedMainGrid[r][col])
+                    }
+                    row.push(cell)
+                }
+                restored.push(row)
+            }
+            this.grid = restored
+            this.savedMainGrid = list<list<TermCell>>()
+        }
+        this.inAltScreen = false
+        this.scrollTop = 0
+        this.scrollBottom = this.rows - 1
+        this.wrapPending = false
+        if restoreCur {
+            this.curCol = clamp(this.savedMainCurCol, 0, this.cols - 1)
+            this.curRow = clamp(this.savedMainCurRow, 0, this.rows - 1)
+        }
+    }
+
+    func isSyncUpdating() -> bool {
+        if !this.syncUpdate { return false }
+        if time.nowMs() - this.syncUpdateSinceMs > 60 {
+            this.syncUpdate = false
+            return false
+        }
+        return true
+    }
+
+    func visibleRow(r: int) -> list<TermCell> {
+        sbCnt = len(this.scrollback)
+        if this.inAltScreen || this.scrollOffset <= 0 || sbCnt == 0 {
+            if r >= 0 && r < len(this.grid) { return this.grid[r] }
+            return this.makeBlankRow(this.defBg)
+        }
+        off = this.scrollOffset
+        if off > sbCnt { off = sbCnt }
+        vIdx = sbCnt - off + r
+        if vIdx < 0 { return this.makeBlankRow(this.defBg) }
+        if vIdx < sbCnt { return this.scrollback[vIdx] }
+        liveR = vIdx - sbCnt
+        if liveR >= 0 && liveR < len(this.grid) { return this.grid[liveR] }
+        return this.makeBlankRow(this.defBg)
+    }
+
+    func rowText(row: list<TermCell>) -> str {
+        last = len(row) - 1
+        while last >= 0 && (row[last].ch <= 32 && row[last].width != 0) {
+            last -= 1
+        }
+        if last < 0 { return "" }
+        sb = StrBuf()
+        for col in range(last + 1) {
+            cl = row[col]
+            if cl.width == 0 { continue }
+            sb.append(cl.toUtf8())
+        }
+        return sb.str()
+    }
+
+    func liveRowText(r: int) -> str {
+        if r < 0 || r >= len(this.grid) { return "" }
+        return this.rowText(this.grid[r])
+    }
+
+    func visibleRowText(r: int) -> str {
+        return this.rowText(this.visibleRow(r))
+    }
+
+    func putCodepoint(cp: int) -> nil {
+        if cp < 32 { return }
+        # Hangul NFD Jamo composition + zero-width combining marks
+        if isCombiningCp(cp) || (cp >= 0x1161 && cp <= 0x1175) || (cp >= 0x11A8 && cp <= 0x11C2) {
+            pr = this.curRow
+            pc = this.curCol - 1
+            if this.wrapPending { pc = this.cols - 1 }
+            if pr >= 0 && pr < this.rows && pc >= 0 && pc < this.cols {
+                target = this.grid[pr][pc]
+                if target.width == 0 && pc > 0 { target = this.grid[pr][pc - 1] }
+                if target.ch >= 0x1100 && target.ch <= 0x1112 && cp >= 0x1161 && cp <= 0x1175 {
+                    l = target.ch - 0x1100
+                    v = cp - 0x1161
+                    target.ch = 0xAC00 + (l * 21 + v) * 28
+                    return
+                }
+                if target.ch >= 0xAC00 && target.ch <= 0xD7A3 && ((target.ch - 0xAC00) % 28) == 0 && cp >= 0x11A8 && cp <= 0x11C2 {
+                    target.ch += (cp - 0x11A7)
+                    return
+                }
+                if isCombiningCp(cp) {
+                    if target.combLen == 0 {
+                        target.comb0 = cp
+                        target.combLen = 1
+                    } else if target.combLen == 1 {
+                        target.comb1 = cp
+                        target.combLen = 2
+                    }
+                    return
+                }
+            }
+            if isCombiningCp(cp) { return }
+        }
+        w = 1
+        if isWideCp(cp) { w = 2 }
+        if this.wrapPending || (w == 2 && this.curCol == this.cols - 1) {
+            if w == 2 && this.curCol == this.cols - 1 {
+                this.clearWidePair(this.curRow, this.curCol)
+                this.grid[this.curRow][this.curCol].reset(this.curFg, this.curBg)
+            }
+            this.curCol = 0
+            this.newline()
+            this.wrapPending = false
+        }
+        fg = this.curFg
+        bg = this.curBg
+        if this.curInv {
+            fg = this.curBg
+            bg = this.curFg
+        }
+        this.clearWidePair(this.curRow, this.curCol)
+        row = this.grid[this.curRow]
+        cl = row[this.curCol]
+        cl.ch = cp
+        cl.combLen = 0
+        cl.width = w
+        cl.fg = fg
+        cl.bg = bg
+        cl.bold = this.curBold
+        this.lastCp = cp
+        if w == 2 && this.curCol + 1 < this.cols {
+            this.clearWidePair(this.curRow, this.curCol + 1)
+            sp = row[this.curCol + 1]
+            sp.ch = 0
+            sp.combLen = 0
+            sp.width = 0
+            sp.fg = fg
+            sp.bg = bg
+            sp.bold = this.curBold
+        }
+        if this.curCol + w >= this.cols {
+            this.wrapPending = true
+        } else {
+            this.curCol += w
+        }
+    }
+
+    func applySgr(params: list<int>) -> nil {
+        if len(params) == 0 {
+            this.curFg = this.defFg
+            this.curBg = this.defBg
+            this.curBold = false
+            this.curInv = false
+            return
+        }
+        i = 0
+        while i < len(params) {
+            p = params[i]
+            if p == 0 {
+                this.curFg = this.defFg
+                this.curBg = this.defBg
+                this.curBold = false
+                this.curInv = false
+            } else if p == 1 { this.curBold = true }
+            else if p == 22 { this.curBold = false }
+            else if p == 7 { this.curInv = true }
+            else if p == 27 { this.curInv = false }
+            else if p >= 30 && p <= 37 { this.curFg = ansi256Color(p - 30) }
+            else if p == 39 { this.curFg = this.defFg }
+            else if p >= 40 && p <= 47 { this.curBg = ansi256Color(p - 40) }
+            else if p == 49 { this.curBg = this.defBg }
+            else if p >= 90 && p <= 97 { this.curFg = ansi256Color(8 + p - 90) }
+            else if p >= 100 && p <= 107 { this.curBg = ansi256Color(8 + p - 100) }
+            else if (p == 38 || p == 48) && i + 1 < len(params) {
+                isFg = p == 38
+                mode = params[i + 1]
+                if mode == 5 && i + 2 < len(params) {
+                    col = ansi256Color(params[i + 2])
+                    if isFg { this.curFg = col } else { this.curBg = col }
+                    i += 2
+                } else if mode == 2 && i + 4 < len(params) {
+                    r = clamp(params[i + 2], 0, 255)
+                    g = clamp(params[i + 3], 0, 255)
+                    b = clamp(params[i + 4], 0, 255)
+                    col = (r << 16) | (g << 8) | b
+                    if isFg { this.curFg = col } else { this.curBg = col }
+                    i += 4
+                }
+            }
+            i += 1
+        }
+    }
+
+    func handleCsi(finalByte: int) -> nil {
+        raw = this.csiBuf.str()
+        prefix = 0
+        start = 0
+        if len(raw) > 0 {
+            fb = raw.byteAt(0)
+            # Detect private/extension prefixes: ? (63), > (62), < (60), = (61), ! (33)
+            if fb == 63 || fb == 62 || fb == 60 || fb == 61 || fb == 33 {
+                prefix = fb
+                start = 1
+            }
+        }
+        params = list<int>()
+        hasColon = false
+        if start < len(raw) {
+            sp = raw.readN(start, len(raw) - start)
+            cur = 0
+            hasCur = false
+            for i in range(len(sp)) {
+                b = sp.byteAt(i)
+                if b >= 48 && b <= 57 {
+                    cur = cur * 10 + (b - 48)
+                    hasCur = true
+                } else if b == 59 || b == 58 {
+                    if b == 58 { hasColon = true }
+                    params.push(cur)
+                    cur = 0
+                    hasCur = false
+                }
+            }
+            if hasCur || len(params) > 0 { params.push(cur) }
+        }
+        p0 = 0
+        if len(params) > 0 { p0 = params[0] }
+        p1 = 0
+        if len(params) > 1 { p1 = params[1] }
+
+        # Ignore non-'?' private prefixes (Kitty keyboard >1u/=1u/<u, modifyOtherKeys >4;2m, DA2 >c)
+        if prefix != 0 && prefix != 63 {
+            return
+        }
+
+        if prefix == 63 {
+            # DEC Private Modes: ?25h/l, ?2004h/l, ?2026h/l (sync output), ?1049/?1047/?47 (alt screen)
+            if finalByte == 104 || finalByte == 108 {
+                en = finalByte == 104
+                for k in range(len(params)) {
+                    m = params[k]
+                    if m == 25 { this.showCursor = en }
+                    else if m == 2004 { this.bracketedPaste = en }
+                    else if m == 2026 {
+                        this.syncUpdate = en
+                        if en { this.syncUpdateSinceMs = time.nowMs() }
+                    } else if m == 1049 {
+                        if en { this.enterAltScreen(true) } else { this.leaveAltScreen(true) }
+                    } else if m == 1047 || m == 47 {
+                        if en { this.enterAltScreen(false) } else { this.leaveAltScreen(false) }
+                    }
+                }
+            }
+            return
+        }
+
+        top = clamp(this.scrollTop, 0, this.rows - 1)
+        bot = clamp(this.scrollBottom, top, this.rows - 1)
+
+        if finalByte == 109 {
+            if hasColon && len(params) >= 6 && (params[0] == 38 || params[0] == 48) && params[1] == 2 {
+                norm = [params[0], 2, params[3], params[4], params[5]]
+                this.applySgr(norm)
+            } else {
+                this.applySgr(params)
+            }
+        } else if finalByte == 114 {
+            # 'r' DECSTBM: Set Top and Bottom Margins (scroll region for interactive shells/TUIs!)
+            rt = 0
+            rb = this.rows - 1
+            if len(params) >= 1 && params[0] > 0 { rt = clamp(params[0] - 1, 0, this.rows - 1) }
+            if len(params) >= 2 && params[1] > 0 { rb = clamp(params[1] - 1, 0, this.rows - 1) }
+            if rt < rb {
+                this.scrollTop = rt
+                this.scrollBottom = rb
+            } else {
+                this.scrollTop = 0
+                this.scrollBottom = this.rows - 1
+            }
+            this.curRow = 0
+            this.curCol = 0
+            this.wrapPending = false
+        } else if finalByte == 72 || finalByte == 102 {
+            r = p0
+            c2 = p1
+            if r <= 0 { r = 1 }
+            if c2 <= 0 { c2 = 1 }
+            this.curRow = clamp(r - 1, 0, this.rows - 1)
+            this.curCol = clamp(c2 - 1, 0, this.cols - 1)
+            this.wrapPending = false
+        } else if finalByte == 65 {
+            n = p0
+            if n <= 0 { n = 1 }
+            oldR = this.curRow
+            this.curRow = clamp(this.curRow - n, 0, this.rows - 1)
+            if oldR >= top && this.curRow < top { this.curRow = top }
+            this.wrapPending = false
+        } else if finalByte == 66 || finalByte == 101 {
+            n = p0
+            if n <= 0 { n = 1 }
+            oldR = this.curRow
+            this.curRow = clamp(this.curRow + n, 0, this.rows - 1)
+            if oldR <= bot && this.curRow > bot { this.curRow = bot }
+            this.wrapPending = false
+        } else if finalByte == 67 || finalByte == 97 {
+            n = p0
+            if n <= 0 { n = 1 }
+            this.curCol = clamp(this.curCol + n, 0, this.cols - 1)
+            this.wrapPending = false
+        } else if finalByte == 68 {
+            n = p0
+            if n <= 0 { n = 1 }
+            this.curCol = clamp(this.curCol - n, 0, this.cols - 1)
+            this.wrapPending = false
+        } else if finalByte == 69 {
+            n = p0
+            if n <= 0 { n = 1 }
+            this.curCol = 0
+            this.curRow = clamp(this.curRow + n, 0, this.rows - 1)
+            this.wrapPending = false
+        } else if finalByte == 70 {
+            n = p0
+            if n <= 0 { n = 1 }
+            this.curCol = 0
+            this.curRow = clamp(this.curRow - n, 0, this.rows - 1)
+            this.wrapPending = false
+        } else if finalByte == 71 || finalByte == 96 {
+            c2 = p0
+            if c2 <= 0 { c2 = 1 }
+            this.curCol = clamp(c2 - 1, 0, this.cols - 1)
+            this.wrapPending = false
+        } else if finalByte == 100 {
+            r = p0
+            if r <= 0 { r = 1 }
+            this.curRow = clamp(r - 1, 0, this.rows - 1)
+            this.wrapPending = false
+        } else if finalByte == 75 {
+            this.wrapPending = false
+            if p0 == 0 { this.clearRow(this.curRow, this.curCol, this.cols) }
+            else if p0 == 1 { this.clearRow(this.curRow, 0, this.curCol + 1) }
+            else if p0 == 2 { this.clearRow(this.curRow, 0, this.cols) }
+        } else if finalByte == 74 {
+            this.wrapPending = false
+            if p0 == 0 {
+                this.clearRow(this.curRow, this.curCol, this.cols)
+                for rr in range(this.curRow + 1, this.rows) { this.clearRow(rr, 0, this.cols) }
+            } else if p0 == 1 {
+                for rr in range(this.curRow) { this.clearRow(rr, 0, this.cols) }
+                this.clearRow(this.curRow, 0, this.curCol + 1)
+            } else if p0 == 2 || p0 == 3 {
+                for rr in range(this.rows) { this.clearRow(rr, 0, this.cols) }
+                if p0 == 3 {
+                    this.scrollback.clear()
+                    this.scrollOffset = 0
+                }
+            }
+        } else if finalByte == 76 {
+            # 'L' IL: Insert lines within scroll region
+            this.wrapPending = false
+            if this.curRow >= top && this.curRow <= bot {
+                n = p0
+                if n <= 0 { n = 1 }
+                n = clamp(n, 1, bot - this.curRow + 1)
+                r = bot
+                while r >= this.curRow + n {
+                    this.grid[r] = this.grid[r - n]
+                    r -= 1
+                }
+                for rr in range(this.curRow, this.curRow + n) {
+                    this.grid[rr] = this.makeBlankRow(this.curBg)
+                }
+            }
+        } else if finalByte == 77 {
+            # 'M' DL: Delete lines within scroll region
+            this.wrapPending = false
+            if this.curRow >= top && this.curRow <= bot {
+                n = p0
+                if n <= 0 { n = 1 }
+                n = clamp(n, 1, bot - this.curRow + 1)
+                for rr in range(this.curRow, bot - n + 1) {
+                    this.grid[rr] = this.grid[rr + n]
+                }
+                for rr in range(bot - n + 1, bot + 1) {
+                    this.grid[rr] = this.makeBlankRow(this.curBg)
+                }
+            }
+        } else if finalByte == 83 {
+            n = p0
+            if n <= 0 { n = 1 }
+            for k in range(clamp(n, 1, bot - top + 1)) { this.scrollRegionUp(top, bot) }
+        } else if finalByte == 84 {
+            n = p0
+            if n <= 0 { n = 1 }
+            for k in range(clamp(n, 1, bot - top + 1)) { this.scrollRegionDown(top, bot) }
+        } else if finalByte == 98 {
+            n = p0
+            if n <= 0 { n = 1 }
+            if n > this.cols { n = this.cols }
+            for k in range(n) { this.putCodepoint(this.lastCp) }
+        } else if finalByte == 80 {
+            this.wrapPending = false
+            n = p0
+            if n <= 0 { n = 1 }
+            this.clearWidePair(this.curRow, this.curCol)
+            row = this.grid[this.curRow]
+            for col in range(this.curCol, this.cols) {
+                if col + n < this.cols { row[col].copyFrom(row[col + n]) }
+                else { row[col].reset(this.defFg, this.curBg) }
+            }
+        } else if finalByte == 64 {
+            this.wrapPending = false
+            n = p0
+            if n <= 0 { n = 1 }
+            this.clearWidePair(this.curRow, this.curCol)
+            row = this.grid[this.curRow]
+            col = this.cols - 1
+            while col >= this.curCol {
+                if col - n >= this.curCol { row[col].copyFrom(row[col - n]) }
+                else { row[col].reset(this.defFg, this.curBg) }
+                col -= 1
+            }
+        } else if finalByte == 88 {
+            this.wrapPending = false
+            n = p0
+            if n <= 0 { n = 1 }
+            this.clearRow(this.curRow, this.curCol, this.curCol + n)
+        } else if finalByte == 115 {
+            this.savedCol = this.curCol
+            this.savedRow = this.curRow
+        } else if finalByte == 117 {
+            this.wrapPending = false
+            this.curCol = clamp(this.savedCol, 0, this.cols - 1)
+            this.curRow = clamp(this.savedRow, 0, this.rows - 1)
+        }
+    }
+
+    func feed(data: str) -> nil {
+        n = len(data)
+        if n == 0 { return }
+        sp = data.readN(0, n)
+        for i in range(n) {
+            b = sp.byteAt(i)
+            if this.escState == 0 {
+                if b == 27 {
+                    this.escState = 1
+                } else if b == 13 {
+                    this.curCol = 0
+                    this.wrapPending = false
+                } else if b == 10 {
+                    this.wrapPending = false
+                    this.newline()
+                } else if b == 8 {
+                    if this.wrapPending { this.wrapPending = false }
+                    else if this.curCol > 0 { this.curCol -= 1 }
+                } else if b == 9 {
+                    this.wrapPending = false
+                    nxt = ((this.curCol / 8) + 1) * 8
+                    if nxt >= this.cols { nxt = this.cols - 1 }
+                    this.curCol = nxt
+                } else if b == 7 {
+                    pass
+                } else if b < 128 {
+                    this.utf8Rem = 0
+                    if b >= 32 { this.putCodepoint(b) }
+                } else if (b & 224) == 192 {
+                    this.utf8Cp = b & 31
+                    this.utf8Rem = 1
+                } else if (b & 240) == 224 {
+                    this.utf8Cp = b & 15
+                    this.utf8Rem = 2
+                } else if (b & 248) == 240 {
+                    this.utf8Cp = b & 7
+                    this.utf8Rem = 3
+                } else if (b & 192) == 128 && this.utf8Rem > 0 {
+                    this.utf8Cp = (this.utf8Cp << 6) | (b & 63)
+                    this.utf8Rem -= 1
+                    if this.utf8Rem == 0 { this.putCodepoint(this.utf8Cp) }
+                }
+            } else if this.escState == 1 {
+                if b == 91 {
+                    this.escState = 2
+                    this.csiBuf = StrBuf()
+                } else if b == 93 {
+                    this.escState = 3
+                    this.oscBuf = StrBuf()
+                } else if b == 40 || b == 41 || b == 42 || b == 43 {
+                    this.escState = 5
+                } else if b == 80 || b == 95 || b == 94 || b == 88 {
+                    # DCS (ESC P), APC (ESC _), PM (ESC ^), SOS (ESC X) -> skip until BEL or ST
+                    this.escState = 6
+                } else if b == 68 {
+                    # ESC D (IND)
+                    this.wrapPending = false
+                    this.newline()
+                    this.escState = 0
+                } else if b == 69 {
+                    # ESC E (NEL)
+                    this.wrapPending = false
+                    this.curCol = 0
+                    this.newline()
+                    this.escState = 0
+                } else if b == 77 {
+                    # ESC M (RI: Reverse Index respecting DECSTBM scroll region)
+                    this.wrapPending = false
+                    t = clamp(this.scrollTop, 0, this.rows - 1)
+                    bt = clamp(this.scrollBottom, t, this.rows - 1)
+                    if this.curRow == t { this.scrollRegionDown(t, bt) }
+                    else if this.curRow > 0 { this.curRow -= 1 }
+                    this.escState = 0
+                } else if b == 55 {
+                    this.savedCol = this.curCol
+                    this.savedRow = this.curRow
+                    this.escState = 0
+                } else if b == 56 {
+                    this.wrapPending = false
+                    this.curCol = clamp(this.savedCol, 0, this.cols - 1)
+                    this.curRow = clamp(this.savedRow, 0, this.rows - 1)
+                    this.escState = 0
+                } else {
+                    this.escState = 0
+                }
+            } else if this.escState == 2 {
+                if b >= 64 && b <= 126 {
+                    this.handleCsi(b)
+                    this.escState = 0
+                } else if this.csiBuf.len() < 60 {
+                    this.csiBuf.appendByte(byte(b))
+                }
+            } else if this.escState == 3 {
+                if b == 7 {
+                    this.finishOsc()
+                    this.escState = 0
+                } else if b == 27 {
+                    this.escState = 4
+                } else if this.oscBuf.len() < 480 {
+                    this.oscBuf.appendByte(byte(b))
+                }
+            } else if this.escState == 4 {
+                this.finishOsc()
+                this.escState = 0
+            } else if this.escState == 5 {
+                this.escState = 0
+            } else if this.escState == 6 {
+                if b == 7 { this.escState = 0 }
+                else if b == 27 { this.escState = 7 }
+            } else if this.escState == 7 {
+                if b == 92 { this.escState = 0 }
+                else if b != 27 { this.escState = 6 }
+            }
+        }
+        this.gen += 1
+    }
+
+    func finishOsc() -> nil {
+        s = this.oscBuf.str()
+        if s.startsWith("0;") || s.startsWith("2;") {
+            this.title = s.readN(2, len(s) - 2).toStr()
+        } else if s.startsWith("7;") {
+            p = s.readN(2, len(s) - 2).toStr()
+            if p.startsWith("file://") {
+                rest = p.readN(7, len(p) - 7).toStr()
+                sl = rest.indexOf("/")
+                if sl >= 0 { p = rest.readN(sl, len(rest) - sl).toStr() }
+            }
+            if p != "" { this.cwd = p.replace("%20", " ") }
+        }
+    }
+}
+
+# === Image Path Detection, Korean Postposition Trimming, & WSL Path Resolution ===
+
+func hasImageExtension(s: str) -> bool {
+    lo = s.toLower()
+    return lo.endsWith(".png") || lo.endsWith(".jpg") || lo.endsWith(".jpeg") || lo.endsWith(".bmp") || lo.endsWith(".gif") || lo.endsWith(".webp")
+}
+
+func trimImagePathToken(raw: str) -> str {
+    s = raw.trim()
+    while len(s) > 0 {
+        b = s.byteAt(0)
+        if b == 34 || b == 39 || b == 40 || b == 91 || b == 60 || b == 96 {
+            s = s.readN(1, len(s) - 1).toStr()
+        } else { break }
+    }
+    # Trim trailing ASCII punctuation and Korean/CJK postpositions right after an image extension
+    exts = [".jpeg", ".webp", ".png", ".jpg", ".bmp", ".gif"]
+    lo = s.toLower()
+    bestEnd = -1
+    for i in range(len(exts)) {
+        ext = exts[i]
+        idx = lo.lastIndexOf(ext)
+        if idx > 0 {
+            endPos = idx + len(ext)
+            if endPos > bestEnd {
+                if endPos == len(s) {
+                    bestEnd = endPos
+                } else {
+                    nxt = s.byteAt(endPos)
+                    # Punctuation or non-ASCII UTF-8 lead byte (>= 128, e.g. Korean postposition 에서/의/를/은/는)
+                    if nxt >= 128 || nxt == 44 || nxt == 46 || nxt == 59 || nxt == 58 || nxt == 41 || nxt == 93 || nxt == 62 || nxt == 34 || nxt == 39 || nxt == 96 || nxt == 63 || nxt == 33 {
+                        bestEnd = endPos
+                    }
+                }
+            }
+        }
+    }
+    if bestEnd > 0 {
+        s = s.readN(0, bestEnd).toStr()
+    }
+    return s
+}
+
+func winPathExists(p: str) -> bool {
+    if p == "" { return false }
+    if platformCurrentOs() != "windows" { return file.exists(p) }
+    w = c.utf16(p)
+    attr = winGetFileAttributesW(w.ptr())
+    # INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF = 4294967295
+    return attr != 4294967295
+}
+
+func discoverWinWslDistros() -> list<str> {
+    out = list<str>()
+    if platformCurrentOs() != "windows" { return out }
+    # HKEY_CURRENT_USER = 0x80000001
+    hkcu = c.ptr(2147483649)
+    sub = c.utf16("Software\\Microsoft\\Windows\\CurrentVersion\\Lxss")
+    hKeyBox = c.alloc(8)
+    # KEY_READ = 0x20019 = 131097
+    if winRegOpenKeyExW(hkcu, sub.ptr(), 0, 131097, hKeyBox.ptr()) == 0 {
+        hLxss = hKeyBox.readPtr(0)
+        defGuid = ""
+        valNm = c.utf16("DefaultDistribution")
+        valBuf = c.alloc(512)
+        valSz = c.alloc(8)
+        valSz.writeU32(0, 512)
+        if winRegQueryValueExW(hLxss, valNm.ptr(), c.null(), c.null(), valBuf.ptr(), valSz.ptr()) == 0 {
+            defGuid = valBuf.readUtf16()
+        }
+        nameBuf = c.alloc(512)
+        nameLen = c.alloc(8)
+        dValNm = c.utf16("DistributionName")
+        for idx in range(16) {
+            nameLen.writeU32(0, 255)
+            if winRegEnumKeyExW(hLxss, idx, nameBuf.ptr(), nameLen.ptr(), c.null(), c.null(), c.null(), c.null()) != 0 {
+                break
+            }
+            guid = nameBuf.readUtf16()
+            subBox = c.alloc(8)
+            if winRegOpenKeyExW(hLxss, nameBuf.ptr(), 0, 131097, subBox.ptr()) == 0 {
+                hSub = subBox.readPtr(0)
+                valSz.writeU32(0, 512)
+                if winRegQueryValueExW(hSub, dValNm.ptr(), c.null(), c.null(), valBuf.ptr(), valSz.ptr()) == 0 {
+                    dname = valBuf.readUtf16()
+                    if dname != "" {
+                        if guid == defGuid { out.insert(0, dname) }
+                        else { out.push(dname) }
+                    }
+                }
+                winRegCloseKey(hSub)
+            }
+        }
+        winRegCloseKey(hLxss)
+    }
+    fallbacks = ["Ubuntu", "Ubuntu-24.04", "Ubuntu-22.04", "Debian"]
+    for i in range(len(fallbacks)) {
+        fb = fallbacks[i]
+        found = false
+        for j in range(len(out)) {
+            if out[j] == fb { found = true; break }
+        }
+        if !found { out.push(fb) }
+    }
+    return out
+}
+
+func termResolveAnyLocalPath(rawTok: str, wslDistros: list<str>) -> str {
+    cand = trimMediaPathToken(rawTok)
+    if cand.startsWith("file://") {
+        cand = cand.readN(7, len(cand) - 7).toStr()
+        if platformCurrentOs() == "windows" && len(cand) >= 3 && cand.byteAt(0) == 47 && cand.byteAt(2) == 58 {
+            cand = cand.readN(1, len(cand) - 1).toStr()
+        }
+    }
+    if cand == "" || mediaKindFromPath(cand) == "" { return "" }
+    if platformCurrentOs() != "windows" {
+        if cand.startsWith("~/") {
+            h = os.env("HOME")
+            if h != "" { cand = h + cand.readN(1, len(cand) - 1).toStr() }
+        }
+        if file.exists(cand) { return cand }
+        return ""
+    }
+    if cand.startsWith("/mnt/") && len(cand) >= 7 && cand.byteAt(6) == 47 {
+        drv = cand.readN(5, 1).toStr().toUpper()
+        rest = cand.readN(7, len(cand) - 7).toStr().replace("/", "\\")
+        mp = drv + ":\\" + rest
+        if winPathExists(mp) { return mp }
+    }
+    norm = cand.replace("/", "\\")
+    if winPathExists(norm) { return norm }
+    if cand.startsWith("/") {
+        winRel = cand.replace("/", "\\")
+        for i in range(len(wslDistros)) {
+            d = wslDistros[i]
+            p1 = "\\\\wsl.localhost\\" + d + winRel
+            if winPathExists(p1) { return p1 }
+            p2 = "\\\\wsl$\\" + d + winRel
+            if winPathExists(p2) { return p2 }
+        }
+    }
+    return ""
+}
+
+func termResolveLocalImagePath(rawTok: str, wslDistros: list<str>) -> str {
+    cand = trimImagePathToken(rawTok)
+    if cand == "" || !hasImageExtension(cand) { return "" }
+    return termResolveAnyLocalPath(cand, wslDistros)
+}
+
+# === YouTube URL Detection & Non-Blocking Thumbnail/Title Cache ===
+
+func isYtIdChar(b: int) -> bool {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 || b == 45
+}
+
+func unescapeShellUrl(s: str) -> str {
+    return s.replace("\\?", "?").replace("\\=", "=").replace("\\&", "&")
+}
+
+func trimUrlToken(raw: str) -> str {
+    s = unescapeShellUrl(raw.trim())
+    while len(s) > 0 {
+        b = s.byteAt(0)
+        if b == 34 || b == 39 || b == 40 || b == 91 || b == 60 || b == 96 {
+            s = s.readN(1, len(s) - 1).toStr()
+        } else { break }
+    }
+    # Cut at first non-ASCII byte (e.g. Korean postposition glued after URL: "...JI에서") or trailing punctuation
+    cut = len(s)
+    for i in range(len(s)) {
+        b = s.byteAt(i)
+        if b >= 128 || b <= 32 {
+            cut = i
+            break
+        }
+    }
+    if cut < len(s) { s = s.readN(0, cut).toStr() }
+    while len(s) > 0 {
+        last = s.byteAt(len(s) - 1)
+        if last == 44 || last == 46 || last == 59 || last == 58 || last == 41 || last == 93 || last == 62 || last == 34 || last == 39 || last == 96 || last == 33 {
+            s = s.readN(0, len(s) - 1).toStr()
+        } else { break }
+    }
+    return s
+}
+
+func extractYouTubeVideoId(rawTok: str) -> str {
+    s = trimUrlToken(rawTok)
+    if len(s) < 16 { return "" }
+    lo = s.toLower()
+    if !lo.startsWith("https://") && !lo.startsWith("http://") { return "" }
+    if !lo.contains("youtube.com/") && !lo.contains("youtu.be/") { return "" }
+
+    candStart = -1
+    markers = ["youtu.be/", "/shorts/", "/live/", "/embed/", "?v=", "&v="]
+    for mi in range(len(markers)) {
+        m = markers[mi]
+        idx = lo.indexOf(m)
+        if idx >= 0 {
+            candStart = idx + len(m)
+            break
+        }
+    }
+    if candStart < 0 || candStart + 11 > len(s) { return "" }
+    for k in range(11) {
+        if !isYtIdChar(s.byteAt(candStart + k)) { return "" }
+    }
+    if candStart + 11 < len(s) && isYtIdChar(s.byteAt(candStart + 11)) { return "" }
+    return s.readN(candStart, 11).toStr()
+}
+
+func ytCacheDir() -> str {
+    if platformCurrentOs() == "windows" {
+        td = os.env("TEMP")
+        if td == "" { td = os.env("TMP") }
+        if td == "" { td = "C:\\Windows\\Temp" }
+        return td
+    }
+    return "/tmp"
+}
+
+func ytThumbPathFor(vid: str) -> str {
+    if platformCurrentOs() == "windows" {
+        return ytCacheDir() + "\\upterm_yt_" + vid + ".jpg"
+    }
+    return ytCacheDir() + "/upterm_yt_" + vid + ".jpg"
+}
+
+func ytTitlePathFor(vid: str) -> str {
+    if platformCurrentOs() == "windows" {
+        return ytCacheDir() + "\\upterm_yt_" + vid + ".title"
+    }
+    return ytCacheDir() + "/upterm_yt_" + vid + ".title"
+}
+
+func ytReadCachedTitle(vid: str) -> str {
+    if vid == "" { return "" }
+    tp = ytTitlePathFor(vid)
+    if !winPathExists(tp) { return "" }
+    raw = ""
+    try { raw = file.readAll(tp).trim() } catch { raw = "" }
+    if len(raw) > 84 { raw = raw.readN(0, 81).toStr() + "..." }
+    return raw
+}
+
+func ytExtractJsonTitle(body: str) -> str {
+    idx = body.indexOf("\"title\"")
+    if idx < 0 { return "" }
+    col = body.indexOf(":", idx + 7)
+    if col < 0 { return "" }
+    q0 = body.indexOf("\"", col + 1)
+    if q0 < 0 { return "" }
+    sb = StrBuf()
+    i = q0 + 1
+    n = len(body)
+    while i < n && sb.len() < 120 {
+        b = body.byteAt(i)
+        if b == 34 { break }
+        if b == 92 && i + 1 < n {
+            nb = body.byteAt(i + 1)
+            if nb == 34 || nb == 92 || nb == 47 { sb.appendByte(byte(nb)); i += 2; continue }
+            if nb == 110 { sb.appendByte(byte(32)); i += 2; continue }
+            if nb == 117 && i + 5 < n {
+                hex4 = body.readN(i + 2, 4).toStr()
+                cp = parseHexColor(hex4 + "00", 0) >> 8
+                if cp >= 32 { sb.append(encodeUtf8Cp(cp)) }
+                i += 6
+                continue
+            }
+        }
+        sb.appendByte(byte(b))
+        i += 1
+    }
+    return sb.str().trim()
+}
+
+func ytHashId(vid: str) -> int {
+    h = 2166136261
+    for i in range(len(vid)) {
+        h = ((h ^ vid.byteAt(i)) * 16777619) & 0x7FFFFFFFFFFFFFFF
+    }
+    if h == 0 { h = 1 }
+    return h
+}
+
+func ytThumbFetchGen() -> int {
+    return c.getGlobal(200).addr()
+}
+
+@c.callback
+func ytFetchWorker(arg: Ptr) -> Ptr {
+    if arg.isNull() { return c.null() }
+    vid = arg.offset(0).readStr()
+    jpgPath = arg.offset(16).readStr()
+    tmpPath = arg.offset(272).readStr()
+    titlePath = arg.offset(528).readStr()
+    isWin = arg.readU8(784) != 0
+    c.free(arg)
+
+    if vid == "" || jpgPath == "" { return c.null() }
+    urlHq = "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg"
+    urlMq = "https://i.ytimg.com/vi/" + vid + "/mqdefault.jpg"
+    oembedUrl = "https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=" + vid + "&format=json"
+
+    if isWin {
+        tmpW = c.utf16(tmpPath)
+        jpgW = c.utf16(jpgPath)
+        u1W = c.utf16(urlHq)
+        rc = winUrlDownloadToFileW(c.null(), u1W.ptr(), tmpW.ptr(), 0, c.null())
+        if rc != 0 {
+            u2W = c.utf16(urlMq)
+            rc = winUrlDownloadToFileW(c.null(), u2W.ptr(), tmpW.ptr(), 0, c.null())
+        }
+        if rc == 0 {
+            # MOVEFILE_REPLACE_EXISTING = 1
+            winMoveFileExW(tmpW.ptr(), jpgW.ptr(), 1)
+        }
+        # Fetch oEmbed JSON to extract human-readable video title
+        jsonTmp = titlePath + ".json"
+        jtW = c.utf16(jsonTmp)
+        oeW = c.utf16(oembedUrl)
+        if winUrlDownloadToFileW(c.null(), oeW.ptr(), jtW.ptr(), 0, c.null()) == 0 {
+            try {
+                jb = file.readAll(jsonTmp)
+                title = ytExtractJsonTitle(jb)
+                if title != "" { file.writeAll(titlePath, title) }
+            } catch { pass }
+            try { file.remove(jsonTmp) } catch { pass }
+        }
+    } else {
+        fp = cPopen("curl -fsSL --max-time 6 -o '" + tmpPath + "' '" + urlHq + "' 2>/dev/null || curl -fsSL --max-time 6 -o '" + tmpPath + "' '" + urlMq + "' 2>/dev/null", "r")
+        if !fp.isNull() { cPclose(fp) }
+        if file.exists(tmpPath) { cRename(tmpPath, jpgPath) }
+        fp2 = cPopen("curl -fsSL --max-time 4 '" + oembedUrl + "' 2>/dev/null", "r")
+        if !fp2.isNull() {
+            buf = c.alloc(4096)
+            n = cFread(buf.ptr(), 1, 4095, fp2)
+            cPclose(fp2)
+            if n > 0 {
+                jb = buf.readStrN(n)
+                title = ytExtractJsonTitle(jb)
+                if title != "" {
+                    try { file.writeAll(titlePath, title) } catch { pass }
+                }
+            }
+        }
+    }
+
+    prev = c.getGlobal(200).addr()
+    c.setGlobal(200, c.ptr(prev + 1))
+    return c.null()
+}
+
+func ytEnsureThumb(vid: str) -> str {
+    if vid == "" { return "" }
+    jpg = ytThumbPathFor(vid)
+    if winPathExists(jpg) { return jpg }
+
+    # Lock-free 64-slot atomic dedup ring (slots 128..191) so each video ID downloads at most once
+    h = ytHashId(vid)
+    freeSlot = -1
+    for si in range(64) {
+        cur = c.getGlobal(128 + si).addr()
+        if cur == h { return "" }
+        if cur == 0 && freeSlot < 0 { freeSlot = 128 + si }
+    }
+    if freeSlot < 0 { freeSlot = 128 + (h % 64) }
+    c.setGlobal(freeSlot, c.ptr(h))
+
+    # Pack raw C struct (thread-safe, zero shared up handles across OS threads)
+    job = c.calloc(1, 800)
+    if job.isNull() { return "" }
+    tmp = jpg + ".tmp"
+    tpath = ytTitlePathFor(vid)
+    for i in range(min(15, len(vid))) { job.writeU8(i, vid.byteAt(i)) }
+    for i in range(min(255, len(jpg))) { job.writeU8(16 + i, jpg.byteAt(i)) }
+    for i in range(min(255, len(tmp))) { job.writeU8(272 + i, tmp.byteAt(i)) }
+    for i in range(min(255, len(tpath))) { job.writeU8(528 + i, tpath.byteAt(i)) }
+    isWin = platformCurrentOs() == "windows"
+    if isWin { job.writeU8(784, 1) }
+
+    tid = c.spawnThread(c.fnPtr(ytFetchWorker), job)
+    if tid != 0 {
+        if isWin { winCloseHandleYt(c.ptr(tid)) }
+        else { cPthreadDetach(tid) }
+    } else {
+        c.free(job)
+    }
+    return ""
+}
+
+class LineImageScan {
+    isPurePathLine: bool
+    paths: list<str>
+    kinds: list<str>
+    urls: list<str>
+    ytIds: list<str>
+    c0s: list<int>
+    c1s: list<int>
+    lastInkCol: int
+
+    func init() {
+        this.isPurePathLine = false
+        this.paths = list<str>()
+        this.kinds = list<str>()
+        this.urls = list<str>()
+        this.ytIds = list<str>()
+        this.c0s = list<int>()
+        this.c1s = list<int>()
+        this.lastInkCol = -1
+    }
+}
+
+func isRowTokenSep(cp: int) -> bool {
+    return cp <= 32 || cp == 44 || cp == 59 || cp == 34 || cp == 39 || cp == 96 || cp == 40 || cp == 41 || cp == 91 || cp == 93 || cp == 60 || cp == 62
+}
+
+# Scan terminal cell row directly so c0s/c1s are exact cell columns (even after wide Korean/CJK chars!)
+func scanRowForImages(row: list<TermCell>, wslDistros: list<str>) -> LineImageScan {
+    res = LineImageScan()
+    n = len(row)
+    for col in range(n) {
+        if row[col].width > 0 && row[col].ch > 32 {
+            res.lastInkCol = col + (row[col].width - 1)
+        }
+    }
+    if res.lastInkCol < 0 { return res }
+
+    c = 0
+    nonPathTokens = 0
+    hasRichMedia = false
+    while c <= res.lastInkCol {
+        while c <= res.lastInkCol && (row[c].width == 0 || isRowTokenSep(row[c].ch)) { c += 1 }
+        if c > res.lastInkCol { break }
+        startCol = c
+        sb = StrBuf()
+        byteCols = list<int>()
+        while c <= res.lastInkCol && (row[c].width == 0 || !isRowTokenSep(row[c].ch)) {
+            if row[c].width > 0 {
+                u = row[c].toUtf8()
+                endC = c + (row[c].width - 1)
+                for bi in range(len(u)) { byteCols.push(endC) }
+                sb.append(u)
+            }
+            c += 1
+        }
+        tok = sb.str()
+        if tok == "" { continue }
+        trimmed = trimMediaPathToken(tok)
+        hadGluedText = len(trimmed) < len(tok)
+        mkind = mediaKindFromPath(trimmed)
+        resolved = ""
+        if mkind != "" { resolved = termResolveAnyLocalPath(trimmed, wslDistros) }
+        if resolved != "" {
+            res.paths.push(resolved)
+            res.kinds.push(mkind)
+            res.urls.push("")
+            res.ytIds.push("")
+            res.c0s.push(startCol)
+            endIdx = len(trimmed) - 1
+            endCol = c
+            if endIdx >= 0 && endIdx < len(byteCols) { endCol = byteCols[endIdx] + 1 }
+            res.c1s.push(endCol)
+            hasRichMedia = true
+            if hadGluedText { nonPathTokens += 1 }
+        } else {
+            ytId = extractYouTubeVideoId(tok)
+            if ytId != "" {
+                urlTok = trimUrlToken(tok)
+                hadYtGlued = len(urlTok) < len(unescapeShellUrl(tok.trim()))
+                thumbPath = ytEnsureThumb(ytId)
+                res.paths.push(thumbPath)
+                res.kinds.push("youtube")
+                res.urls.push("https://www.youtube.com/watch?v=" + ytId)
+                res.ytIds.push(ytId)
+                res.c0s.push(startCol)
+                endCol = c
+                if len(urlTok) > 0 && len(urlTok) - 1 < len(byteCols) { endCol = byteCols[len(urlTok) - 1] + 1 }
+                res.c1s.push(endCol)
+                hasRichMedia = true
+                if hadYtGlued { nonPathTokens += 1 }
+            } else {
+                uTok = trimUrlToken(tok)
+                uLo = uTok.toLower()
+                if (uLo.startsWith("https://") || uLo.startsWith("http://")) && len(uTok) >= 12 {
+                    res.paths.push("")
+                    res.kinds.push("url")
+                    res.urls.push(uTok)
+                    res.ytIds.push("")
+                    res.c0s.push(startCol)
+                    endCol = c
+                    if len(uTok) - 1 < len(byteCols) { endCol = byteCols[len(uTok) - 1] + 1 }
+                    res.c1s.push(endCol)
+                }
+                nonPathTokens += 1
+            }
+        }
+    }
+    if hasRichMedia && len(res.paths) > 0 && nonPathTokens == 0 {
+        res.isPurePathLine = true
+    }
+    return res
+}
+
+func scanLineForImages(line: str, wslDistros: list<str>) -> LineImageScan {
+    res = LineImageScan()
+    trimmed = line.trim()
+    if trimmed == "" { return res }
+    n = len(line)
+    sp = line.readN(0, n)
+    i = 0
+    nonPathTokens = 0
+    hasRichMedia = false
+    while i < n {
+        while i < n && (sp.byteAt(i) == 32 || sp.byteAt(i) == 9 || sp.byteAt(i) == 44 || sp.byteAt(i) == 59) { i += 1 }
+        if i >= n { break }
+        st = i
+        while i < n && sp.byteAt(i) != 32 && sp.byteAt(i) != 9 && sp.byteAt(i) != 44 && sp.byteAt(i) != 59 { i += 1 }
+        tok = sp.readN(st, i - st).toStr()
+        tr = trimMediaPathToken(tok)
+        hadGlued = len(tr) < len(tok)
+        mkind = mediaKindFromPath(tr)
+        resolved = ""
+        if mkind != "" { resolved = termResolveAnyLocalPath(tr, wslDistros) }
+        if resolved != "" {
+            res.paths.push(resolved)
+            res.kinds.push(mkind)
+            res.urls.push("")
+            res.ytIds.push("")
+            res.c0s.push(st)
+            res.c1s.push(st + len(tr))
+            hasRichMedia = true
+            if hadGlued { nonPathTokens += 1 }
+        } else {
+            ytId = extractYouTubeVideoId(tok)
+            if ytId != "" {
+                urlTok = trimUrlToken(tok)
+                hadYtGlued = len(urlTok) < len(unescapeShellUrl(tok.trim()))
+                res.paths.push(ytThumbPathFor(ytId))
+                res.kinds.push("youtube")
+                res.urls.push("https://www.youtube.com/watch?v=" + ytId)
+                res.ytIds.push(ytId)
+                res.c0s.push(st)
+                res.c1s.push(st + len(urlTok))
+                hasRichMedia = true
+                if hadYtGlued { nonPathTokens += 1 }
+            } else {
+                uTok = trimUrlToken(tok)
+                uLo = uTok.toLower()
+                if (uLo.startsWith("https://") || uLo.startsWith("http://")) && len(uTok) >= 12 {
+                    res.paths.push("")
+                    res.kinds.push("url")
+                    res.urls.push(uTok)
+                    res.ytIds.push("")
+                    res.c0s.push(st)
+                    res.c1s.push(st + len(uTok))
+                }
+                nonPathTokens += 1
+            }
+        }
+    }
+    if hasRichMedia && len(res.paths) > 0 && nonPathTokens == 0 {
+        res.isPurePathLine = true
+    }
+    return res
+}
+
+# === Inline CSS Color Preview Swatches (#333, #123456, rgb(...), rgba(...), hsl(...)) ===
+
+class ColorSwatch {
+    colStart: int
+    colEnd: int
+    r: int
+    g: int
+    b: int
+    a: int
+
+    func init(colStart: int, colEnd: int, r: int, g: int, b: int, a: int) {
+        this.colStart = colStart
+        this.colEnd = colEnd
+        this.r = r
+        this.g = g
+        this.b = b
+        this.a = a
+    }
+
+    func rgb() -> int {
+        return (this.r << 16) | (this.g << 8) | this.b
+    }
+}
+
+class RowLayout {
+    swatches: list<ColorSwatch>
+    colX: list<int>
+    swatchX: list<int>
+    swatchSize: int
+
+    func init() {
+        this.swatches = list<ColorSwatch>()
+        this.colX = list<int>()
+        this.swatchX = list<int>()
+        this.swatchSize = 12
+    }
+}
+
+func hexDigitVal(b: int) -> int {
+    if b >= 48 && b <= 57 { return b - 48 }
+    if b >= 65 && b <= 70 { return b - 55 }
+    if b >= 97 && b <= 102 { return b - 87 }
+    return -1
+}
+
+func isAsciiAlnumOrUnder(b: int) -> bool {
+    return (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
+}
+
+func parseCssNumAt(line: str, pos: int) -> list<float> {
+    # Returns [ok (1/0), nextPos, value, isPct (1/0)]
+    n = len(line)
+    p = pos
+    while p < n && (line.byteAt(p) == 32 || line.byteAt(p) == 9) { p += 1 }
+    neg = false
+    if p < n && (line.byteAt(p) == 43 || line.byteAt(p) == 45) {
+        neg = line.byteAt(p) == 45
+        p += 1
+    }
+    digits = 0
+    val = 0.0
+    while p < n && line.byteAt(p) >= 48 && line.byteAt(p) <= 57 {
+        val = val * 10.0 + float(line.byteAt(p) - 48)
+        p += 1
+        digits += 1
+    }
+    if p < n && line.byteAt(p) == 46 {
+        p += 1
+        frac = 0.1
+        while p < n && line.byteAt(p) >= 48 && line.byteAt(p) <= 57 {
+            val += float(line.byteAt(p) - 48) * frac
+            frac *= 0.1
+            p += 1
+            digits += 1
+        }
+    }
+    if digits == 0 { return [0.0, float(pos), 0.0, 0.0] }
+    isPct = 0.0
+    if p < n && line.byteAt(p) == 37 {
+        isPct = 1.0
+        p += 1
+    } else if p + 3 <= n && line.readN(p, 3).toStr() == "deg" {
+        p += 3
+    }
+    if neg { val = 0.0 - val }
+    return [1.0, float(p), val, isPct]
+}
+
+func hslToRgbList(hIn: float, sIn: float, lIn: float) -> list<int> {
+    h = hIn
+    while h < 0.0 { h += 360.0 }
+    while h >= 360.0 { h -= 360.0 }
+    s = sIn
+    if s < 0.0 { s = 0.0 }
+    if s > 1.0 { s = 1.0 }
+    l = lIn
+    if l < 0.0 { l = 0.0 }
+    if l > 1.0 { l = 1.0 }
+    t2 = 2.0 * l - 1.0
+    if t2 < 0.0 { t2 = 0.0 - t2 }
+    cVal = (1.0 - t2) * s
+    h60 = h / 60.0
+    hm2 = h60
+    while hm2 >= 2.0 { hm2 -= 2.0 }
+    t3 = hm2 - 1.0
+    if t3 < 0.0 { t3 = 0.0 - t3 }
+    x = cVal * (1.0 - t3)
+    m = l - cVal * 0.5
+    rf = 0.0
+    gf = 0.0
+    bf = 0.0
+    if h < 60.0 { rf = cVal; gf = x }
+    else if h < 120.0 { rf = x; gf = cVal }
+    else if h < 180.0 { gf = cVal; bf = x }
+    else if h < 240.0 { gf = x; bf = cVal }
+    else if h < 300.0 { rf = x; bf = cVal }
+    else { rf = cVal; bf = x }
+    return [
+        clamp(int((rf + m) * 255.0 + 0.5), 0, 255),
+        clamp(int((gf + m) * 255.0 + 0.5), 0, 255),
+        clamp(int((bf + m) * 255.0 + 0.5), 0, 255)
+    ]
+}
+
+func scanRowColors(row: list<TermCell>) -> list<ColorSwatch> {
+    out = list<ColorSwatch>()
+    n = len(row)
+    if n == 0 { return out }
+    sb = StrBuf()
+    hasTrigger = false
+    for c in range(n) {
+        ch = 32
+        if row[c].width == 1 && row[c].ch >= 32 && row[c].ch < 128 {
+            ch = row[c].ch
+            if ch == 35 || ch == 40 { hasTrigger = true }
+        }
+        sb.appendByte(byte(ch))
+    }
+    if !hasTrigger { return out }
+    line = sb.str()
+
+    i = 0
+    while i < n && len(out) < 16 {
+        b = line.byteAt(i)
+        # 1. Hex: #RGB, #RGBA, #RRGGBB, #RRGGBBAA
+        if b == 35 {
+            if i == 0 || !isAsciiAlnumOrUnder(line.byteAt(i - 1)) {
+                j = i + 1
+                while j < n && hexDigitVal(line.byteAt(j)) >= 0 { j += 1 }
+                hlen = j - (i + 1)
+                if (j == n || !isAsciiAlnumOrUnder(line.byteAt(j))) && (hlen == 3 || hlen == 4 || hlen == 6 || hlen == 8) {
+                    r = 0
+                    g = 0
+                    bl = 0
+                    a = 255
+                    if hlen == 3 || hlen == 4 {
+                        r = hexDigitVal(line.byteAt(i + 1)) * 17
+                        g = hexDigitVal(line.byteAt(i + 2)) * 17
+                        bl = hexDigitVal(line.byteAt(i + 3)) * 17
+                        if hlen == 4 { a = hexDigitVal(line.byteAt(i + 4)) * 17 }
+                    } else {
+                        r = (hexDigitVal(line.byteAt(i + 1)) << 4) | hexDigitVal(line.byteAt(i + 2))
+                        g = (hexDigitVal(line.byteAt(i + 3)) << 4) | hexDigitVal(line.byteAt(i + 4))
+                        bl = (hexDigitVal(line.byteAt(i + 5)) << 4) | hexDigitVal(line.byteAt(i + 6))
+                        if hlen == 8 { a = (hexDigitVal(line.byteAt(i + 7)) << 4) | hexDigitVal(line.byteAt(i + 8)) }
+                    }
+                    out.push(ColorSwatch(i, j - 1, r, g, bl, a))
+                    i = j
+                    continue
+                }
+            }
+        }
+        # 2. Functional: rgb(...), rgba(...), hsl(...), hsla(...)
+        if (b == 114 || b == 82 || b == 104 || b == 72) && i + 7 < n && (i == 0 || !isAsciiAlnumOrUnder(line.byteAt(i - 1))) {
+            pfx = line.readN(i, min(5, n - i)).toStr().toLower()
+            fnKind = 0
+            openPos = -1
+            if pfx.startsWith("rgba(") { fnKind = 2; openPos = i + 5 }
+            else if pfx.startsWith("rgb(") { fnKind = 1; openPos = i + 4 }
+            else if pfx.startsWith("hsla(") { fnKind = 4; openPos = i + 5 }
+            else if pfx.startsWith("hsl(") { fnKind = 3; openPos = i + 4 }
+
+            if fnKind > 0 {
+                p = openPos
+                vals = [0.0, 0.0, 0.0, 1.0]
+                pcts = [0, 0, 0, 0]
+                nv = 0
+                ok = true
+                while nv < 4 {
+                    pr = parseCssNumAt(line, p)
+                    if pr[0] < 0.5 { ok = false; break }
+                    p = int(pr[1])
+                    vals[nv] = pr[2]
+                    pcts[nv] = int(pr[3])
+                    nv += 1
+                    while p < n && (line.byteAt(p) == 32 || line.byteAt(p) == 9) { p += 1 }
+                    if p < n && line.byteAt(p) == 41 { p += 1; break }
+                    if p < n && (line.byteAt(p) == 44 || line.byteAt(p) == 47) { p += 1; continue }
+                    if p < n && ((line.byteAt(p) >= 48 && line.byteAt(p) <= 57) || line.byteAt(p) == 46 || line.byteAt(p) == 43 || line.byteAt(p) == 45) {
+                        continue
+                    }
+                    ok = false
+                    break
+                }
+                if ok && (nv == 3 || nv == 4) && p > openPos && line.byteAt(p - 1) == 41 {
+                    r = 0
+                    g = 0
+                    bl = 0
+                    a = 255
+                    if fnKind == 1 || fnKind == 2 {
+                        rf = vals[0]
+                        gf = vals[1]
+                        bf = vals[2]
+                        if pcts[0] != 0 { rf *= 2.55 }
+                        if pcts[1] != 0 { gf *= 2.55 }
+                        if pcts[2] != 0 { bf *= 2.55 }
+                        r = clamp(int(rf + 0.5), 0, 255)
+                        g = clamp(int(gf + 0.5), 0, 255)
+                        bl = clamp(int(bf + 0.5), 0, 255)
+                    } else {
+                        sf = vals[1]
+                        lf = vals[2]
+                        if pcts[1] != 0 { sf /= 100.0 }
+                        if pcts[2] != 0 { lf /= 100.0 }
+                        rgbL = hslToRgbList(vals[0], sf, lf)
+                        r = rgbL[0]
+                        g = rgbL[1]
+                        bl = rgbL[2]
+                    }
+                    if nv == 4 {
+                        af = vals[3]
+                        if pcts[3] != 0 { af /= 100.0 }
+                        if af < 0.0 { af = 0.0 }
+                        if af > 1.0 { af = 1.0 }
+                        a = clamp(int(af * 255.0 + 0.5), 0, 255)
+                    }
+                    out.push(ColorSwatch(i, p - 1, r, g, bl, a))
+                    i = p
+                    continue
+                }
+            }
+        }
+        i += 1
+    }
+    return out
+}
+
+func isVertBoxBorder(cp: int) -> bool {
+    return cp == 0x2502 || cp == 0x2503 || cp == 0x2551 || cp == 0x2506 || cp == 0x2507 || cp == 0x250A || cp == 0x250B || cp == 0x2524 || cp == 0x252B || cp == 0x2563
+}
+
+func computeRowLayout(row: list<TermCell>, ox: int, cw: int, ch: int) -> RowLayout {
+    lay = RowLayout()
+    lay.swatches = scanRowColors(row)
+    n = len(row)
+    if len(lay.swatches) == 0 { return lay }
+    sz = max(8, ch - 4)
+    lay.swatchSize = sz
+    gap = sz + 4
+    shift = 0
+    si = 0
+    for c in range(n + 1) {
+        if shift > 0 && c < n && isVertBoxBorder(row[c].ch) {
+            sp = 0
+            k = c - 1
+            while k >= 0 && sp < 4 {
+                if row[k].width == 1 && row[k].ch == 32 { sp += 1; k -= 1 }
+                else { break }
+            }
+            if sp * cw >= shift { shift = 0 }
+        }
+        if si < len(lay.swatches) && c == lay.swatches[si].colStart {
+            lay.swatchX.push(ox + c * cw + shift)
+            shift += gap
+            si += 1
+        }
+        lay.colX.push(ox + c * cw + shift)
+    }
+    return lay
+}
+
+func colFromPixelX(row: list<TermCell>, ox: int, cw: int, ch: int, px: int) -> int {
+    n = len(row)
+    if n == 0 || cw <= 0 { return 0 }
+    lay = computeRowLayout(row, ox, cw, ch)
+    if len(lay.colX) == 0 {
+        return clamp((px - ox) / cw, 0, n - 1)
+    }
+    for c in range(n) {
+        if px < lay.colX[c + 1] { return c }
+    }
+    return n - 1
+}
+
+# === Code-Line Reference Detection (e.g. Desktop/upkit/native/upkit_win32_gui.h:2589-2610) ===
+
+class CodeRefHit {
+    c0: int
+    c1: int
+    resolvedPath: str
+    line0: int
+    line1: int
+
+    func init(c0: int, c1: int, resolvedPath: str, line0: int, line1: int) {
+        this.c0 = c0
+        this.c1 = c1
+        this.resolvedPath = resolvedPath
+        this.line0 = line0
+        this.line1 = line1
+    }
+}
+
+func resolveCodeFilePath(raw: str, vtCwd: str, initialCwd: str, wslDistros: list<str>) -> str {
+    if raw == "" || raw.startsWith("http://") || raw.startsWith("https://") { return "" }
+    s = raw
+    if s.startsWith("file://") {
+        s = s.readN(7, len(s) - 7).toStr()
+        if platformCurrentOs() == "windows" && len(s) >= 3 && s.byteAt(0) == 47 && s.byteAt(2) == 58 {
+            s = s.readN(1, len(s) - 1).toStr()
+        }
+    }
+    if hasImageExtension(s) { return "" }
+
+    isWin = platformCurrentOs() == "windows"
+    # 1. Tilde home path
+    if s.startsWith("~/") || s.startsWith("~\\") {
+        h = os.env("HOME")
+        if h == "" { h = os.env("USERPROFILE") }
+        if h != "" {
+            cand = h + s.readN(1, len(s) - 1).toStr()
+            if isWin { cand = cand.replace("/", "\\") }
+            if winPathExists(cand) { return cand }
+        }
+        return ""
+    }
+
+    # 2. Absolute path (POSIX / Windows / WSL)
+    isAbs = s.startsWith("/") || (len(s) >= 3 && s.byteAt(1) == 58 && (s.byteAt(2) == 92 || s.byteAt(2) == 47))
+    if isAbs {
+        if isWin {
+            if s.startsWith("/mnt/") && len(s) >= 7 && s.byteAt(6) == 47 {
+                drv = s.readN(5, 1).toStr().toUpper()
+                rest = s.readN(7, len(s) - 7).toStr().replace("/", "\\")
+                mp = drv + ":\\" + rest
+                if winPathExists(mp) { return mp }
+            }
+            norm = s.replace("/", "\\")
+            if winPathExists(norm) { return norm }
+            if s.startsWith("/") {
+                wrel = s.replace("/", "\\")
+                for i in range(len(wslDistros)) {
+                    p1 = "\\\\wsl.localhost\\" + wslDistros[i] + wrel
+                    if winPathExists(p1) { return p1 }
+                    p2 = "\\\\wsl$\\" + wslDistros[i] + wrel
+                    if winPathExists(p2) { return p2 }
+                }
+            }
+            return ""
+        }
+        if file.exists(s) { return s }
+        return ""
+    }
+
+    # 3. Relative path (e.g. Desktop/upkit/src/native/win32_gui.up:10-20)
+    rel = s
+    if rel.startsWith("./") || rel.startsWith(".\\") { rel = rel.readN(2, len(rel) - 2).toStr() }
+    home = os.env("HOME")
+    if home == "" { home = os.env("USERPROFILE") }
+    bases = [vtCwd, initialCwd, home, os.cwd()]
+    for bi in range(len(bases)) {
+        base = bases[bi]
+        if base == "" { continue }
+        cand = path.join(base, rel)
+        if isWin {
+            if cand.startsWith("/") {
+                wrel = cand.replace("/", "\\")
+                for i in range(len(wslDistros)) {
+                    p1 = "\\\\wsl.localhost\\" + wslDistros[i] + wrel
+                    if winPathExists(p1) { return p1 }
+                }
+            } else {
+                norm = cand.replace("/", "\\")
+                if winPathExists(norm) { return norm }
+            }
+        } else {
+            if file.exists(cand) { return cand }
+        }
+    }
+    return ""
+}
+
+func detectCodeRefOnRow(row: list<TermCell>, col: int, vtCwd: str, initialCwd: str, wslDistros: list<str>) -> CodeRefHit? {
+    n = len(row)
+    if n == 0 || col < 0 || col >= n { return nil }
+    c = col
+    if row[c].width == 0 && c > 0 { c -= 1 }
+    if isRowTokenSep(row[c].ch) { return nil }
+    c0 = c
+    c1 = c
+    while c0 > 0 && (row[c0 - 1].width == 0 || !isRowTokenSep(row[c0 - 1].ch)) { c0 -= 1 }
+    while c1 + 1 < n && (row[c1 + 1].width == 0 || !isRowTokenSep(row[c1 + 1].ch)) { c1 += 1 }
+
+    sb = StrBuf()
+    byteCols = list<int>()
+    for cc in range(c0, c1 + 1) {
+        if row[cc].width == 0 { continue }
+        u = row[cc].toUtf8()
+        endC = cc + (row[cc].width - 1)
+        for bi in range(len(u)) { byteCols.push(endC) }
+        sb.append(u)
+    }
+    tok = sb.str()
+    while len(tok) > 0 {
+        lastB = tok.byteAt(len(tok) - 1)
+        if lastB == 46 || lastB == 44 || lastB == 59 || lastB == 58 {
+            tok = tok.readN(0, len(tok) - 1).toStr()
+        } else { break }
+    }
+    tl = len(tok)
+    if tl < 3 || tok.startsWith("http://") || tok.startsWith("https://") { return nil }
+
+    minSep = 1
+    if tl >= 2 && tok.byteAt(1) == 58 { minSep = 2 }
+    splitPos = -1
+    line0 = 0
+    line1 = 0
+    endByte = tl
+
+    idx = tl - 1
+    while idx >= minSep {
+        ch = tok.byteAt(idx)
+        # Support :LINE[-LINE2][:COL] and #L123[-L145]
+        if ch == 58 || ch == 35 {
+            p = idx + 1
+            if p < tl && (tok.byteAt(p) == 76 || tok.byteAt(p) == 108) { p += 1 }
+            if p < tl && tok.byteAt(p) >= 48 && tok.byteAt(p) <= 57 {
+                l0 = 0
+                while p < tl && tok.byteAt(p) >= 48 && tok.byteAt(p) <= 57 && l0 < 1000000 {
+                    l0 = l0 * 10 + (tok.byteAt(p) - 48)
+                    p += 1
+                }
+                l1 = l0
+                if p < tl && tok.byteAt(p) == 45 {
+                    p += 1
+                    if p < tl && (tok.byteAt(p) == 76 || tok.byteAt(p) == 108) { p += 1 }
+                    if p < tl && tok.byteAt(p) >= 48 && tok.byteAt(p) <= 57 {
+                        l1 = 0
+                        while p < tl && tok.byteAt(p) >= 48 && tok.byteAt(p) <= 57 && l1 < 1000000 {
+                            l1 = l1 * 10 + (tok.byteAt(p) - 48)
+                            p += 1
+                        }
+                    }
+                } else if p < tl && tok.byteAt(p) == 58 {
+                    p += 1
+                    while p < tl && tok.byteAt(p) >= 48 && tok.byteAt(p) <= 57 { p += 1 }
+                }
+                if (p == tl || tok.byteAt(p) >= 128) && l0 > 0 {
+                    splitPos = idx
+                    line0 = l0
+                    if l1 >= l0 { line1 = l1 } else { line1 = l0 }
+                    endByte = p
+                    break
+                }
+            }
+        }
+        idx -= 1
+    }
+    if splitPos <= 0 || line0 <= 0 { return nil }
+    endCol = c1
+    if endByte > 0 && endByte - 1 < len(byteCols) {
+        endCol = byteCols[endByte - 1]
+        if col > endCol { return nil }
+    }
+    pathPart = tok.readN(0, splitPos).toStr()
+    resolved = resolveCodeFilePath(pathPart, vtCwd, initialCwd, wslDistros)
+    if resolved == "" { return nil }
+    return CodeRefHit(c0, endCol + 1, resolved, line0, line1)
+}
+
+# === Zero-Dependency Standard RGBA PNG Writer (for Clipboard Image -> Temp PNG Path Paste) ===
+
+func pngPushBe32(out: list<int>, v: int) -> nil {
+    out.push((v >> 24) & 255)
+    out.push((v >> 16) & 255)
+    out.push((v >> 8) & 255)
+    out.push(v & 255)
+}
+
+func pngUpdateCrc(crcIn: int, b: int) -> int {
+    crc = crcIn ^ (b & 255)
+    for k in range(8) {
+        if (crc & 1) != 0 { crc = ((crc >> 1) & 0x7FFFFFFF) ^ 0xEDB88320 }
+        else { crc = (crc >> 1) & 0x7FFFFFFF }
+    }
+    return crc
+}
+
+func pngAppendChunk(out: list<int>, t0: int, t1: int, t2: int, t3: int, payload: list<int>) -> nil {
+    pngPushBe32(out, len(payload))
+    out.push(t0)
+    out.push(t1)
+    out.push(t2)
+    out.push(t3)
+    crc = 0xFFFFFFFF
+    crc = pngUpdateCrc(crc, t0)
+    crc = pngUpdateCrc(crc, t1)
+    crc = pngUpdateCrc(crc, t2)
+    crc = pngUpdateCrc(crc, t3)
+    for i in range(len(payload)) {
+        v = payload[i] & 255
+        out.push(v)
+        crc = pngUpdateCrc(crc, v)
+    }
+    pngPushBe32(out, crc ^ 0xFFFFFFFF)
+}
+
+func writeRgbaPng(outPath: str, rgbaPtr: Ptr, w: int, h: int) -> bool {
+    if outPath == "" || rgbaPtr.isNull() || w <= 0 || h <= 0 || w > 4096 || h > 4096 { return false }
+    rowBytes = 1 + w * 4
+    rawLen = rowBytes * h
+    zdata = list<int>()
+    zdata.push(0x78)
+    zdata.push(0x01)
+    s1 = 1
+    s2 = 0
+    off = 0
+    while off < rawLen {
+        chunk = rawLen - off
+        if chunk > 65535 { chunk = 65535 }
+        isLast = 0
+        if off + chunk >= rawLen { isLast = 1 }
+        zdata.push(isLast)
+        zdata.push(chunk & 255)
+        zdata.push((chunk >> 8) & 255)
+        nlen = (~chunk) & 65535
+        zdata.push(nlen & 255)
+        zdata.push((nlen >> 8) & 255)
+        for k in range(chunk) {
+            pos = off + k
+            y = pos / rowBytes
+            rem = pos % rowBytes
+            val = 0
+            if rem > 0 {
+                val = rgbaPtr.readU8(y * w * 4 + (rem - 1))
+            }
+            zdata.push(val)
+            s1 = (s1 + val) % 65521
+            s2 = (s2 + s1) % 65521
+        }
+        off += chunk
+    }
+    pngPushBe32(zdata, (s2 << 16) | s1)
+
+    png = list<int>()
+    sig = [137, 80, 78, 71, 13, 10, 26, 10]
+    for i in range(len(sig)) { png.push(sig[i]) }
+    ihdr = list<int>()
+    pngPushBe32(ihdr, w)
+    pngPushBe32(ihdr, h)
+    ihdr.push(8)
+    ihdr.push(6)
+    ihdr.push(0)
+    ihdr.push(0)
+    ihdr.push(0)
+    pngAppendChunk(png, 73, 72, 68, 82, ihdr)
+    pngAppendChunk(png, 73, 68, 65, 84, zdata)
+    pngAppendChunk(png, 73, 69, 78, 68, list<int>())
+    return file.writeByteList(outPath, png) == len(png)
+}
+
+func saveClipboardRgbaToTempPng(rgbaPtr: Ptr, w: int, h: int, isWslShell: bool) -> str {
+    ts = time.nowMs()
+    fname = "upterm_clip_" + str(ts) + ".png"
+    hostPath = path.join(file.tempDir(), fname)
+    if !writeRgbaPng(hostPath, rgbaPtr, w, h) { return "" }
+    if platformCurrentOs() == "windows" && isWslShell && len(hostPath) >= 3 && hostPath.byteAt(1) == 58 {
+        drv = hostPath.readN(0, 1).toStr().toLower()
+        rest = hostPath.readN(3, len(hostPath) - 3).toStr().replace("\\", "/")
+        return "/mnt/" + drv + "/" + rest
+    }
+    return hostPath
+}
+
+class TermThumbHit {
+    x: int
+    y: int
+    w: int
+    h: int
+    filePath: str
+    kind: str
+    openUrl: str
+    ytId: str
+
+    func init(x: int, y: int, w: int, h: int, filePath: str) {
+        this.x = x
+        this.y = y
+        this.w = w
+        this.h = h
+        this.filePath = filePath
+        this.kind = "image"
+        this.openUrl = ""
+        this.ytId = ""
+    }
+}
+
+# === Inline Images, Clipboard History, Text Input, Splits, Tabs, Windows, Agent ===
+
+class TermInlineImg {
+    active: bool
+    width: int
+    height: int
+    anchorRow: int
+    anchorCol: int
+    bgra: Ptr
+    caption: str
+    sourcePath: str
+    isAutoPath: bool
+
+    func init() {
+        this.active = false
+        this.width = 0
+        this.height = 0
+        this.anchorRow = 0
+        this.anchorCol = 0
+        this.bgra = c.null()
+        this.caption = ""
+        this.sourcePath = ""
+        this.isAutoPath = false
+    }
+
+    func clear() -> nil {
+        if !this.bgra.isNull() {
+            c.free(this.bgra)
+            this.bgra = c.null()
+        }
+        this.active = false
+        this.width = 0
+        this.height = 0
+    }
+}
+
+class TermClipEntry {
+    text: str
+    timeLabel: str
+
+    func init(text: str, label: str) {
+        this.text = text
+        this.timeLabel = label
+    }
+}
+
+class TermTextInput {
+    buf: str
+    cursor: int
+    selAnchor: int
+
+    func init() {
+        this.buf = ""
+        this.cursor = 0
+        this.selAnchor = 0
+    }
+
+    func clear() -> nil {
+        this.buf = ""
+        this.cursor = 0
+        this.selAnchor = 0
+    }
+
+    func setText(s: str) -> nil {
+        this.buf = s
+        this.cursor = len(s)
+        this.selAnchor = this.cursor
+    }
+
+    func insertText(s: str) -> nil {
+        if s == "" { return }
+        this.deleteSelection()
+        left = this.buf.readN(0, this.cursor).toStr()
+        right = this.buf.readN(this.cursor, len(this.buf) - this.cursor).toStr()
+        this.buf = left + s + right
+        this.cursor += len(s)
+        this.selAnchor = this.cursor
+    }
+
+    func hasSelection() -> bool {
+        return this.cursor != this.selAnchor
+    }
+
+    func deleteSelection() -> bool {
+        if !this.hasSelection() { return false }
+        a = min(this.cursor, this.selAnchor)
+        b = max(this.cursor, this.selAnchor)
+        left = this.buf.readN(0, a).toStr()
+        right = this.buf.readN(b, len(this.buf) - b).toStr()
+        this.buf = left + right
+        this.cursor = a
+        this.selAnchor = a
+        return true
+    }
+
+    func backspace() -> nil {
+        if this.deleteSelection() { return }
+        if this.cursor <= 0 { return }
+        prev = this.cursor - 1
+        while prev > 0 && (this.buf.byteAt(prev) & 192) == 128 { prev -= 1 }
+        left = this.buf.readN(0, prev).toStr()
+        right = this.buf.readN(this.cursor, len(this.buf) - this.cursor).toStr()
+        this.buf = left + right
+        this.cursor = prev
+        this.selAnchor = prev
+    }
+
+    func delForward() -> nil {
+        if this.deleteSelection() { return }
+        if this.cursor >= len(this.buf) { return }
+        nxt = this.cursor + 1
+        while nxt < len(this.buf) && (this.buf.byteAt(nxt) & 192) == 128 { nxt += 1 }
+        left = this.buf.readN(0, this.cursor).toStr()
+        right = this.buf.readN(nxt, len(this.buf) - nxt).toStr()
+        this.buf = left + right
+    }
+
+    func moveLeft(extendSel: bool) -> nil {
+        if this.cursor > 0 {
+            prev = this.cursor - 1
+            while prev > 0 && (this.buf.byteAt(prev) & 192) == 128 { prev -= 1 }
+            this.cursor = prev
+        }
+        if !extendSel { this.selAnchor = this.cursor }
+    }
+
+    func moveRight(extendSel: bool) -> nil {
+        if this.cursor < len(this.buf) {
+            nxt = this.cursor + 1
+            while nxt < len(this.buf) && (this.buf.byteAt(nxt) & 192) == 128 { nxt += 1 }
+            this.cursor = nxt
+        }
+        if !extendSel { this.selAnchor = this.cursor }
+    }
+
+    func selectAll() -> nil {
+        this.selAnchor = 0
+        this.cursor = len(this.buf)
+    }
+}
+
+class TermSearchHit {
+    row: int
+    c0: int
+    c1: int
+
+    func init(r: int, c0: int, c1: int) {
+        this.row = r
+        this.c0 = c0
+        this.c1 = c1
+    }
+}
+
+class TermAtOption {
+    cmd: str
+    desc: str
+
+    func init(cmd: str, desc: str) {
+        this.cmd = cmd
+        this.desc = desc
+    }
+}
+
+func buildAtCompletions(prefix: str) -> list<TermAtOption> {
+    all = [
+        TermAtOption("@config", "Open settings drawer (theme, icon, guardrails)"),
+        TermAtOption("@theme", "Cycle or switch active color theme"),
+        TermAtOption("@agent", "Activate or open local LLM agent"),
+        TermAtOption("@agent-config", "Configure agent model & guardrail rules"),
+        TermAtOption("@split-right", "Split active pane vertically"),
+        TermAtOption("@split-down", "Split active pane horizontally"),
+        TermAtOption("@new-tab", "Open a new terminal tab"),
+        TermAtOption("@clear", "Clear active terminal viewport"),
+        TermAtOption("@ ", "Ask local LLM agent to assist in this terminal")
+    ]
+    p = prefix.toLower().trim()
+    if p == "" || p == "@" { return all }
+    out = list<TermAtOption>()
+    for i in range(len(all)) {
+        if all[i].cmd.toLower().startsWith(p) || all[i].cmd.toLower().contains(p) {
+            out.push(all[i])
+        }
+    }
+    if len(out) == 0 { out.push(all[len(all) - 1]) }
+    return out
+}
+
+func guardrailCheckCmd(cmd: str, blockForce: bool, blockDrop: bool, blockNet: bool) -> str {
+    lo = cmd.toLower()
+    if blockForce {
+        if lo.contains("rm ") && (lo.contains(" -rf") || lo.contains(" -fr") || lo.contains(" -f ") || lo.endsWith(" -f") || lo.contains("--force")) {
+            return "Blocked destructive forced removal (rm -f/-rf)"
+        }
+        if (lo.contains("git push") || lo.contains("git reset") || lo.contains("git clean")) && (lo.contains(" -f") || lo.contains("--force") || lo.contains("--hard")) {
+            return "Blocked destructive forced git operation"
+        }
+    }
+    if blockDrop && (lo.contains("drop table") || lo.contains("drop database") || lo.contains("truncate table")) {
+        return "Blocked destructive SQL DROP/TRUNCATE operation"
+    }
+    if blockNet && (lo.contains("curl ") || lo.contains("wget ") || lo.contains("nc ") || lo.contains("ssh ")) {
+        return "Blocked external network access per agent guardrail"
+    }
+    return ""
+}
+
+class TermSplitNode {
+    inUse: bool
+    isLeaf: bool
+    axis: int       # 0 = horizontal (left|right), 1 = vertical (top/bottom)
+    ratio: float
+    leftChild: int
+    rightChild: int
+    paneIdx: int
+
+    func init() {
+        this.inUse = false
+        this.isLeaf = true
+        this.axis = 0
+        this.ratio = 0.5
+        this.leftChild = -1
+        this.rightChild = -1
+        this.paneIdx = -1
+    }
+}
+
+class TermPane {
+    inUse: bool
+    id: int
+    title: str
+    iconKind: int
+    sid: int
+    vt: TermVt
+    imgs: list<TermInlineImg>
+    thumbHits: list<TermThumbHit>
+    selActive: bool
+    selDragging: bool
+    selR0: int
+    selC0: int
+    selR1: int
+    selC1: int
+    curInput: str
+    inlineAtActive: bool
+    inlineAtBuf: str
+    inlineAtSel: int
+    hoverLinkRow: int
+    hoverLinkC0: int
+    hoverLinkC1: int
+    hoverLinkIsImg: bool
+    hoverLinkUrl: str
+    lastImgScanGen: int
+    rectX: int
+    rectY: int
+    rectW: int
+    rectH: int
+    fontSize: int
+    cellW: int
+    cellH: int
+    shellIdx: int
+    ptyLazy: bool
+    readerThreadId: int
+    readerCtl: Ptr
+
+    func init(id: int, title: str, iconKind: int, shellIdx: int, cols: int, rows: int, defFg: int, defBg: int, fontSize: int) {
+        this.inUse = true
+        this.id = id
+        this.title = title
+        this.iconKind = iconKind
+        this.sid = -1
+        this.vt = TermVt(cols, rows, defFg, defBg)
+        this.imgs = list<TermInlineImg>()
+        this.thumbHits = list<TermThumbHit>()
+        this.selActive = false
+        this.selDragging = false
+        this.selR0 = 0
+        this.selC0 = 0
+        this.selR1 = 0
+        this.selC1 = 0
+        this.curInput = ""
+        this.inlineAtActive = false
+        this.inlineAtBuf = ""
+        this.inlineAtSel = 0
+        this.hoverLinkRow = -1
+        this.hoverLinkC0 = 0
+        this.hoverLinkC1 = 0
+        this.hoverLinkIsImg = false
+        this.hoverLinkUrl = ""
+        this.lastImgScanGen = 0
+        this.rectX = 0
+        this.rectY = 0
+        this.rectW = 800
+        this.rectH = 500
+        this.fontSize = fontSize
+        this.cellW = 8
+        this.cellH = 18
+        this.shellIdx = shellIdx
+        this.ptyLazy = false
+        this.readerThreadId = 0
+        this.readerCtl = c.null()
+    }
+
+    func clearImages() -> nil {
+        for i in range(len(this.imgs)) {
+            this.imgs[i].clear()
+        }
+        this.imgs.clear()
+    }
+}
+
+class TermTab {
+    inUse: bool
+    id: int
+    title: str
+    customTitle: bool
+    iconKind: int
+    panes: list<TermPane>
+    activePane: int
+    nodes: list<TermSplitNode>
+    rootNode: int
+
+    func init(id: int, title: str, iconKind: int, firstPane: TermPane) {
+        this.inUse = true
+        this.id = id
+        this.title = title
+        this.customTitle = false
+        this.iconKind = iconKind
+        this.panes = list<TermPane>()
+        this.panes.push(firstPane)
+        this.activePane = 0
+        this.nodes = list<TermSplitNode>()
+        root = TermSplitNode()
+        root.inUse = true
+        root.isLeaf = true
+        root.paneIdx = 0
+        this.nodes.push(root)
+        this.rootNode = 0
+    }
+
+    func activePaneObj() -> TermPane? {
+        if this.activePane >= 0 && this.activePane < len(this.panes) && this.panes[this.activePane].inUse {
+            return this.panes[this.activePane]
+        }
+        for i in range(len(this.panes)) {
+            if this.panes[i].inUse {
+                this.activePane = i
+                return this.panes[i]
+            }
+        }
+        return nil
+    }
+
+    func findLeafForPane(nodeIdx: int, paneIdx: int) -> int {
+        if nodeIdx < 0 || nodeIdx >= len(this.nodes) { return -1 }
+        nd = this.nodes[nodeIdx]
+        if !nd.inUse { return -1 }
+        if nd.isLeaf {
+            if nd.paneIdx == paneIdx { return nodeIdx }
+            return -1
+        }
+        l = this.findLeafForPane(nd.leftChild, paneIdx)
+        if l >= 0 { return l }
+        return this.findLeafForPane(nd.rightChild, paneIdx)
+    }
+
+    func splitPane(targetPaneIdx: int, axis: int, newPane: TermPane) -> int {
+        liveCount = 0
+        for i in range(len(this.panes)) {
+            if this.panes[i].inUse { liveCount += 1 }
+        }
+        if liveCount >= 12 { return -1 }
+        leafIdx = this.findLeafForPane(this.rootNode, targetPaneIdx)
+        if leafIdx < 0 { return -1 }
+        newPaneIdx = len(this.panes)
+        this.panes.push(newPane)
+
+        leftIdx = len(this.nodes)
+        ln = TermSplitNode()
+        ln.inUse = true
+        ln.isLeaf = true
+        ln.paneIdx = targetPaneIdx
+        this.nodes.push(ln)
+
+        rightIdx = len(this.nodes)
+        rn = TermSplitNode()
+        rn.inUse = true
+        rn.isLeaf = true
+        rn.paneIdx = newPaneIdx
+        this.nodes.push(rn)
+
+        parent = this.nodes[leafIdx]
+        parent.isLeaf = false
+        parent.axis = axis
+        parent.ratio = 0.5
+        parent.leftChild = leftIdx
+        parent.rightChild = rightIdx
+        parent.paneIdx = -1
+
+        this.activePane = newPaneIdx
+        return newPaneIdx
+    }
+
+    func layoutNode(nodeIdx: int, x: int, y: int, w: int, h: int) -> nil {
+        if nodeIdx < 0 || nodeIdx >= len(this.nodes) { return }
+        nd = this.nodes[nodeIdx]
+        if !nd.inUse { return }
+        if nd.isLeaf {
+            if nd.paneIdx >= 0 && nd.paneIdx < len(this.panes) {
+                p = this.panes[nd.paneIdx]
+                p.rectX = x
+                p.rectY = y
+                p.rectW = max(80, w)
+                p.rectH = max(48, h)
+            }
+            return
+        }
+        if nd.axis == 0 {
+            w1 = int(float(w) * nd.ratio)
+            if w1 < 80 { w1 = 80 }
+            w2 = w - w1 - 1
+            if w2 < 80 { w2 = 80 }
+            this.layoutNode(nd.leftChild, x, y, w1, h)
+            this.layoutNode(nd.rightChild, x + w1 + 1, y, w2, h)
+        } else {
+            h1 = int(float(h) * nd.ratio)
+            if h1 < 48 { h1 = 48 }
+            h2 = h - h1 - 1
+            if h2 < 48 { h2 = 48 }
+            this.layoutNode(nd.leftChild, x, y, w, h1)
+            this.layoutNode(nd.rightChild, x, y + h1 + 1, w, h2)
+        }
+    }
+
+    func layout(x: int, y: int, w: int, h: int) -> nil {
+        this.layoutNode(this.rootNode, x, y, w, h)
+    }
+
+    func livePaneCount() -> int {
+        cnt = 0
+        for i in range(len(this.panes)) {
+            if this.panes[i].inUse { cnt += 1 }
+        }
+        return cnt
+    }
+
+    func closePane(paneIdx: int) -> bool {
+        if paneIdx < 0 || paneIdx >= len(this.panes) || !this.panes[paneIdx].inUse { return false }
+        this.panes[paneIdx].inUse = false
+        if this.livePaneCount() == 0 { return true }
+        # Collapse split node by replacing parent with sibling
+        for i in range(len(this.nodes)) {
+            nd = this.nodes[i]
+            if !nd.inUse || nd.isLeaf { continue }
+            lc = nd.leftChild
+            rc = nd.rightChild
+            if lc >= 0 && this.nodes[lc].isLeaf && this.nodes[lc].paneIdx == paneIdx {
+                sib = this.nodes[rc]
+                nd.isLeaf = sib.isLeaf
+                nd.axis = sib.axis
+                nd.ratio = sib.ratio
+                nd.leftChild = sib.leftChild
+                nd.rightChild = sib.rightChild
+                nd.paneIdx = sib.paneIdx
+                this.nodes[lc].inUse = false
+                this.nodes[rc].inUse = false
+                break
+            }
+            if rc >= 0 && this.nodes[rc].isLeaf && this.nodes[rc].paneIdx == paneIdx {
+                sib = this.nodes[lc]
+                nd.isLeaf = sib.isLeaf
+                nd.axis = sib.axis
+                nd.ratio = sib.ratio
+                nd.leftChild = sib.leftChild
+                nd.rightChild = sib.rightChild
+                nd.paneIdx = sib.paneIdx
+                this.nodes[lc].inUse = false
+                this.nodes[rc].inUse = false
+                break
+            }
+        }
+        for i in range(len(this.panes)) {
+            if this.panes[i].inUse {
+                this.activePane = i
+                break
+            }
+        }
+        return false
+    }
+}
+
+class TermWindow {
+    inUse: bool
+    winId: int
+    handle: Ptr
+    drawArea: Ptr
+    imCtx: Ptr
+    winW: int
+    winH: int
+    tabs: list<TermTab>
+    activeTab: int
+    tabScroll: int
+    hoverZone: int
+    pressedZone: int
+    shellMenuOpen: bool
+    shellMenuX: int
+    shellMenuHover: int
+    settingsOpen: bool
+    searchOpen: bool
+    searchInput: TermTextInput
+    searchHits: list<TermSearchHit>
+    searchCur: int
+    histOpen: bool
+    histInput: TermTextInput
+    histSel: int
+    clipHistOpen: bool
+    clipHistSel: int
+    tabCtxOpen: bool
+    tabCtxIdx: int
+    tabCtxX: int
+    tabCtxY: int
+    renameTabIdx: int
+    renameInput: TermTextInput
+    lightboxOpen: bool
+    lightboxPath: str
+    lightboxKind: str
+    lightboxUrl: str
+    lightboxYtId: str
+    lightboxZoom: float
+    hoverPreviewPath: str
+    hoverPreviewKind: str
+    hoverPreviewUrl: str
+    hoverPreviewYtId: str
+    hoverPreviewIsThumb: bool
+    hoverCodePath: str
+    hoverCodeLine0: int
+    hoverCodeLine1: int
+    hoverCodeRow: int
+    hoverCodeC0: int
+    hoverCodeC1: int
+    hoverMouseX: int
+    hoverMouseY: int
+    altHeld: bool
+    imeComposing: bool
+    imePreedit: str
+    swallowNextCtrlChar: bool
+
+    func init(winId: int, w: int, h: int) {
+        this.inUse = true
+        this.winId = winId
+        this.handle = c.null()
+        this.drawArea = c.null()
+        this.imCtx = c.null()
+        this.winW = w
+        this.winH = h
+        this.tabs = list<TermTab>()
+        this.activeTab = 0
+        this.tabScroll = 0
+        this.hoverZone = 0
+        this.pressedZone = 0
+        this.shellMenuOpen = false
+        this.shellMenuX = 0
+        this.shellMenuHover = -1
+        this.settingsOpen = false
+        this.searchOpen = false
+        this.searchInput = TermTextInput()
+        this.searchHits = list<TermSearchHit>()
+        this.searchCur = 0
+        this.histOpen = false
+        this.histInput = TermTextInput()
+        this.histSel = 0
+        this.clipHistOpen = false
+        this.clipHistSel = 0
+        this.tabCtxOpen = false
+        this.tabCtxIdx = -1
+        this.tabCtxX = 0
+        this.tabCtxY = 0
+        this.renameTabIdx = -1
+        this.renameInput = TermTextInput()
+        this.lightboxOpen = false
+        this.lightboxPath = ""
+        this.lightboxKind = ""
+        this.lightboxUrl = ""
+        this.lightboxYtId = ""
+        this.lightboxZoom = 1.0
+        this.hoverPreviewPath = ""
+        this.hoverPreviewKind = ""
+        this.hoverPreviewUrl = ""
+        this.hoverPreviewYtId = ""
+        this.hoverPreviewIsThumb = false
+        this.hoverCodePath = ""
+        this.hoverCodeLine0 = 0
+        this.hoverCodeLine1 = 0
+        this.hoverCodeRow = -1
+        this.hoverCodeC0 = 0
+        this.hoverCodeC1 = 0
+        this.hoverMouseX = 0
+        this.hoverMouseY = 0
+        this.altHeld = false
+        this.imeComposing = false
+        this.imePreedit = ""
+        this.swallowNextCtrlChar = false
+    }
+
+    func activeTabObj() -> TermTab? {
+        if this.activeTab >= 0 && this.activeTab < len(this.tabs) && this.tabs[this.activeTab].inUse {
+            return this.tabs[this.activeTab]
+        }
+        return nil
+    }
+
+    func activePaneObj() -> TermPane? {
+        t = this.activeTabObj()
+        if isNil(t) { return nil }
+        return expect(t, "tab").activePaneObj()
+    }
+}
+
+class TermAppState {
+    pty: NativePtyManager
+    themes: list<TermTheme>
+    activeTheme: int
+    shells: list<TermShell>
+    defaultShell: int
+    appIconPreset: int
+    customIconPath: str
+    initialCwd: str
+    configPath: str
+    fontSize: int
+    windows: list<TermWindow>
+    nextTabId: int
+    nextPaneId: int
+    cursorBlinkOn: bool
+    cmdHistory: list<str>
+    clipHistory: list<TermClipEntry>
+    sessionMem: StrBuf
+    sessionStartMs: int
+    lastTimeBucket: int
+    agentEnabled: bool
+    agentConsentOpen: bool
+    agentModelSel: int
+    agentModelId: str
+    agentStreaming: bool
+    agentAuraPhase: int
+    agentHudOpen: bool
+    agentHudTitle: str
+    agentHudText: str
+    guardBlockForce: bool
+    guardBlockDrop: bool
+    guardBlockNet: bool
+    guardAllowExec: bool
+    wslDistros: list<str>
+    codeCache: CodePreviewCache
+    audioPlayer: NativeAudioPlayer
+
+    func init(pty: NativePtyManager) {
+        this.pty = pty
+        this.themes = list<TermTheme>()
+        this.activeTheme = 0
+        this.shells = list<TermShell>()
+        this.defaultShell = 0
+        this.appIconPreset = 0
+        this.customIconPath = ""
+        this.initialCwd = ""
+        this.configPath = ""
+        this.fontSize = 13
+        this.windows = list<TermWindow>()
+        this.nextTabId = 1
+        this.nextPaneId = 1
+        this.cursorBlinkOn = true
+        this.cmdHistory = list<str>()
+        this.clipHistory = list<TermClipEntry>()
+        this.sessionMem = StrBuf()
+        this.sessionStartMs = time.nowMs()
+        this.lastTimeBucket = -1
+        this.agentEnabled = false
+        this.agentConsentOpen = false
+        this.agentModelSel = 0
+        this.agentModelId = "qwen2.5:3b"
+        this.agentStreaming = false
+        this.agentAuraPhase = 0
+        this.agentHudOpen = false
+        this.agentHudTitle = ""
+        this.agentHudText = ""
+        this.guardBlockForce = true
+        this.guardBlockDrop = true
+        this.guardBlockNet = false
+        this.guardAllowExec = true
+        this.wslDistros = discoverWinWslDistros()
+        this.codeCache = CodePreviewCache()
+        this.audioPlayer = NativeAudioPlayer()
+    }
+
+    func reset() -> int {
+        this.shutdownAll()
+        this.themes.clear()
+        this.activeTheme = 0
+        this.shells.clear()
+        this.defaultShell = 0
+        this.appIconPreset = 0
+        this.customIconPath = ""
+        this.initialCwd = ""
+        this.configPath = ""
+        this.fontSize = 13
+        this.nextTabId = 1
+        this.nextPaneId = 1
+        this.cursorBlinkOn = true
+        this.cmdHistory.clear()
+        this.clipHistory.clear()
+        this.sessionMem = StrBuf()
+        this.sessionStartMs = time.nowMs()
+        this.lastTimeBucket = -1
+        this.agentEnabled = false
+        this.agentConsentOpen = false
+        this.agentStreaming = false
+        this.agentHudOpen = false
+        this.wslDistros = discoverWinWslDistros()
+        return 0
+    }
+
+    func shutdownAll() -> nil {
+        this.audioPlayer.stop()
+        for wi in range(len(this.windows)) {
+            w = this.windows[wi]
+            for ti in range(len(w.tabs)) {
+                t = w.tabs[ti]
+                for pi in range(len(t.panes)) {
+                    p = t.panes[pi]
+                    p.clearImages()
+                    if !p.readerCtl.isNull() {
+                        p.readerCtl.writeI32(0, 1)
+                        if p.readerThreadId != 0 {
+                            c.joinThread(p.readerThreadId)
+                            p.readerThreadId = 0
+                        }
+                        c.free(p.readerCtl)
+                        p.readerCtl = c.null()
+                    }
+                    if p.sid > 0 {
+                        this.pty.close(p.sid)
+                        p.sid = -1
+                    }
+                }
+            }
+        }
+        this.windows.clear()
+    }
+
+    func curTheme() -> TermTheme {
+        if this.activeTheme >= 0 && this.activeTheme < len(this.themes) {
+            return this.themes[this.activeTheme]
+        }
+        return TermTheme()
+    }
+
+    func addThemeSpec(spec: str) -> int {
+        parts = spec.split("|")
+        if len(parts) < 11 { return -2 }
+        t = TermTheme()
+        t.id = parts[0]
+        t.name = parts[1]
+        t.isDark = parts[2] != "light"
+        t.bgCanvas = parseHexColor(parts[3], 0x0B0B0C)
+        t.bgSubtle = parseHexColor(parts[4], 0x141416)
+        t.bgElevated = parseHexColor(parts[5], 0x1D1D20)
+        t.bgActive = parseHexColor(parts[6], 0x27272B)
+        t.textPrimary = parseHexColor(parts[7], 0xF4F4F5)
+        t.textSecondary = parseHexColor(parts[8], 0xA1A1AA)
+        t.termBg = parseHexColor(parts[9], 0x0B0B0C)
+        t.termFg = parseHexColor(parts[10], 0xF4F4F5)
+        this.themes.push(t)
+        return len(this.themes)
+    }
+
+    func addShellSpec(spec: str) -> int {
+        parts = spec.split("|")
+        if len(parts) < 5 { return -2 }
+        idx = len(this.shells)
+        isDef = parts[4] == "1"
+        sh = TermShell(parts[0], parts[1], parts[2], parts[3].toInt(), isDef)
+        this.shells.push(sh)
+        if isDef { this.defaultShell = idx }
+        return len(this.shells)
+    }
+
+    func setThemeById(themeId: str) -> int {
+        for i in range(len(this.themes)) {
+            if this.themes[i].id == themeId {
+                this.activeTheme = i
+                t = this.themes[i]
+                for wi in range(len(this.windows)) {
+                    w = this.windows[wi]
+                    for ti in range(len(w.tabs)) {
+                        tb = w.tabs[ti]
+                        for pi in range(len(tb.panes)) {
+                            tb.panes[pi].vt.applyThemeColors(t.termFg, t.termBg)
+                        }
+                    }
+                }
+                this.persistPrefs()
+                return 0
+            }
+        }
+        return -1
+    }
+
+    func getDefaultShellId() -> str {
+        if this.defaultShell >= 0 && this.defaultShell < len(this.shells) {
+            return this.shells[this.defaultShell].id
+        }
+        return ""
+    }
+
+    func getThemeId() -> str {
+        if this.activeTheme >= 0 && this.activeTheme < len(this.themes) {
+            return this.themes[this.activeTheme].id
+        }
+        return "mono-dark"
+    }
+
+    func persistPrefs() -> nil {
+        if this.configPath == "" { return }
+        dir = path.dir(this.configPath)
+        if dir != "" && !file.exists(dir) { file.mkdirAll(dir) }
+        iconNames = ["up-mark", "terminal-box", "window", "ubuntu"]
+        ic = iconNames[clamp(this.appIconPreset, 0, 3)]
+        obj = json.object()
+        if file.exists(this.configPath) {
+            prev = json.parse(file.readAll(this.configPath))
+            if prev.isValid() && prev.kind() == "object" {
+                obj = prev
+            }
+        }
+        obj.setStr("themeId", this.getThemeId())
+        obj.setStr("appIcon", ic)
+        obj.setInt("fontSize", clamp(this.fontSize, 9, 36))
+        shId = this.getDefaultShellId()
+        if shId != "" { obj.setStr("defaultShellId", shId) }
+        file.writeAll(this.configPath, obj.stringify())
+    }
+
+    func resolveStartCwd() -> str {
+        if this.initialCwd != "" { return this.initialCwd }
+        h = os.env("HOME")
+        if h != "" { return h }
+        uprof = os.env("USERPROFILE")
+        if uprof != "" { return uprof }
+        return os.cwd()
+    }
+
+    func recordCmdHistory(cmd: str) -> nil {
+        c2 = cmd.trim()
+        if c2 == "" { return }
+        for i in range(len(this.cmdHistory)) {
+            if this.cmdHistory[i] == c2 {
+                this.cmdHistory.remove(i)
+                break
+            }
+        }
+        this.cmdHistory.insert(0, c2)
+        if len(this.cmdHistory) > 128 { this.cmdHistory.pop() }
+        this.recordSessionEvent("cmd", c2)
+    }
+
+    func recordClipHistory(text: str) -> nil {
+        if text == "" { return }
+        for i in range(len(this.clipHistory)) {
+            if this.clipHistory[i].text == text {
+                this.clipHistory.remove(i)
+                break
+            }
+        }
+        sec = (time.nowMs() - this.sessionStartMs) / 1000
+        this.clipHistory.insert(0, TermClipEntry(text, "+" + str(sec) + "s"))
+        if len(this.clipHistory) > 32 { this.clipHistory.pop() }
+    }
+
+    func recordSessionEvent(kind: str, detail: str) -> nil {
+        bucket = (time.nowMs() - this.sessionStartMs) / 5000
+        if bucket != this.lastTimeBucket {
+            this.lastTimeBucket = bucket
+            this.sessionMem.append("[t+" + str(bucket * 5) + "s]\n")
+        }
+        this.sessionMem.append("  " + kind + ": " + detail + "\n")
+        if this.sessionMem.len() > 8192 {
+            cur = this.sessionMem.str()
+            cut = len(cur) - 6144
+            this.sessionMem = StrBuf()
+            this.sessionMem.append(cur.readN(cut, len(cur) - cut))
+        }
+    }
+
+    func autosuggestFor(prefix: str) -> str {
+        if len(prefix) < 2 { return "" }
+        for i in range(len(this.cmdHistory)) {
+            h = this.cmdHistory[i]
+            if len(h) > len(prefix) && h.startsWith(prefix) {
+                return h.readN(len(prefix), len(h) - len(prefix)).toStr()
+            }
+        }
+        return ""
+    }
+
+    func createPaneForShell(shellIdx: int, cols: int, rows: int, lazy: bool) -> TermPane {
+        idx = shellIdx
+        if idx < 0 || idx >= len(this.shells) { idx = this.defaultShell }
+        shName = "shell"
+        shCmd = ""
+        shIcon = 0
+        if idx >= 0 && idx < len(this.shells) {
+            shName = this.shells[idx].name
+            shCmd = this.shells[idx].command
+            shIcon = this.shells[idx].iconKind
+        }
+        t = this.curTheme()
+        pid = this.nextPaneId
+        this.nextPaneId += 1
+        p = TermPane(pid, shName, shIcon, idx, cols, rows, t.termFg, t.termBg, this.fontSize)
+        p.ptyLazy = lazy
+        if !lazy {
+            sid = this.pty.spawn(shCmd, this.resolveStartCwd())
+            p.sid = sid
+            if sid > 0 { this.pty.resize(sid, cols, rows) }
+        }
+        return p
+    }
+
+    func ensurePanePty(p: TermPane) -> nil {
+        if p.sid > 0 || !p.ptyLazy { return }
+        p.ptyLazy = false
+        shCmd = ""
+        if p.shellIdx >= 0 && p.shellIdx < len(this.shells) {
+            shCmd = this.shells[p.shellIdx].command
+        }
+        sid = this.pty.spawn(shCmd, this.resolveStartCwd())
+        p.sid = sid
+        if sid > 0 { this.pty.resize(sid, p.vt.cols, p.vt.rows) }
+    }
+
+    func createTabInWindow(win: TermWindow, shellIdx: int, cols: int, rows: int, lazy: bool) -> int {
+        if len(win.tabs) >= 256 { return -1 }
+        p = this.createPaneForShell(shellIdx, cols, rows, lazy)
+        tid = this.nextTabId
+        this.nextTabId += 1
+        tb = TermTab(tid, p.title, p.iconKind, p)
+        tIdx = len(win.tabs)
+        win.tabs.push(tb)
+        win.activeTab = tIdx
+        return tIdx
+    }
+
+    func runSearch(win: TermWindow) -> nil {
+        win.searchHits.clear()
+        win.searchCur = 0
+        q = win.searchInput.buf.toLower()
+        if q == "" { return }
+        po = win.activePaneObj()
+        if isNil(po) { return }
+        p = expect(po, "pane")
+        for r in range(p.vt.rows) {
+            txt = p.vt.visibleRowText(r).toLower()
+            pos = 0
+            while pos < len(txt) {
+                rest = txt.readN(pos, len(txt) - pos).toStr()
+                idx = rest.indexOf(q)
+                if idx < 0 { break }
+                c0 = pos + idx
+                win.searchHits.push(TermSearchHit(r, c0, c0 + len(q)))
+                pos = c0 + 1
+                if len(win.searchHits) >= 256 { return }
+            }
+        }
+    }
+
+    func handleAtCommand(win: TermWindow, rawCmd: str) -> nil {
+        cmd = rawCmd.trim()
+        if cmd == "@config" || cmd == "@agent-config" {
+            win.settingsOpen = true
+            return
+        }
+        if cmd == "@theme" {
+            if len(this.themes) > 0 {
+                nxt = (this.activeTheme + 1) % len(this.themes)
+                this.setThemeById(this.themes[nxt].id)
+            }
+            return
+        }
+        if cmd == "@new-tab" {
+            this.createTabInWindow(win, this.defaultShell, 100, 30, false)
+            return
+        }
+        if cmd == "@split-right" || cmd == "@split-down" {
+            tb = win.activeTabObj()
+            if !isNil(tb) {
+                t = expect(tb, "tab")
+                ax = 0
+                if cmd == "@split-down" { ax = 1 }
+                np = this.createPaneForShell(this.defaultShell, 60, 24, false)
+                t.splitPane(t.activePane, ax, np)
+                t.layout(0, 40, win.winW, win.winH - 40)
+            }
+            return
+        }
+        if cmd == "@clear" {
+            po = win.activePaneObj()
+            if !isNil(po) {
+                p = expect(po, "pane")
+                p.vt.feed("\x1b[2J\x1b[H")
+            }
+            return
+        }
+        if cmd == "@agent" || cmd.startsWith("@ ") {
+            if !this.agentEnabled {
+                this.agentConsentOpen = true
+                return
+            }
+            q = ""
+            if cmd.startsWith("@ ") { q = cmd.readN(2, len(cmd) - 2).toStr().trim() }
+            if q == "" {
+                this.agentHudOpen = true
+                this.agentHudTitle = "Agent (" + this.agentModelId + ")"
+                this.agentHudText = "Local agent active. Type `@ <question>` to query or run guarded terminal actions."
+                return
+            }
+            block = guardrailCheckCmd(q, this.guardBlockForce, this.guardBlockDrop, this.guardBlockNet)
+            if block != "" {
+                this.agentHudOpen = true
+                this.agentHudTitle = "Guardrail Blocked"
+                this.agentHudText = block
+                return
+            }
+            this.agentHudOpen = true
+            this.agentHudTitle = "Agent (" + this.agentModelId + ")"
+            this.agentHudText = "Analyzing with local model " + this.agentModelId + ":\n> " + q
+            this.recordSessionEvent("agent", q)
+        }
+    }
+}

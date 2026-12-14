@@ -1,0 +1,425 @@
+# upkit/src/native/win32_api.up - Pure up Win32, DWM, GDI, GDI+, IMM32, and Clipboard bindings
+
+import c
+
+# === Win64 Exact C ABI Structs ===
+
+@c.struct
+class WinPoint {
+    x: int32
+    y: int32
+}
+
+@c.struct
+class WinRect {
+    left: int32
+    top: int32
+    right: int32
+    bottom: int32
+}
+
+@c.struct
+class WinSize {
+    cx: int32
+    cy: int32
+}
+
+@c.struct
+class WinWndClassExW {
+    cbSize: uint32
+    style: uint32
+    lpfnWndProc: Ptr
+    cbClsExtra: int32
+    cbWndExtra: int32
+    hInstance: Ptr
+    hIcon: Ptr
+    hCursor: Ptr
+    hbrBackground: Ptr
+    lpszMenuName: Ptr
+    lpszClassName: Ptr
+    hIconSm: Ptr
+}
+
+@c.struct
+class WinMsg {
+    hwnd: Ptr
+    message: uint32
+    wParam: uint64
+    lParam: int64
+    time: uint32
+    pt: WinPoint
+}
+
+@c.struct
+class WinPaintStruct {
+    hdc: Ptr
+    fErase: int32
+    rcPaint: WinRect
+    fRestore: int32
+    fIncUpdate: int32
+    rgbReserved: array[uint8|32]
+}
+
+@c.struct
+class WinMargins {
+    cxLeftWidth: int32
+    cxRightWidth: int32
+    cyTopHeight: int32
+    cyBottomHeight: int32
+}
+
+@c.struct
+class WinTextMetricW {
+    tmHeight: int32
+    tmAscent: int32
+    tmDescent: int32
+    tmInternalLeading: int32
+    tmExternalLeading: int32
+    tmAveCharWidth: int32
+    tmMaxCharWidth: int32
+    tmWeight: int32
+    tmOverhang: int32
+    tmDigitizedAspectX: int32
+    tmDigitizedAspectY: int32
+    tmFirstChar: uint16
+    tmLastChar: uint16
+    tmDefaultChar: uint16
+    tmBreakChar: uint16
+    tmItalic: uint8
+    tmUnderlined: uint8
+    tmStruckOut: uint8
+    tmPitchAndFamily: uint8
+    tmCharSet: uint8
+}
+
+@c.struct
+class WinBitmapInfoHeader {
+    biSize: uint32
+    biWidth: int32
+    biHeight: int32
+    biPlanes: uint16
+    biBitCount: uint16
+    biCompression: uint32
+    biSizeImage: uint32
+    biXPelsPerMeter: int32
+    biYPelsPerMeter: int32
+    biClrUsed: uint32
+    biClrImportant: uint32
+}
+
+@c.struct
+class WinTrackMouseEvent {
+    cbSize: uint32
+    dwFlags: uint32
+    hwndTrack: Ptr
+    dwHoverTime: uint32
+}
+
+@c.struct
+class WinGdiplusStartupInput {
+    gdiplusVersion: uint32
+    debugEventCallback: Ptr
+    suppressBackgroundThread: int32
+    suppressExternalCodecs: int32
+}
+
+@c.struct
+class WinCompositionForm {
+    dwStyle: uint32
+    ptCurrentPos: WinPoint
+    rcArea: WinRect
+}
+
+# === kernel32.dll ===
+
+@c.extern(lib = "kernel32.dll", sym = "GetModuleHandleW")
+func wGetModuleHandleW(name: Ptr) -> Ptr
+
+@c.extern(lib = "kernel32.dll", sym = "GlobalAlloc")
+func wGlobalAlloc(flags: uint32, bytes: uint64) -> Ptr
+
+@c.extern(lib = "kernel32.dll", sym = "GlobalLock")
+func wGlobalLock(hMem: Ptr) -> Ptr
+
+@c.extern(lib = "kernel32.dll", sym = "GlobalUnlock")
+func wGlobalUnlock(hMem: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "GlobalFree")
+func wGlobalFree(hMem: Ptr) -> Ptr
+
+@c.extern(lib = "kernel32.dll", sym = "GlobalSize")
+func wGlobalSize(hMem: Ptr) -> uint64
+
+@c.extern(lib = "kernel32.dll", sym = "GetTickCount64")
+func wGetTickCount64() -> uint64
+
+# === user32.dll ===
+
+@c.extern(lib = "user32.dll", sym = "RegisterClassExW")
+func wRegisterClassExW(wc: Ptr) -> uint16
+
+@c.extern(lib = "user32.dll", sym = "CreateWindowExW")
+func wCreateWindowExW(exStyle: uint32, cls: Ptr, title: Ptr, style: uint32, x: int32, y: int32, w: int32, h: int32, parent: Ptr, menu: Ptr, inst: Ptr, param: Ptr) -> Ptr
+
+@c.extern(lib = "user32.dll", sym = "DestroyWindow")
+func wDestroyWindow(hwnd: Ptr) -> int32
+
+@c.extern(lib = "user32.dll", sym = "ShowWindow")
+func wShowWindow(hwnd: Ptr, cmd: int32) -> int32
+
+@c.extern(lib = "user32.dll", sym = "UpdateWindow")
+func wUpdateWindow(hwnd: Ptr) -> int32
+
+@c.extern(lib = "user32.dll", sym = "SetWindowPos")
+func wSetWindowPos(hwnd: Ptr, after: Ptr, x: int32, y: int32, cx: int32, cy: int32, flags: uint32) -> int32
+
+@c.extern(lib = "user32.dll", sym = "GetClientRect")
+func wGetClientRect(hwnd: Ptr, rect: Ptr) -> int32
+
+@c.extern(lib = "user32.dll", sym = "GetWindowRect")
+func wGetWindowRect(hwnd: Ptr, rect: Ptr) -> int32
+
+@c.extern(lib = "user32.dll", sym = "ScreenToClient")
+func wScreenToClient(hwnd: Ptr, pt: Ptr) -> int32
+
+@c.extern(lib = "user32.dll", sym = "InvalidateRect")
+func wInvalidateRect(hwnd: Ptr, rect: Ptr, erase: int32) -> int32
+
+@c.extern(lib = "user32.dll", sym = "BeginPaint")
+func wBeginPaint(hwnd: Ptr, ps: Ptr) -> Ptr
+
+@c.extern(lib = "user32.dll", sym = "EndPaint")
+func wEndPaint(hwnd: Ptr, ps: Ptr) -> int32
+
+@c.extern(lib = "user32.dll", sym = "GetDC")
+func wGetDC(hwnd: Ptr) -> Ptr
+
+@c.extern(lib = "user32.dll", sym = "ReleaseDC")
+func wReleaseDC(hwnd: Ptr, hdc: Ptr) -> int32
+
+@c.extern(lib = "user32.dll", sym = "DefWindowProcW")
+func wDefWindowProcW(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64
+
+@c.extern(lib = "user32.dll", sym = "GetMessageW")
+func wGetMessageW(msg: Ptr, hwnd: Ptr, minF: uint32, maxF: uint32) -> int32
+
+@c.extern(lib = "user32.dll", sym = "PeekMessageW")
+func wPeekMessageW(msg: Ptr, hwnd: Ptr, minF: uint32, maxF: uint32, rem: uint32) -> int32
+
+@c.extern(lib = "user32.dll", sym = "TranslateMessage")
+func wTranslateMessage(msg: Ptr) -> int32
+
+@c.extern(lib = "user32.dll", sym = "DispatchMessageW")
+func wDispatchMessageW(msg: Ptr) -> int64
+
+@c.extern(lib = "user32.dll", sym = "PostMessageW")
+func wPostMessageW(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int32
+
+@c.extern(lib = "user32.dll", sym = "SendMessageW")
+func wSendMessageW(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64
+
+@c.extern(lib = "user32.dll", sym = "PostQuitMessage")
+func wPostQuitMessage(code: int32) -> nil
+
+@c.extern(lib = "user32.dll", sym = "SetTimer")
+func wSetTimer(hwnd: Ptr, id: uint64, elapse: uint32, cb: Ptr) -> uint64
+
+@c.extern(lib = "user32.dll", sym = "KillTimer")
+func wKillTimer(hwnd: Ptr, id: uint64) -> int32
+
+@c.extern(lib = "user32.dll", sym = "LoadCursorW")
+func wLoadCursorW(inst: Ptr, name: Ptr) -> Ptr
+
+@c.extern(lib = "user32.dll", sym = "LoadIconW")
+func wLoadIconW(inst: Ptr, name: Ptr) -> Ptr
+
+@c.extern(lib = "user32.dll", sym = "SetCapture")
+func wSetCapture(hwnd: Ptr) -> Ptr
+
+@c.extern(lib = "user32.dll", sym = "ReleaseCapture")
+func wReleaseCapture() -> int32
+
+@c.extern(lib = "user32.dll", sym = "TrackMouseEvent")
+func wTrackMouseEvent(tme: Ptr) -> int32
+
+@c.extern(lib = "user32.dll", sym = "GetKeyState")
+func wGetKeyState(vk: int32) -> int16
+
+@c.extern(lib = "user32.dll", sym = "IsZoomed")
+func wIsZoomed(hwnd: Ptr) -> int32
+
+@c.extern(lib = "user32.dll", sym = "GetSystemMetrics")
+func wGetSystemMetrics(idx: int32) -> int32
+
+@c.extern(lib = "user32.dll", sym = "SetWindowLongPtrW")
+func wSetWindowLongPtrW(hwnd: Ptr, idx: int32, val: int64) -> int64
+
+@c.extern(lib = "user32.dll", sym = "GetWindowLongPtrW")
+func wGetWindowLongPtrW(hwnd: Ptr, idx: int32) -> int64
+
+@c.extern(lib = "user32.dll", sym = "FillRect")
+func wFillRect(hdc: Ptr, rect: Ptr, brush: Ptr) -> int32
+
+@c.extern(lib = "user32.dll", sym = "DrawTextW")
+func wDrawTextW(hdc: Ptr, txt: Ptr, n: int32, rect: Ptr, fmt: uint32) -> int32
+
+@c.extern(lib = "user32.dll", sym = "OpenClipboard")
+func wOpenClipboard(hwnd: Ptr) -> int32
+
+@c.extern(lib = "user32.dll", sym = "CloseClipboard")
+func wCloseClipboard() -> int32
+
+@c.extern(lib = "user32.dll", sym = "EmptyClipboard")
+func wEmptyClipboard() -> int32
+
+@c.extern(lib = "user32.dll", sym = "GetClipboardData")
+func wGetClipboardData(fmt: uint32) -> Ptr
+
+@c.extern(lib = "user32.dll", sym = "SetClipboardData")
+func wSetClipboardData(fmt: uint32, hMem: Ptr) -> Ptr
+
+@c.extern(lib = "user32.dll", sym = "IsClipboardFormatAvailable")
+func wIsClipboardFormatAvailable(fmt: uint32) -> int32
+
+@c.extern(lib = "user32.dll", sym = "SetProcessDpiAwarenessContext")
+func wSetProcessDpiAware(ctx: int64) -> int32
+
+# === gdi32.dll & msimg32.dll ===
+
+@c.extern(lib = "gdi32.dll", sym = "CreateCompatibleDC")
+func wCreateCompatibleDC(hdc: Ptr) -> Ptr
+
+@c.extern(lib = "gdi32.dll", sym = "DeleteDC")
+func wDeleteDC(hdc: Ptr) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "CreateCompatibleBitmap")
+func wCreateCompatibleBitmap(hdc: Ptr, w: int32, h: int32) -> Ptr
+
+@c.extern(lib = "gdi32.dll", sym = "CreateDIBSection")
+func wCreateDIBSection(hdc: Ptr, bmi: Ptr, usage: uint32, bitsOut: Ptr, hSec: Ptr, off: uint32) -> Ptr
+
+@c.extern(lib = "gdi32.dll", sym = "SelectObject")
+func wSelectObject(hdc: Ptr, obj: Ptr) -> Ptr
+
+@c.extern(lib = "gdi32.dll", sym = "DeleteObject")
+func wDeleteObject(obj: Ptr) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "GetStockObject")
+func wGetStockObject(idx: int32) -> Ptr
+
+@c.extern(lib = "gdi32.dll", sym = "CreateSolidBrush")
+func wCreateSolidBrush(color: uint32) -> Ptr
+
+@c.extern(lib = "gdi32.dll", sym = "CreatePen")
+func wCreatePen(style: int32, width: int32, color: uint32) -> Ptr
+
+@c.extern(lib = "gdi32.dll", sym = "MoveToEx")
+func wMoveToEx(hdc: Ptr, x: int32, y: int32, pt: Ptr) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "LineTo")
+func wLineTo(hdc: Ptr, x: int32, y: int32) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "Rectangle")
+func wRectangle(hdc: Ptr, l: int32, t: int32, r: int32, b: int32) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "RoundRect")
+func wRoundRect(hdc: Ptr, l: int32, t: int32, r: int32, b: int32, rw: int32, rh: int32) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "CreateRoundRectRgn")
+func wCreateRoundRectRgn(l: int32, t: int32, r: int32, b: int32, rw: int32, rh: int32) -> Ptr
+
+@c.extern(lib = "gdi32.dll", sym = "SelectClipRgn")
+func wSelectClipRgn(hdc: Ptr, hrgn: Ptr) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "BitBlt")
+func wBitBlt(dst: Ptr, x: int32, y: int32, w: int32, h: int32, src: Ptr, sx: int32, sy: int32, rop: uint32) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "StretchBlt")
+func wStretchBlt(dst: Ptr, dx: int32, dy: int32, dw: int32, dh: int32, src: Ptr, sx: int32, sy: int32, sw: int32, sh: int32, rop: uint32) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "SetStretchBltMode")
+func wSetStretchBltMode(hdc: Ptr, mode: int32) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "SetBkMode")
+func wSetBkMode(hdc: Ptr, mode: int32) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "SetTextColor")
+func wSetTextColor(hdc: Ptr, color: uint32) -> uint32
+
+@c.extern(lib = "gdi32.dll", sym = "TextOutW")
+func wTextOutW(hdc: Ptr, x: int32, y: int32, txt: Ptr, n: int32) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "CreateFontW")
+func wCreateFontW(h: int32, w: int32, esc: int32, ori: int32, wt: int32, it: uint32, ul: uint32, st: uint32, cs: uint32, op: uint32, cp: uint32, q: uint32, paf: uint32, face: Ptr) -> Ptr
+
+@c.extern(lib = "gdi32.dll", sym = "GetTextMetricsW")
+func wGetTextMetricsW(hdc: Ptr, tm: Ptr) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "GetTextExtentPoint32W")
+func wGetTextExtentPoint32W(hdc: Ptr, txt: Ptr, n: int32, sz: Ptr) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "SetDIBitsToDevice")
+func wSetDIBitsToDevice(hdc: Ptr, dx: int32, dy: int32, w: uint32, h: uint32, sx: int32, sy: int32, startScan: uint32, lines: uint32, bits: Ptr, bmi: Ptr, usage: uint32) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "StretchDIBits")
+func wStretchDIBits(hdc: Ptr, dx: int32, dy: int32, dw: int32, dh: int32, sx: int32, sy: int32, sw: int32, sh: int32, bits: Ptr, bmi: Ptr, usage: uint32, rop: uint32) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "GetDIBits")
+func wGetDIBits(hdc: Ptr, hbmp: Ptr, start: uint32, lines: uint32, bits: Ptr, bmi: Ptr, usage: uint32) -> int32
+
+@c.extern(lib = "msimg32.dll", sym = "AlphaBlend")
+func wAlphaBlend(dst: Ptr, dx: int32, dy: int32, dw: int32, dh: int32, src: Ptr, sx: int32, sy: int32, sw: int32, sh: int32, blendFn: uint32) -> int32
+
+# === dwmapi.dll ===
+
+@c.extern(lib = "dwmapi.dll", sym = "DwmExtendFrameIntoClientArea")
+func wDwmExtendFrame(hwnd: Ptr, margins: Ptr) -> int32
+
+@c.extern(lib = "dwmapi.dll", sym = "DwmSetWindowAttribute")
+func wDwmSetWinAttr(hwnd: Ptr, attr: uint32, val: Ptr, sz: uint32) -> int32
+
+# === imm32.dll ===
+
+@c.extern(lib = "imm32.dll", sym = "ImmGetContext")
+func wImmGetContext(hwnd: Ptr) -> Ptr
+
+@c.extern(lib = "imm32.dll", sym = "ImmReleaseContext")
+func wImmReleaseContext(hwnd: Ptr, himc: Ptr) -> int32
+
+@c.extern(lib = "imm32.dll", sym = "ImmGetCompositionStringW")
+func wImmGetCompStrW(himc: Ptr, idx: uint32, buf: Ptr, len: uint32) -> int32
+
+@c.extern(lib = "imm32.dll", sym = "ImmSetCompositionWindow")
+func wImmSetCompWin(himc: Ptr, form: Ptr) -> int32
+
+# === gdiplus.dll (Flat C API for PNG/JPG/BMP/GIF/WebP decoding) ===
+
+@c.extern(lib = "gdiplus.dll", sym = "GdiplusStartup")
+func wGdipStartup(tokenOut: Ptr, inp: Ptr, out: Ptr) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipCreateBitmapFromFile")
+func wGdipBitmapFromFile(fname: Ptr, bmpOut: Ptr) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipCreateHBITMAPFromBitmap")
+func wGdipCreateHBmp(bmp: Ptr, hbmpOut: Ptr, bgArgb: uint32) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipGetImageWidth")
+func wGdipImageWidth(img: Ptr, wOut: Ptr) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipGetImageHeight")
+func wGdipImageHeight(img: Ptr, hOut: Ptr) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipDisposeImage")
+func wGdipDisposeImage(img: Ptr) -> int32
+
+# === shell32.dll ===
+
+@c.extern(lib = "shell32.dll", sym = "ShellExecuteW")
+func wShellExecuteW(hwnd: Ptr, op: Ptr, file: Ptr, params: Ptr, dir: Ptr, show: int32) -> Ptr
+
+func rgbToCref(rgb: int) -> int {
+    r = (rgb >> 16) & 255
+    g = (rgb >> 8) & 255
+    b = rgb & 255
+    return r | (g << 8) | (b << 16)
+}

@@ -1,0 +1,341 @@
+# upkit/tests/native_term_state_test.up - Unit and integration tests for pure-up VT100, split tree, image scanner, @ commands, and native Linux GUI smoke test
+
+import file
+import path
+import os
+import c
+import NativePtyManager from src.native.pty_native
+import TermAppState, TermWindow, TermVt, TermTextInput, parseHexColor, ansi256Color, classifyProceduralGlyph, boxDrawingMask, trimImagePathToken, extractYouTubeVideoId, scanLineForImages, scanRowForImages, scanRowColors, computeRowLayout, detectCodeRefOnRow, writeRgbaPng, buildAtCompletions, guardrailCheckCmd, encodeUtf8Cp from src.native.term_state
+import CodePreviewCache, tokenizeCodeLine, synKeyword, synComment from src.native.syntax
+import mediaKindFromPath, inspectMediaFile, formatByteSize, formatDurationSec from src.native.media_preview
+import linuxSmokeTest from src.native.linux_gui
+
+test "pure-up VT100 SGR, Bracketed Paste, REP, scrollback pinning, and Unicode wide chars" {
+    vt = TermVt(80, 10, 0xF4F4F5, 0x0B0B0C)
+    vt.feed("\x1b[?2004h")
+    assertTrue(vt.bracketedPaste)
+    vt.feed("\x1b[38;2;255;128;0mHello 한글\x1b[0m\r\n")
+    assertTrue(vt.liveRowText(0).contains("Hello"))
+    assertTrue(vt.liveRowText(0).contains("한글"))
+
+    # CSI b (REP) and procedural glyph classification
+    vt.feed("█\x1b[4b\r\n")
+    assertEq(classifyProceduralGlyph(0x2588), 1)
+    assertEq(classifyProceduralGlyph(0x250C), 2)
+    assertEq(classifyProceduralGlyph(0x28FF), 3)
+    assertEq(classifyProceduralGlyph(65), 0)
+    assertTrue(boxDrawingMask(0x2500) == 3)
+    assertEq(parseHexColor("#FF8000", 0), 0xFF8000)
+    assertTrue(ansi256Color(196) > 0)
+    assertEq(encodeUtf8Cp(0xD55C), "한")
+
+    # Scrollback pinning during live output animations
+    for i in range(25) {
+        vt.feed("row_" + str(i) + "\r\n")
+    }
+    assertTrue(len(vt.scrollback) >= 15)
+    vt.scrollOffset = 5
+    vt.feed("live_spinner_frame\r\n")
+    assertGe(vt.scrollOffset, 5)
+    vt.resize(100, 20)
+    assertEq(vt.cols, 100)
+    assertEq(vt.rows, 20)
+}
+
+test "pure-up recursive binary split tree, image scanner with Korean postpositions, @ IntelliSense, and guardrails" {
+    pty = NativePtyManager()
+    app = TermAppState(pty)
+    app.addThemeSpec("mono-dark|Up Dark|dark|#0B0B0C|#141416|#1D1D20|#27272B|#F4F4F5|#A1A1AA|#0B0B0C|#F4F4F5")
+    app.addThemeSpec("mono-light|Up Light|light|#FFFFFF|#FAFAFA|#F4F4F5|#E4E4E7|#0A0A0A|#52525B|#FFFFFF|#0A0A0A")
+    app.addShellSpec("sh|POSIX sh|/bin/sh|0|1")
+    app.addShellSpec("bash|Bash|/bin/bash|0|0")
+
+    win = TermWindow(1, 1000, 600)
+    app.windows.push(win)
+    app.createTabInWindow(win, 0, 80, 24, true)
+    tb = expect(win.activeTabObj(), "tab")
+    assertEq(tb.livePaneCount(), 1)
+
+    # Split down 3 times, then split right on pane 2 -> preserves [row0][row1][row2: col0|col1][row3]
+    p1 = app.createPaneForShell(0, 80, 12, true)
+    p2 = app.createPaneForShell(0, 80, 12, true)
+    p3 = app.createPaneForShell(0, 80, 12, true)
+    tb.splitPane(0, 1, p1)
+    tb.splitPane(1, 1, p2)
+    tb.splitPane(2, 1, p3)
+    p2r = app.createPaneForShell(0, 40, 12, true)
+    tb.splitPane(2, 0, p2r)
+    tb.layout(0, 40, 1000, 560)
+    assertEq(tb.livePaneCount(), 5)
+    # Pane 2 and its right sibling p2r share identical Y and height!
+    assertEq(tb.panes[2].rectY, tb.panes[4].rectY)
+    assertEq(tb.panes[2].rectH, tb.panes[4].rectH)
+    assertTrue(tb.panes[4].rectX > tb.panes[2].rectX)
+    assertFalse(tb.closePane(4))
+    assertEq(tb.livePaneCount(), 4)
+
+    # Image path scanner: pure image line vs mixed text + Korean postposition
+    img1 = path.join(file.tempDir(), "upkit_scan_1.png")
+    img2 = path.join(file.tempDir(), "upkit_scan_2.jpg")
+    file.writeAll(img1, "PNG")
+    file.writeAll(img2, "JPG")
+    sPure = scanLineForImages(img1 + "," + img2, list<str>())
+    assertTrue(sPure.isPurePathLine)
+    assertEq(len(sPure.paths), 2)
+
+    sMixed = scanLineForImages("파일은 " + img1 + ", " + img2 + "에서 확인 가능합니다.", list<str>())
+    assertFalse(sMixed.isPurePathLine)
+    assertEq(len(sMixed.paths), 2)
+    assertEq(trimImagePathToken(img2 + "에서"), img2)
+    file.remove(img1)
+    file.remove(img2)
+
+    # @ IntelliSense, autosuggestion, text input, and guardrails
+    opts = buildAtCompletions("@co")
+    assertTrue(len(opts) >= 1)
+    assertEq(opts[0].cmd, "@config")
+    app.recordCmdHistory("git status --short")
+    assertEq(app.autosuggestFor("git st"), "atus --short")
+    assertTrue(guardrailCheckCmd("rm -rf /tmp/x", true, true, false) != "")
+    assertEq(guardrailCheckCmd("tail -f app.log", true, true, false), "")
+    assertTrue(guardrailCheckCmd("DROP TABLE users", true, true, false) != "")
+
+    ti = TermTextInput()
+    ti.insertText("hello")
+    ti.moveLeft(false)
+    ti.backspace()
+    assertEq(ti.buf, "helo")
+    ti.selectAll()
+    ti.insertText("ok")
+    assertEq(ti.buf, "ok")
+
+    # Config persistence round-trip
+    tmpCfg = path.join(file.tempDir(), "upkit_prefs_test_" + str(os.pid()) + ".json")
+    app.configPath = tmpCfg
+    app.defaultShell = 1
+    assertEq(app.setThemeById("mono-light"), 0)
+    raw = file.readAll(tmpCfg)
+    assertTrue(raw.contains("\"defaultShellId\":\"bash\""))
+    assertTrue(raw.contains("\"themeId\":\"mono-light\""))
+    file.remove(tmpCfg)
+    app.shutdownAll()
+}
+
+test "pure-up Linux GTK3+Cairo+POSIX PTY native smoke test" {
+    pty = NativePtyManager()
+    app = TermAppState(pty)
+    app.addThemeSpec("mono-dark|Up Dark|dark|#0B0B0C|#141416|#1D1D20|#27272B|#F4F4F5|#A1A1AA|#0B0B0C|#F4F4F5")
+    app.addShellSpec("sh|POSIX sh|/bin/sh|0|1")
+    rc = linuxSmokeTest(app)
+    assertEq(rc, 0)
+}
+
+test "interactive shell VT100: DECSTBM scroll region, alt screen, Kitty CSI prefix, DCS/APC skip, OSC 7" {
+    vt = TermVt(80, 10, 0xF4F4F5, 0x0B0B0C)
+    vt.feed("MAIN_SCREEN_LINE")
+    # Enter alt screen (?1049h), draw pinned top bar (row 0) and bottom bar (row 9), set scroll region 2..9
+    vt.feed("\x1b[?1049h")
+    assertTrue(vt.inAltScreen)
+    vt.feed("\x1b[1;1HTOP_BAR")
+    vt.feed("\x1b[10;1HBOTTOM_BAR")
+    vt.feed("\x1b[2;9r")
+    vt.feed("\x1b[9;1H")
+    for i in range(12) {
+        vt.feed("body_" + str(i) + "\r\n")
+    }
+    # Top and bottom bars must remain completely intact!
+    assertEq(vt.liveRowText(0), "TOP_BAR")
+    assertEq(vt.liveRowText(9), "BOTTOM_BAR")
+
+    # Kitty keyboard protocol (>1u, =1u, <u) must NOT restore saved cursor
+    vt.feed("\x1b[5;10H")
+    vt.feed("\x1b[>1u\x1b[=1u\x1b[<u\x1b[>4;2m")
+    assertEq(vt.curRow, 4)
+    assertEq(vt.curCol, 9)
+
+    # DCS and APC payloads must be consumed silently without leaking to screen
+    vt.feed("\x1bP+q436f\x1b\\\x1b_Ghello\x1b\\OK")
+    assertTrue(vt.liveRowText(4).contains("OK"))
+    assertFalse(vt.liveRowText(4).contains("436f"))
+    assertFalse(vt.liveRowText(4).contains("Ghello"))
+
+    # Synchronized output (?2026h/l) and OSC 7 CWD
+    vt.feed("\x1b[?2026h")
+    assertTrue(vt.syncUpdate)
+    vt.feed("\x1b[?2026l")
+    assertFalse(vt.syncUpdate)
+    vt.feed("\x1b]7;file://localhost/tmp/my%20dir\x07")
+    assertEq(vt.cwd, "/tmp/my dir")
+
+    # Exit alt screen restores original main buffer
+    vt.feed("\x1b[?1049l")
+    assertFalse(vt.inAltScreen)
+    assertEq(vt.liveRowText(0), "MAIN_SCREEN_LINE")
+}
+
+test "CSS color swatches, 10-line syntax-highlighted code preview, Korean cell-column image scan, and PNG writer" {
+    # 1. CSS Color Swatch scanner
+    vt = TermVt(100, 10, 0xF4F4F5, 0x0B0B0C)
+    vt.feed("a #333 #123456 #ff008880 rgb(1,2,3) rgba(0, 4, 5, .6) #include\r\n")
+    sw = scanRowColors(vt.visibleRow(0))
+    assertEq(len(sw), 5)
+    assertEq(sw[0].r, 51)
+    assertEq(sw[1].r, 0x12)
+    assertEq(sw[1].g, 0x34)
+    assertEq(sw[1].b, 0x56)
+    assertEq(sw[2].a, 0x80)
+    assertEq(sw[3].r, 1)
+    assertEq(sw[3].g, 2)
+    assertEq(sw[3].b, 3)
+    assertEq(sw[4].r, 0)
+    assertEq(sw[4].g, 4)
+    assertEq(sw[4].b, 5)
+    assertTrue(sw[4].a >= 150 && sw[4].a <= 156)
+    lay = computeRowLayout(vt.visibleRow(0), 10, 8, 18)
+    assertEq(len(lay.swatchX), 5)
+    assertTrue(lay.colX[sw[0].colStart] > 10 + sw[0].colStart * 8)
+
+    # 2. Pure-up RGBA PNG writer + Korean cell-column scanRowForImages
+    tmpPng = path.join(file.tempDir(), "upkit_clip_writer_test_" + str(os.pid()) + ".png")
+    buf = c.alloc(4 * 4 * 4)
+    p = buf.ptr()
+    for i in range(16) {
+        p.writeU8(i * 4 + 0, 59)
+        p.writeU8(i * 4 + 1, 130)
+        p.writeU8(i * 4 + 2, 246)
+        p.writeU8(i * 4 + 3, 255)
+    }
+    assertTrue(writeRgbaPng(tmpPng, p, 4, 4))
+    assertTrue(file.exists(tmpPng))
+    vt2 = TermVt(120, 6, 0xF4F4F5, 0x0B0B0C)
+    vt2.feed("한글 " + tmpPng + "에서 확인\r\n")
+    vt2.feed(tmpPng + "\r\n")
+    scMixed = scanRowForImages(vt2.visibleRow(0), list<str>())
+    assertFalse(scMixed.isPurePathLine)
+    assertEq(len(scMixed.paths), 1)
+    # "한글 " occupies 5 terminal columns (2 + 2 + 1), NOT 7 UTF-8 bytes!
+    assertEq(scMixed.c0s[0], 5)
+    scPure = scanRowForImages(vt2.visibleRow(1), list<str>())
+    assertTrue(scPure.isPurePathLine)
+    assertEq(len(scPure.paths), 1)
+    file.remove(tmpPng)
+
+    # 3. Code-line hover detection & 10-line syntax-highlighted snippet preview
+    tmpCode = path.join(file.tempDir(), "upkit_preview_test_" + str(os.pid()) + ".c")
+    sb = StrBuf()
+    sb.append("// test header comment\n")
+    for ln in range(2, 26) {
+        sb.append("static int fn_" + str(ln) + "(int x) { return x + " + str(ln) + "; }\n")
+    }
+    file.writeAll(tmpCode, sb.str())
+    vt3 = TermVt(140, 6, 0xF4F4F5, 0x0B0B0C)
+    vt3.feed("see " + tmpCode + ":1-20 now\r\n")
+    ref = detectCodeRefOnRow(vt3.visibleRow(0), 6, "", "", list<str>())
+    assertFalse(isNil(ref))
+    r = expect(ref, "code ref")
+    assertEq(r.line0, 1)
+    assertEq(r.line1, 20)
+    cc = CodePreviewCache()
+    snOpt = cc.loadSnippet(r.resolvedPath, r.line0, r.line1)
+    assertFalse(isNil(snOpt))
+    sn = expect(snOpt, "snippet")
+    assertEq(sn.lang.id, "c")
+    assertEq(len(sn.lines), 10)
+    assertEq(sn.truncatedMore, 10)
+    tok0 = tokenizeCodeLine(sn.lang, sn.lines[0], false)
+    assertTrue(len(tok0.spans) >= 1 && tok0.spans[0].kind == synComment())
+    tok1 = tokenizeCodeLine(sn.lang, sn.lines[1], false)
+    assertTrue(len(tok1.spans) >= 1 && tok1.spans[0].kind == synKeyword())
+    file.remove(tmpCode)
+}
+
+test "YouTube URL inline and mixed-line preview detection across watch, youtu.be, shorts, and shell escapes" {
+    assertEq(extractYouTubeVideoId("https://www.youtube.com/watch?v=6ABXIjC53JI"), "6ABXIjC53JI")
+    assertEq(extractYouTubeVideoId("https://www.youtube.com/watch\\?v\\=6ABXIjC53JI"), "6ABXIjC53JI")
+    assertEq(extractYouTubeVideoId("https://youtu.be/6ABXIjC53JI?si=abc123"), "6ABXIjC53JI")
+    assertEq(extractYouTubeVideoId("https://www.youtube.com/shorts/6ABXIjC53JI"), "6ABXIjC53JI")
+    assertEq(extractYouTubeVideoId("https://youtu.be/6ABXIjC53JI에서"), "6ABXIjC53JI")
+    assertEq(extractYouTubeVideoId("https://example.com/not-youtube"), "")
+
+    # Pure YouTube URL line -> inline preview chip enabled
+    sPure = scanLineForImages("https://www.youtube.com/watch?v=6ABXIjC53JI", list<str>())
+    assertTrue(sPure.isPurePathLine)
+    assertEq(len(sPure.ytIds), 1)
+    assertEq(sPure.ytIds[0], "6ABXIjC53JI")
+    assertEq(sPure.urls[0], "https://www.youtube.com/watch?v=6ABXIjC53JI")
+
+    # Mixed prompt/text + YouTube URL line -> clickable underlined link + hover card (zero line shift)
+    sMixed = scanLineForImages("echo https://www.youtube.com/watch\\?v\\=6ABXIjC53JI", list<str>())
+    assertFalse(sMixed.isPurePathLine)
+    assertEq(len(sMixed.ytIds), 1)
+    assertEq(sMixed.ytIds[0], "6ABXIjC53JI")
+}
+
+test "universal media and document preview: audio WAV waveform, PDF metadata, ZIP listing, CSV/MD docs, video, and web URLs" {
+    assertEq(mediaKindFromPath("clip.mp3"), "audio")
+    assertEq(mediaKindFromPath("demo.mp4"), "video")
+    assertEq(mediaKindFromPath("spec.pdf"), "pdf")
+    assertEq(mediaKindFromPath("bundle.zip"), "archive")
+    assertEq(mediaKindFromPath("notes.md"), "doc")
+    assertEq(mediaKindFromPath("table.csv"), "doc")
+    assertEq(formatByteSize(1536), "1.5 KB")
+    assertEq(formatDurationSec(194), "3:14")
+
+    # 1. Real WAV audio fixture (44100Hz 16-bit mono, 1 second = 88200 bytes PCM)
+    wavPath = path.join(file.tempDir(), "upkit_aud_" + str(os.pid()) + ".wav")
+    wbs = list<int>()
+    # "RIFF" + size + "WAVE" + "fmt " + 16 + PCM(1) + ch(1) + 44100 + byteRate(88200) + align(2) + bits(16) + "data" + 88200
+    hdr = [82, 73, 70, 70, 124, 88, 1, 0, 87, 65, 86, 69, 102, 109, 116, 32, 16, 0, 0, 0, 1, 0, 1, 0, 68, 172, 0, 0, 136, 88, 1, 0, 2, 0, 16, 0, 100, 97, 116, 97, 136, 88, 1, 0]
+    for i in range(len(hdr)) { wbs.push(hdr[i]) }
+    for i in range(256) { wbs.push((i * 17) & 255); wbs.push((i * 7) & 127) }
+    assertTrue(file.writeByteList(wavPath, wbs))
+    audInfo = inspectMediaFile("audio", wavPath, 10)
+    assertEq(audInfo.badge, "WAV")
+    assertEq(audInfo.durationSec, 1)
+    assertTrue(audInfo.metaLine.contains("44 kHz Mono"))
+    assertEq(len(audInfo.waveform), 28)
+    sAud = scanLineForImages(wavPath, list<str>())
+    assertTrue(sAud.isPurePathLine)
+    assertEq(sAud.kinds[0], "audio")
+    file.remove(wavPath)
+
+    # 2. Real PDF fixture with version, 2 pages, Title, and Author
+    pdfPath = path.join(file.tempDir(), "upkit_doc_" + str(os.pid()) + ".pdf")
+    pdfSrc = "%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Count 2 >> endobj\n3 0 obj << /Type /Page >> endobj\n4 0 obj << /Type /Page >> endobj\n5 0 obj << /Title (Architecture Spec) /Author (upkit) >> endobj\n%%EOF\n"
+    file.writeAll(pdfPath, pdfSrc)
+    pdfInfo = inspectMediaFile("pdf", pdfPath, 10)
+    assertEq(pdfInfo.badge, "PDF")
+    assertEq(pdfInfo.pageCount, 2)
+    assertTrue(pdfInfo.metaLine.contains("PDF 1.7"))
+    assertTrue(pdfInfo.metaLine.contains("2 pages"))
+    assertTrue(pdfInfo.lines[0].contains("Architecture Spec"))
+    sPdfMixed = scanLineForImages("보고서는 " + pdfPath + "에서 확인하세요.", list<str>())
+    assertFalse(sPdfMixed.isPurePathLine)
+    assertEq(sPdfMixed.kinds[0], "pdf")
+    file.remove(pdfPath)
+
+    # 3. Real ZIP archive fixture (PK\x03\x04 local header)
+    zipPath = path.join(file.tempDir(), "upkit_arc_" + str(os.pid()) + ".zip")
+    zbs = [80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 5, 0, 0, 0, 9, 0, 0, 0, 104, 101, 108, 108, 111, 46, 116, 120, 116, 119, 111, 114, 108, 100]
+    assertTrue(file.writeByteList(zipPath, zbs))
+    zipInfo = inspectMediaFile("archive", zipPath, 10)
+    assertEq(zipInfo.badge, "ZIP")
+    assertEq(zipInfo.totalItems, 1)
+    assertTrue(zipInfo.lines[0].contains("hello.txt"))
+    file.remove(zipPath)
+
+    # 4. CSV document preview + general HTTP URL detection
+    csvPath = path.join(file.tempDir(), "upkit_tbl_" + str(os.pid()) + ".csv")
+    file.writeAll(csvPath, "name,role,score\nalice,eng,98\nbob,design,95\n")
+    csvInfo = inspectMediaFile("doc", csvPath, 10)
+    assertEq(csvInfo.badge, "CSV")
+    assertEq(csvInfo.totalItems, 3)
+    assertTrue(csvInfo.lines[0].contains("name  |  role  |  score"))
+    file.remove(csvPath)
+
+    sWeb = scanLineForImages("Docs at https://github.com/KennethanCeyer/up now", list<str>())
+    assertFalse(sWeb.isPurePathLine)
+    assertEq(len(sWeb.kinds), 1)
+    assertEq(sWeb.kinds[0], "url")
+    assertEq(sWeb.urls[0], "https://github.com/KennethanCeyer/up")
+}

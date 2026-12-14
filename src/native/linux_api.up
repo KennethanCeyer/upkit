@@ -1,0 +1,334 @@
+# upkit/src/native/linux_api.up - Pure up GTK3, GDK3, Cairo, Pango, and gdk-pixbuf bindings
+
+import c
+
+# === GDK Event Structs (exact Linux x86-64 ABI offsets) ===
+
+@c.struct
+class GdkRect {
+    x: int32
+    y: int32
+    width: int32
+    height: int32
+}
+
+@c.struct
+class GdkEventKey {
+    evType: int32
+    window: Ptr
+    sendEvent: int8
+    time: uint32
+    state: uint32
+    keyval: uint32
+    length: int32
+    strPtr: Ptr
+    hwKeycode: uint16
+    group: uint8
+}
+
+@c.struct
+class GdkEventButton {
+    evType: int32
+    window: Ptr
+    sendEvent: int8
+    time: uint32
+    x: float64
+    y: float64
+    axes: Ptr
+    state: uint32
+    button: uint32
+}
+
+@c.struct
+class GdkEventMotion {
+    evType: int32
+    window: Ptr
+    sendEvent: int8
+    time: uint32
+    x: float64
+    y: float64
+    axes: Ptr
+    state: uint32
+}
+
+@c.struct
+class GdkEventScroll {
+    evType: int32
+    window: Ptr
+    sendEvent: int8
+    time: uint32
+    x: float64
+    y: float64
+    state: uint32
+    direction: uint32
+    device: Ptr
+    xRoot: float64
+    yRoot: float64
+    deltaX: float64
+    deltaY: float64
+}
+
+# === GTK3 ===
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_init_check")
+func lxGtkInitCheck(argc: Ptr, argv: Ptr) -> int32
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_events_pending")
+func lxGtkEventsPending() -> int32
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_main_iteration_do")
+func lxGtkMainIterDo(blocking: int32) -> int32
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_main")
+func lxGtkMain() -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_main_quit")
+func lxGtkMainQuit() -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_new")
+func lxGtkWindowNew(kind: int32) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_set_title")
+func lxGtkWindowSetTitle(win: Ptr, title: str) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_set_default_size")
+func lxGtkWindowSetDefSize(win: Ptr, w: int32, h: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_set_decorated")
+func lxGtkWindowSetDecorated(win: Ptr, dec: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_iconify")
+func lxGtkWindowIconify(win: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_maximize")
+func lxGtkWindowMaximize(win: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_unmaximize")
+func lxGtkWindowUnmaximize(win: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_is_maximized")
+func lxGtkWindowIsMaximized(win: Ptr) -> int32
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_begin_move_drag")
+func lxGtkWindowBeginMove(win: Ptr, btn: int32, rx: int32, ry: int32, ts: uint32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_close")
+func lxGtkWindowClose(win: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_drawing_area_new")
+func lxGtkDrawingAreaNew() -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_container_add")
+func lxGtkContainerAdd(cont: Ptr, child: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_set_can_focus")
+func lxGtkSetCanFocus(w: Ptr, can: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_grab_focus")
+func lxGtkGrabFocus(w: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_add_events")
+func lxGtkAddEvents(w: Ptr, mask: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_queue_draw")
+func lxGtkQueueDraw(w: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_destroy")
+func lxGtkDestroy(w: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_get_window")
+func lxGtkGetWindow(w: Ptr) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_get_allocated_width")
+func lxGtkAllocW(w: Ptr) -> int32
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_get_allocated_height")
+func lxGtkAllocH(w: Ptr) -> int32
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_show_all")
+func lxGtkShowAll(w: Ptr) -> nil
+
+# === GTK IMContext & Clipboard ===
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_multicontext_new")
+func lxGtkImNew() -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_set_client_window")
+func lxGtkImSetWin(im: Ptr, gdkWin: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_filter_keypress")
+func lxGtkImFilterKey(im: Ptr, ev: Ptr) -> int32
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_focus_in")
+func lxGtkImFocusIn(im: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_focus_out")
+func lxGtkImFocusOut(im: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_set_cursor_location")
+func lxGtkImSetCursor(im: Ptr, rect: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_get_preedit_string")
+func lxGtkImGetPreedit(im: Ptr, strOut: Ptr, attrsOut: Ptr, posOut: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_set_use_preedit")
+func lxGtkImUsePreedit(im: Ptr, use: int32) -> nil
+
+@c.extern(lib = "libgdk-3.so.0", sym = "gdk_atom_intern")
+func lxGdkAtomIntern(name: str, onlyIfExists: int32) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_clipboard_get")
+func lxGtkClipboardGet(sel: Ptr) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_clipboard_set_text")
+func lxGtkClipboardSetText(cb: Ptr, txt: str, n: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_clipboard_wait_for_text")
+func lxGtkClipboardWaitText(cb: Ptr) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_clipboard_wait_for_image")
+func lxGtkClipboardWaitImage(cb: Ptr) -> Ptr
+
+@c.extern(lib = "libgdk-3.so.0", sym = "gdk_keyval_to_unicode")
+func lxGdkKeyvalToUnicode(kv: uint32) -> uint32
+
+# === GLib / GObject ===
+
+@c.extern(lib = "libgobject-2.0.so.0", sym = "g_signal_connect_data")
+func lxGSignalConnect(inst: Ptr, sig: str, cb: Ptr, data: Ptr, destroy: Ptr, flags: int32) -> uint64
+
+@c.extern(lib = "libgobject-2.0.so.0", sym = "g_object_unref")
+func lxGObjectUnref(obj: Ptr) -> nil
+
+@c.extern(lib = "libglib-2.0.so.0", sym = "g_free")
+func lxGFree(p: Ptr) -> nil
+
+@c.extern(lib = "libglib-2.0.so.0", sym = "g_timeout_add")
+func lxGTimeoutAdd(intervalMs: uint32, cb: Ptr, data: Ptr) -> uint32
+
+# === Cairo ===
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_image_surface_create")
+func lxCairoImgSurfCreate(fmt: int32, w: int32, h: int32) -> Ptr
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_create")
+func lxCairoCreate(surf: Ptr) -> Ptr
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_destroy")
+func lxCairoDestroy(cr: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_surface_destroy")
+func lxCairoSurfDestroy(surf: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_surface_write_to_png")
+func lxCairoSurfWritePng(surf: Ptr, path: str) -> int32
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_set_source_rgba")
+func lxCairoSetRgba(cr: Ptr, r: float64, g: float64, b: float64, a: float64) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_rectangle")
+func lxCairoRect(cr: Ptr, x: float64, y: float64, w: float64, h: float64) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_fill")
+func lxCairoFill(cr: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_stroke")
+func lxCairoStroke(cr: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_set_line_width")
+func lxCairoLineWidth(cr: Ptr, w: float64) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_move_to")
+func lxCairoMoveTo(cr: Ptr, x: float64, y: float64) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_line_to")
+func lxCairoLineTo(cr: Ptr, x: float64, y: float64) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_new_path")
+func lxCairoNewPath(cr: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_close_path")
+func lxCairoClosePath(cr: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_arc")
+func lxCairoArc(cr: Ptr, xc: float64, yc: float64, rad: float64, a1: float64, a2: float64) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_save")
+func lxCairoSave(cr: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_restore")
+func lxCairoRestore(cr: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_clip")
+func lxCairoClip(cr: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_scale")
+func lxCairoScale(cr: Ptr, sx: float64, sy: float64) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_translate")
+func lxCairoTranslate(cr: Ptr, tx: float64, ty: float64) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_paint")
+func lxCairoPaint(cr: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_select_font_face")
+func lxCairoSelectFont(cr: Ptr, fam: str, slant: int32, wt: int32) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_set_font_size")
+func lxCairoFontSize(cr: Ptr, sz: float64) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_show_text")
+func lxCairoShowText(cr: Ptr, txt: str) -> nil
+
+# === Pango + PangoCairo (full Unicode/Korean/Emoji text shaping) ===
+
+@c.extern(lib = "libpangocairo-1.0.so.0", sym = "pango_cairo_create_layout")
+func lxPangoCreateLayout(cr: Ptr) -> Ptr
+
+@c.extern(lib = "libpangocairo-1.0.so.0", sym = "pango_cairo_show_layout")
+func lxPangoShowLayout(cr: Ptr, lay: Ptr) -> nil
+
+@c.extern(lib = "libpango-1.0.so.0", sym = "pango_layout_set_text")
+func lxPangoSetText(lay: Ptr, txt: str, n: int32) -> nil
+
+@c.extern(lib = "libpango-1.0.so.0", sym = "pango_layout_set_font_description")
+func lxPangoSetFontDesc(lay: Ptr, desc: Ptr) -> nil
+
+@c.extern(lib = "libpango-1.0.so.0", sym = "pango_font_description_from_string")
+func lxPangoFontFromStr(s: str) -> Ptr
+
+@c.extern(lib = "libpango-1.0.so.0", sym = "pango_font_description_free")
+func lxPangoFontFree(desc: Ptr) -> nil
+
+# === gdk-pixbuf + gdk_cairo (native PNG/JPG/BMP/GIF/WebP decoding) ===
+
+@c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_new_from_file")
+func lxPixbufFromFile(path: str, err: Ptr) -> Ptr
+
+@c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_get_width")
+func lxPixbufWidth(pb: Ptr) -> int32
+
+@c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_get_height")
+func lxPixbufHeight(pb: Ptr) -> int32
+
+@c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_get_rowstride")
+func lxPixbufRowstride(pb: Ptr) -> int32
+
+@c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_get_n_channels")
+func lxPixbufNChannels(pb: Ptr) -> int32
+
+@c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_get_has_alpha")
+func lxPixbufHasAlpha(pb: Ptr) -> int32
+
+@c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_get_pixels")
+func lxPixbufPixels(pb: Ptr) -> Ptr
+
+@c.extern(lib = "libgdk-3.so.0", sym = "gdk_cairo_set_source_pixbuf")
+func lxGdkCairoSetPixbuf(cr: Ptr, pb: Ptr, x: float64, y: float64) -> nil
+
+func lxCairoSetHex(cr: Ptr, rgb: int, alpha: float) -> nil {
+    r = float((rgb >> 16) & 255) / 255.0
+    g = float((rgb >> 8) & 255) / 255.0
+    b = float(rgb & 255) / 255.0
+    lxCairoSetRgba(cr, r, g, b, alpha)
+}

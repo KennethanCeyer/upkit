@@ -1,0 +1,132 @@
+# upkit/src/native/js_native.up - Pure up in-process JavaScriptCore FTL JIT bindings
+
+import c
+import os
+import platformCurrentOs from platform.platform
+
+@c.extern(lib = "libjavascriptcoregtk-4.1.so.0|libjavascriptcoregtk-4.0.so.18|/usr/lib/x86_64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/usr/lib/aarch64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore", sym = "JSGlobalContextCreate")
+func jscGlobalContextCreate(cls: Ptr) -> Ptr
+
+@c.extern(lib = "libjavascriptcoregtk-4.1.so.0|libjavascriptcoregtk-4.0.so.18|/usr/lib/x86_64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/usr/lib/aarch64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore", sym = "JSGlobalContextRelease")
+func jscGlobalContextRelease(ctx: Ptr) -> nil
+
+@c.extern(lib = "libjavascriptcoregtk-4.1.so.0|libjavascriptcoregtk-4.0.so.18|/usr/lib/x86_64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/usr/lib/aarch64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore", sym = "JSStringCreateWithUTF8CString")
+func jscStrCreateUtf8(s: str) -> Ptr
+
+@c.extern(lib = "libjavascriptcoregtk-4.1.so.0|libjavascriptcoregtk-4.0.so.18|/usr/lib/x86_64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/usr/lib/aarch64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore", sym = "JSStringRelease")
+func jscStrRelease(jsStr: Ptr) -> nil
+
+@c.extern(lib = "libjavascriptcoregtk-4.1.so.0|libjavascriptcoregtk-4.0.so.18|/usr/lib/x86_64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/usr/lib/aarch64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore", sym = "JSStringGetMaximumUTF8CStringSize")
+func jscStrMaxUtf8(jsStr: Ptr) -> int64
+
+@c.extern(lib = "libjavascriptcoregtk-4.1.so.0|libjavascriptcoregtk-4.0.so.18|/usr/lib/x86_64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/usr/lib/aarch64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore", sym = "JSStringGetUTF8CString")
+func jscStrGetUtf8(jsStr: Ptr, buf: Ptr, cap: int64) -> int64
+
+@c.extern(lib = "libjavascriptcoregtk-4.1.so.0|libjavascriptcoregtk-4.0.so.18|/usr/lib/x86_64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/usr/lib/aarch64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore", sym = "JSEvaluateScript")
+func jscEvaluateScript(ctx: Ptr, script: Ptr, thisObj: Ptr, srcUrl: Ptr, startLine: int32, exc: Ptr) -> Ptr
+
+@c.extern(lib = "libjavascriptcoregtk-4.1.so.0|libjavascriptcoregtk-4.0.so.18|/usr/lib/x86_64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/usr/lib/aarch64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore", sym = "JSValueToStringCopy")
+func jscValToStrCopy(ctx: Ptr, val: Ptr, exc: Ptr) -> Ptr
+
+func jscLibSpec() -> str {
+    return "libjavascriptcoregtk-4.1.so.0|libjavascriptcoregtk-4.0.so.18|/usr/lib/x86_64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/usr/lib/aarch64-linux-gnu/libjavascriptcoregtk-4.0.so.18|/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore"
+}
+
+func jscEscapeErrJson(raw: str) -> str {
+    sb = StrBuf()
+    sb.append("{\"__error\":\"")
+    sp = raw.readN(0, len(raw))
+    for i in range(len(raw)) {
+        b = sp.byteAt(i)
+        if b == 34 || b == 92 {
+            sb.appendByte(byte(92))
+            sb.appendByte(byte(b))
+        } else if b == 10 || b == 13 {
+            sb.appendByte(byte(32))
+        } else {
+            sb.appendByte(byte(b))
+        }
+    }
+    sb.append("\"}")
+    return sb.str()
+}
+
+class NativeJsManager {
+    available: bool
+    ctxs: list<Ptr>
+
+    func init() {
+        this.ctxs = list<Ptr>()
+        this.ctxs.push(c.null())
+        if platformCurrentOs() == "windows" {
+            this.available = false
+        } else {
+            this.available = c.hasSym(jscLibSpec(), "JSEvaluateScript")
+        }
+    }
+
+    func engineName() -> str {
+        if this.available { return "JavaScriptCore-FTL" }
+        return "V8-Worker"
+    }
+
+    func create() -> int {
+        if !this.available { return -1 }
+        ctx = jscGlobalContextCreate(c.null())
+        if ctx.isNull() { return -2 }
+        for i in range(1, len(this.ctxs)) {
+            if this.ctxs[i].isNull() {
+                this.ctxs[i] = ctx
+                return i
+            }
+        }
+        if len(this.ctxs) >= 32 {
+            jscGlobalContextRelease(ctx)
+            return -3
+        }
+        idx = len(this.ctxs)
+        this.ctxs.push(ctx)
+        return idx
+    }
+
+    func eval(ctxId: int, code: str) -> str {
+        if !this.available || ctxId <= 0 || ctxId >= len(this.ctxs) || this.ctxs[ctxId].isNull() {
+            return "{\"__error\":\"invalid js context\"}"
+        }
+        ctx = this.ctxs[ctxId]
+        jscode = jscStrCreateUtf8(code)
+        excBox = c.alloc(8)
+        res = jscEvaluateScript(ctx, jscode, c.null(), c.null(), 1, excBox.ptr())
+        jscStrRelease(jscode)
+
+        exc = excBox.readPtr(0)
+        if !exc.isNull() {
+            es = jscValToStrCopy(ctx, exc, c.null())
+            cap = jscStrMaxUtf8(es)
+            if cap < 16 { cap = 16 }
+            buf = c.alloc(cap + 8)
+            jscStrGetUtf8(es, buf.ptr(), cap)
+            jscStrRelease(es)
+            return jscEscapeErrJson(buf.readStr())
+        }
+        if res.isNull() { return "" }
+        rs = jscValToStrCopy(ctx, res, c.null())
+        if rs.isNull() { return "" }
+        cap = jscStrMaxUtf8(rs)
+        if cap < 16 { cap = 16 }
+        buf = c.alloc(cap + 8)
+        written = jscStrGetUtf8(rs, buf.ptr(), cap)
+        jscStrRelease(rs)
+        if written <= 0 { return "" }
+        return buf.readStr()
+    }
+
+    func destroy(ctxId: int) -> int {
+        if !this.available || ctxId <= 0 || ctxId >= len(this.ctxs) || this.ctxs[ctxId].isNull() {
+            return -1
+        }
+        jscGlobalContextRelease(this.ctxs[ctxId])
+        this.ctxs[ctxId] = c.null()
+        return 0
+    }
+}

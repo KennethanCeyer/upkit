@@ -1,0 +1,676 @@
+# upkit/src/native/desktop_native.up - Pure up native desktop window, window icon, and system tray host
+
+import c
+import os
+import time
+import platformCurrentOs from platform.platform
+
+# === Linux GTK3 / GDK3 / Cairo / AppIndicator3 bindings ===
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_init_check")
+func dGtkInitCheck(argc: Ptr, argv: Ptr) -> int32
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_events_pending")
+func dGtkEventsPending() -> int32
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_main_iteration_do")
+func dGtkMainIterDo(blocking: int32) -> int32
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_main")
+func dGtkMain() -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_main_quit")
+func dGtkMainQuit() -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_settings_get_default")
+func dGtkSettingsDefault() -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_new")
+func dGtkWindowNew(kind: int32) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_set_title")
+func dGtkWindowSetTitle(win: Ptr, title: str) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_set_default_size")
+func dGtkWindowSetDefSize(win: Ptr, w: int32, h: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_set_titlebar")
+func dGtkWindowSetTitlebar(win: Ptr, hb: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_set_icon_from_file")
+func dGtkWindowSetIconFile(win: Ptr, filePath: str, err: Ptr) -> int32
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_header_bar_new")
+func dGtkHeaderBarNew() -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_header_bar_set_title")
+func dGtkHeaderBarSetTitle(hb: Ptr, title: str) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_header_bar_set_subtitle")
+func dGtkHeaderBarSetSubtitle(hb: Ptr, sub: str) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_header_bar_set_show_close_button")
+func dGtkHeaderBarSetClose(hb: Ptr, show: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_header_bar_set_decoration_layout")
+func dGtkHeaderBarSetLayout(hb: Ptr, layout: str) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_header_bar_pack_start")
+func dGtkHeaderBarPackStart(hb: Ptr, child: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_box_new")
+func dGtkBoxNew(orient: int32, spacing: int32) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_box_pack_start")
+func dGtkBoxPackStart(box: Ptr, child: Ptr, expand: int32, fill: int32, pad: uint32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_box_pack_end")
+func dGtkBoxPackEnd(box: Ptr, child: Ptr, expand: int32, fill: int32, pad: uint32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_paned_new")
+func dGtkPanedNew(orient: int32) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_paned_pack1")
+func dGtkPanedPack1(p: Ptr, child: Ptr, resize: int32, shrink: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_paned_pack2")
+func dGtkPanedPack2(p: Ptr, child: Ptr, resize: int32, shrink: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_paned_set_position")
+func dGtkPanedSetPos(p: Ptr, pos: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_container_add")
+func dGtkContainerAdd(cont: Ptr, child: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_scrolled_window_new")
+func dGtkScrolledNew(ha: Ptr, va: Ptr) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_scrolled_window_set_policy")
+func dGtkScrolledPolicy(sw: Ptr, hp: int32, vp: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_list_box_new")
+func dGtkListBoxNew() -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_list_box_insert")
+func dGtkListBoxInsert(lb: Ptr, child: Ptr, pos: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_list_box_get_row_at_index")
+func dGtkListBoxRowAt(lb: Ptr, idx: int32) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_list_box_select_row")
+func dGtkListBoxSelect(lb: Ptr, row: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_list_box_row_get_index")
+func dGtkListBoxRowIdx(row: Ptr) -> int32
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_text_view_new")
+func dGtkTextViewNew() -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_text_view_get_buffer")
+func dGtkTextViewBuf(tv: Ptr) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_text_view_set_wrap_mode")
+func dGtkTextViewWrap(tv: Ptr, mode: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_text_view_set_left_margin")
+func dGtkTextViewMarginL(tv: Ptr, m: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_text_view_set_right_margin")
+func dGtkTextViewMarginR(tv: Ptr, m: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_text_view_set_top_margin")
+func dGtkTextViewMarginT(tv: Ptr, m: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_text_view_set_bottom_margin")
+func dGtkTextViewMarginB(tv: Ptr, m: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_text_buffer_set_text")
+func dGtkTextBufSet(buf: Ptr, text: str, n: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_entry_new")
+func dGtkEntryNew() -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_entry_set_placeholder_text")
+func dGtkEntryPlaceholder(e: Ptr, text: str) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_button_new_with_label")
+func dGtkButtonLabel(lbl: str) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_label_new")
+func dGtkLabelNew(lbl: str) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_label_set_text")
+func dGtkLabelSetText(w: Ptr, text: str) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_label_set_xalign")
+func dGtkLabelXalign(w: Ptr, xa: float32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_image_new_from_pixbuf")
+func dGtkImageFromPixbuf(pb: Ptr) -> Ptr
+
+@c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_new_from_file_at_scale")
+func dGdkPixbufFromFileScale(path: str, w: int32, h: int32, aspect: int32, err: Ptr) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_get_style_context")
+func dGtkStyleCtx(w: Ptr) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_style_context_add_class")
+func dGtkStyleAddClass(ctx: Ptr, cls: str) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_css_provider_new")
+func dGtkCssNew() -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_css_provider_load_from_data")
+func dGtkCssLoad(prov: Ptr, data: str, n: int64, err: Ptr) -> int32
+
+@c.extern(lib = "libgdk-3.so.0", sym = "gdk_screen_get_default")
+func dGdkScreenDefault() -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_style_context_add_provider_for_screen")
+func dGtkAddCssScreen(scr: Ptr, prov: Ptr, prio: uint32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_set_size_request")
+func dGtkSetSizeReq(w: Ptr, width: int32, height: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_set_margin_start")
+func dGtkMarginStart(w: Ptr, m: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_set_margin_end")
+func dGtkMarginEnd(w: Ptr, m: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_set_margin_top")
+func dGtkMarginTop(w: Ptr, m: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_set_margin_bottom")
+func dGtkMarginBottom(w: Ptr, m: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_show_all")
+func dGtkShowAll(w: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_grab_focus")
+func dGtkGrabFocus(w: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_destroy")
+func dGtkDestroy(w: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_draw")
+func dGtkWidgetDraw(w: Ptr, cr: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_get_allocated_width")
+func dGtkAllocW(w: Ptr) -> int32
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_get_allocated_height")
+func dGtkAllocH(w: Ptr) -> int32
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_status_icon_new_from_file")
+func dGtkStatusIconFile(p: str) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_status_icon_set_tooltip_text")
+func dGtkStatusIconTip(ic: Ptr, tip: str) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_status_icon_set_visible")
+func dGtkStatusIconVis(ic: Ptr, vis: int32) -> nil
+
+@c.extern(lib = "libappindicator3.so.1", sym = "app_indicator_new")
+func dAppIndNew(id: str, icon: str, cat: int32) -> Ptr
+
+@c.extern(lib = "libappindicator3.so.1", sym = "app_indicator_set_status")
+func dAppIndStatus(ind: Ptr, st: int32) -> nil
+
+@c.extern(lib = "libappindicator3.so.1", sym = "app_indicator_set_title")
+func dAppIndTitle(ind: Ptr, title: str) -> nil
+
+@c.extern(lib = "libgobject-2.0.so.0", sym = "g_signal_connect_data")
+func dGSignalConnect(inst: Ptr, sig: str, cb: Ptr, data: Ptr, destroy: Ptr, flags: int32) -> uint64
+
+@c.extern(lib = "libgobject-2.0.so.0", sym = "g_object_set", variadic = true)
+func dGObjectSetInt(obj: Ptr, prop: str, val: int32, sentinel: Ptr) -> nil
+
+@c.extern(lib = "libgobject-2.0.so.0", sym = "g_object_unref")
+func dGObjectUnref(obj: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_image_surface_create")
+func dCairoImgSurfCreate(fmt: int32, w: int32, h: int32) -> Ptr
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_create")
+func dCairoCreate(surf: Ptr) -> Ptr
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_destroy")
+func dCairoDestroy(cr: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_surface_destroy")
+func dCairoSurfDestroy(surf: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_surface_write_to_png")
+func dCairoSurfWritePng(surf: Ptr, path: str) -> int32
+
+@c.extern(lib = "shell32.dll", sym = "Shell_NotifyIconW")
+func winShellNotifyIconW(msg: uint32, data: Ptr) -> int32
+
+class DeskItem {
+    title: str
+    meta: str
+    body: str
+
+    func init(title: str, meta: str, body: str) {
+        this.title = title
+        this.meta = meta
+        this.body = body
+    }
+}
+
+class TraySlot {
+    inUse: bool
+    id: str
+    iconPath: str
+    tooltip: str
+    indicator: Ptr
+    statusIcon: Ptr
+    isIndicator: bool
+    winAdded: bool
+
+    func init() {
+        this.inUse = false
+        this.id = ""
+        this.iconPath = ""
+        this.tooltip = ""
+        this.indicator = c.null()
+        this.statusIcon = c.null()
+        this.isIndicator = false
+        this.winAdded = false
+    }
+}
+
+class DeskCbContext {
+    mgr: NativeDesktopManager
+    editorBuf: Ptr
+    docTitleLbl: Ptr
+    statusLeftLbl: Ptr
+
+    func init(mgr: NativeDesktopManager, eb: Ptr, dl: Ptr, sl: Ptr) {
+        this.mgr = mgr
+        this.editorBuf = eb
+        this.docTitleLbl = dl
+        this.statusLeftLbl = sl
+    }
+}
+
+@c.callback
+func deskOnRowSelected(box: Ptr, row: Ptr, userData: Ptr) -> nil {
+    if row.isNull() || userData.isNull() { return }
+    ctx = c.fromHandle<DeskCbContext>(userData)
+    idx = dGtkListBoxRowIdx(row)
+    if idx >= 0 && idx < len(ctx.mgr.items) {
+        it = ctx.mgr.items[idx]
+        if !ctx.editorBuf.isNull() { dGtkTextBufSet(ctx.editorBuf, it.body, -1) }
+        if !ctx.docTitleLbl.isNull() { dGtkLabelSetText(ctx.docTitleLbl, it.title) }
+        if !ctx.statusLeftLbl.isNull() { dGtkLabelSetText(ctx.statusLeftLbl, it.title + "   UTF-8   LF") }
+    }
+}
+
+@c.callback
+func deskOnDestroy(widget: Ptr, userData: Ptr) -> nil {
+    dGtkMainQuit()
+}
+
+func deskCssDark() -> str {
+    return """window, .background { background-color: #111113; color: #f4f4f5; font-family: 'Plus Jakarta Sans', 'Inter', 'Noto Sans', sans-serif; font-size: 13px; }
+headerbar { background-color: #18181b; background-image: none; border-bottom: 1px solid #27272a; box-shadow: none; min-height: 42px; padding: 0 10px; }
+headerbar .title { color: #f4f4f5; font-weight: 600; font-size: 13px; }
+headerbar .subtitle { color: #a1a1aa; font-size: 11px; }
+.up-sidebar { background-color: #161619; border-right: 1px solid #27272a; }
+.up-sidebar-title { color: #a1a1aa; font-size: 11px; font-weight: 600; }
+.up-search { background-color: #1f1f23; color: #f4f4f5; border: 1px solid #2e2e34; border-radius: 6px; padding: 6px 9px; box-shadow: none; background-image: none; min-height: 28px; }
+list { background-color: #161619; color: #e4e4e7; }
+list row { padding: 8px 12px; border-radius: 6px; margin: 2px 8px; background-color: transparent; }
+list row:selected { background-color: #27272b; color: #ffffff; }
+.up-editor-bar { background-color: #141417; border-bottom: 1px solid #27272a; padding: 8px 16px; }
+.up-btn { background-image: none; background-color: #232327; color: #f4f4f5; border: 1px solid #323238; border-radius: 6px; padding: 4px 11px; box-shadow: none; font-size: 12px; }
+.up-btn-primary { background-image: none; background-color: #f4f4f5; color: #09090b; border: 1px solid #f4f4f5; border-radius: 6px; padding: 4px 12px; box-shadow: none; font-weight: 600; font-size: 12px; }
+textview, textview text { background-color: #111113; color: #e4e4e7; font-family: 'Roboto Mono', 'DejaVu Sans Mono', monospace; font-size: 12.5px; }
+.up-statusbar { background-color: #18181b; border-top: 1px solid #27272a; padding: 5px 14px; font-family: 'Roboto Mono', monospace; font-size: 11px; color: #a1a1aa; }
+"""
+}
+
+func deskCssLight() -> str {
+    return """window, .background { background-color: #ffffff; color: #111113; font-family: 'Plus Jakarta Sans', 'Inter', 'Noto Sans', sans-serif; font-size: 13px; }
+headerbar { background-color: #f4f4f5; background-image: none; border-bottom: 1px solid #e4e4e7; box-shadow: none; min-height: 42px; padding: 0 10px; }
+headerbar .title { color: #111113; font-weight: 600; font-size: 13px; }
+headerbar .subtitle { color: #52525b; font-size: 11px; }
+.up-sidebar { background-color: #fafafa; border-right: 1px solid #e4e4e7; }
+.up-sidebar-title { color: #71717a; font-size: 11px; font-weight: 600; }
+.up-search { background-color: #ffffff; color: #111113; border: 1px solid #d4d4d8; border-radius: 6px; padding: 6px 9px; box-shadow: none; background-image: none; min-height: 28px; }
+list { background-color: #fafafa; color: #18181b; }
+list row { padding: 8px 12px; border-radius: 6px; margin: 2px 8px; background-color: transparent; }
+list row:selected { background-color: #e4e4e7; color: #09090b; }
+.up-editor-bar { background-color: #fafafa; border-bottom: 1px solid #e4e4e7; padding: 8px 16px; }
+.up-btn { background-image: none; background-color: #ffffff; color: #18181b; border: 1px solid #d4d4d8; border-radius: 6px; padding: 4px 11px; box-shadow: none; font-size: 12px; }
+.up-btn-primary { background-image: none; background-color: #111113; color: #ffffff; border: 1px solid #111113; border-radius: 6px; padding: 4px 12px; box-shadow: none; font-weight: 600; font-size: 12px; }
+textview, textview text { background-color: #ffffff; color: #18181b; font-family: 'Roboto Mono', 'DejaVu Sans Mono', monospace; font-size: 12.5px; }
+.up-statusbar { background-color: #f4f4f5; border-top: 1px solid #e4e4e7; padding: 5px 14px; font-family: 'Roboto Mono', monospace; font-size: 11px; color: #52525b; }
+"""
+}
+
+class NativeDesktopManager {
+    winIconFile: str
+    items: list<DeskItem>
+    trays: list<TraySlot>
+    isLinux: bool
+
+    func init() {
+        this.winIconFile = ""
+        this.items = list<DeskItem>()
+        this.trays = list<TraySlot>()
+        this.trays.push(TraySlot())
+        this.isLinux = platformCurrentOs() == "linux"
+    }
+
+    func setWindowIcon(iconPath: str) -> int {
+        this.winIconFile = iconPath
+        return 0
+    }
+
+    func trayCreate(id: str, iconPath: str, tooltip: str) -> int {
+        slot = -1
+        for i in range(1, len(this.trays)) {
+            if !this.trays[i].inUse { slot = i; break }
+        }
+        if slot < 0 {
+            if len(this.trays) >= 16 { return -1 }
+            slot = len(this.trays)
+            this.trays.push(TraySlot())
+        }
+        tr = this.trays[slot]
+        tr.inUse = true
+        if id != "" { tr.id = id } else { tr.id = "upkit-tray" }
+        tr.iconPath = iconPath
+        tr.tooltip = tooltip
+        tr.indicator = c.null()
+        tr.statusIcon = c.null()
+        tr.isIndicator = false
+        tr.winAdded = false
+        if this.isLinux && c.hasLib("libgtk-3.so.0") {
+            argc = c.alloc(8)
+            argv = c.alloc(8)
+            if dGtkInitCheck(argc.ptr(), argv.ptr()) != 0 {
+                if c.hasSym("libappindicator3.so.1", "app_indicator_new") {
+                    icArg = tr.iconPath
+                    if icArg == "" { icArg = "applications-system" }
+                    ind = dAppIndNew(tr.id, icArg, 0)
+                    if !ind.isNull() {
+                        tr.indicator = ind
+                        tr.isIndicator = true
+                        dAppIndStatus(ind, 1)
+                        if tr.tooltip != "" { dAppIndTitle(ind, tr.tooltip) }
+                    }
+                } else if tr.iconPath != "" && c.hasSym("libgtk-3.so.0", "gtk_status_icon_new_from_file") {
+                    si = dGtkStatusIconFile(tr.iconPath)
+                    if !si.isNull() {
+                        tr.statusIcon = si
+                        if tr.tooltip != "" { dGtkStatusIconTip(si, tr.tooltip) }
+                    }
+                }
+            }
+        }
+        return slot
+    }
+
+    func traySetTooltip(handle: int, tooltip: str) -> int {
+        if handle <= 0 || handle >= len(this.trays) || !this.trays[handle].inUse { return -1 }
+        tr = this.trays[handle]
+        tr.tooltip = tooltip
+        if this.isLinux {
+            if tr.isIndicator && !tr.indicator.isNull() {
+                dAppIndTitle(tr.indicator, tooltip)
+            } else if !tr.statusIcon.isNull() {
+                dGtkStatusIconTip(tr.statusIcon, tooltip)
+            }
+        }
+        return 0
+    }
+
+    func trayDestroy(handle: int) -> int {
+        if handle <= 0 || handle >= len(this.trays) || !this.trays[handle].inUse { return -1 }
+        tr = this.trays[handle]
+        if this.isLinux {
+            if tr.isIndicator && !tr.indicator.isNull() {
+                dAppIndStatus(tr.indicator, 0)
+                dGObjectUnref(tr.indicator)
+                tr.indicator = c.null()
+            }
+            if !tr.statusIcon.isNull() {
+                dGtkStatusIconVis(tr.statusIcon, 0)
+                dGObjectUnref(tr.statusIcon)
+                tr.statusIcon = c.null()
+            }
+        }
+        tr.inUse = false
+        return 0
+    }
+
+    func desktopReset() -> int {
+        this.items.clear()
+        return 0
+    }
+
+    func desktopAddItem(title: str, meta: str, body: str) -> int {
+        if len(this.items) >= 32 { return -1 }
+        this.items.push(DeskItem(title, meta, body))
+        return len(this.items)
+    }
+
+    func desktopRunOrCapture(title: str, subtitle: str, mode: str, width: int, height: int, activeIdx: int, statusRight: str, capturePng: str) -> int {
+        if !this.isLinux || !c.hasLib("libgtk-3.so.0") || !c.hasLib("libcairo.so.2") { return -1 }
+        argc = c.alloc(8)
+        argv = c.alloc(8)
+        if dGtkInitCheck(argc.ptr(), argv.ptr()) == 0 { return -2 }
+
+        isDark = mode != "light"
+        w = width
+        if w <= 200 { w = 960 }
+        h = height
+        if h <= 200 { h = 580 }
+        sr = statusRight
+        if sr == "" { sr = "upkit GTK3  |  0 B leak" }
+
+        settings = dGtkSettingsDefault()
+        if !settings.isNull() {
+            dv = 0
+            if isDark { dv = 1 }
+            dGObjectSetInt(settings, "gtk-application-prefer-dark-theme", dv, c.null())
+        }
+        css = dGtkCssNew()
+        if isDark { dGtkCssLoad(css, deskCssDark(), -1, c.null()) } else { dGtkCssLoad(css, deskCssLight(), -1, c.null()) }
+        scr = dGdkScreenDefault()
+        if !scr.isNull() { dGtkAddCssScreen(scr, css, 800) }
+
+        win = dGtkWindowNew(0)
+        dGtkWindowSetTitle(win, title)
+        dGtkWindowSetDefSize(win, w, h)
+        if this.winIconFile != "" { dGtkWindowSetIconFile(win, this.winIconFile, c.null()) }
+
+        hb = dGtkHeaderBarNew()
+        dGtkHeaderBarSetTitle(hb, title)
+        if subtitle != "" { dGtkHeaderBarSetSubtitle(hb, subtitle) }
+        dGtkHeaderBarSetClose(hb, 1)
+        dGtkHeaderBarSetLayout(hb, ":minimize,maximize,close")
+        if this.winIconFile != "" && c.hasLib("libgdk_pixbuf-2.0.so.0") {
+            pb = dGdkPixbufFromFileScale(this.winIconFile, 18, 18, 1, c.null())
+            if !pb.isNull() {
+                icImg = dGtkImageFromPixbuf(pb)
+                dGtkMarginStart(icImg, 4)
+                dGtkHeaderBarPackStart(hb, icImg)
+                dGObjectUnref(pb)
+            }
+        }
+        newBtn = dGtkButtonLabel("+ New")
+        dGtkStyleAddClass(dGtkStyleCtx(newBtn), "up-btn")
+        dGtkHeaderBarPackStart(hb, newBtn)
+        dGtkWindowSetTitlebar(win, hb)
+
+        rootBox = dGtkBoxNew(1, 0)
+        paned = dGtkPanedNew(0)
+        dGtkPanedSetPos(paned, 250)
+
+        sidebar = dGtkBoxNew(1, 8)
+        dGtkStyleAddClass(dGtkStyleCtx(sidebar), "up-sidebar")
+        dGtkSetSizeReq(sidebar, 230, -1)
+        sideHdr = dGtkLabelNew("WORKSPACE FILES")
+        dGtkLabelXalign(sideHdr, 0.0)
+        dGtkMarginStart(sideHdr, 12)
+        dGtkMarginTop(sideHdr, 12)
+        dGtkStyleAddClass(dGtkStyleCtx(sideHdr), "up-sidebar-title")
+        dGtkBoxPackStart(sidebar, sideHdr, 0, 0, 0)
+
+        search = dGtkEntryNew()
+        dGtkEntryPlaceholder(search, "Filter files (Ctrl+P)...")
+        dGtkMarginStart(search, 10)
+        dGtkMarginEnd(search, 10)
+        dGtkStyleAddClass(dGtkStyleCtx(search), "up-search")
+        dGtkBoxPackStart(sidebar, search, 0, 0, 0)
+
+        listScroll = dGtkScrolledNew(c.null(), c.null())
+        dGtkScrolledPolicy(listScroll, 2, 1)
+        listbox = dGtkListBoxNew()
+        for i in range(len(this.items)) {
+            it = this.items[i]
+            rbox = dGtkBoxNew(1, 2)
+            tl = dGtkLabelNew(it.title)
+            dGtkLabelXalign(tl, 0.0)
+            dGtkBoxPackStart(rbox, tl, 0, 0, 0)
+            if it.meta != "" {
+                ml = dGtkLabelNew(it.meta)
+                dGtkLabelXalign(ml, 0.0)
+                dGtkBoxPackStart(rbox, ml, 0, 0, 0)
+            }
+            dGtkListBoxInsert(listbox, rbox, -1)
+        }
+        dGtkContainerAdd(listScroll, listbox)
+        dGtkBoxPackStart(sidebar, listScroll, 1, 1, 0)
+        dGtkPanedPack1(paned, sidebar, 0, 0)
+
+        right = dGtkBoxNew(1, 0)
+        edBar = dGtkBoxNew(0, 8)
+        dGtkStyleAddClass(dGtkStyleCtx(edBar), "up-editor-bar")
+        initDoc = "Untitled"
+        if activeIdx >= 0 && activeIdx < len(this.items) { initDoc = this.items[activeIdx].title }
+        docLbl = dGtkLabelNew(initDoc)
+        dGtkLabelXalign(docLbl, 0.0)
+        dGtkBoxPackStart(edBar, docLbl, 1, 1, 0)
+        fmtBtn = dGtkButtonLabel("Format")
+        dGtkStyleAddClass(dGtkStyleCtx(fmtBtn), "up-btn")
+        dGtkBoxPackEnd(edBar, fmtBtn, 0, 0, 0)
+        saveBtn = dGtkButtonLabel("Save")
+        dGtkStyleAddClass(dGtkStyleCtx(saveBtn), "up-btn-primary")
+        dGtkBoxPackEnd(edBar, saveBtn, 0, 0, 0)
+        dGtkBoxPackStart(right, edBar, 0, 0, 0)
+
+        edScroll = dGtkScrolledNew(c.null(), c.null())
+        dGtkScrolledPolicy(edScroll, 1, 1)
+        tv = dGtkTextViewNew()
+        dGtkTextViewWrap(tv, 2)
+        dGtkTextViewMarginL(tv, 18)
+        dGtkTextViewMarginR(tv, 18)
+        dGtkTextViewMarginT(tv, 14)
+        dGtkTextViewMarginB(tv, 14)
+        tbuf = dGtkTextViewBuf(tv)
+        if activeIdx >= 0 && activeIdx < len(this.items) {
+            dGtkTextBufSet(tbuf, this.items[activeIdx].body, -1)
+        }
+        dGtkContainerAdd(edScroll, tv)
+        dGtkBoxPackStart(right, edScroll, 1, 1, 0)
+        dGtkPanedPack2(paned, right, 1, 0)
+        dGtkBoxPackStart(rootBox, paned, 1, 1, 0)
+
+        status = dGtkBoxNew(0, 12)
+        dGtkStyleAddClass(dGtkStyleCtx(status), "up-statusbar")
+        slbl = dGtkLabelNew(initDoc + "   UTF-8   LF")
+        dGtkLabelXalign(slbl, 0.0)
+        srbl = dGtkLabelNew(sr)
+        dGtkLabelXalign(srbl, 1.0)
+        dGtkBoxPackStart(status, slbl, 1, 1, 0)
+        dGtkBoxPackEnd(status, srbl, 0, 0, 0)
+        dGtkBoxPackStart(rootBox, status, 0, 0, 0)
+        dGtkContainerAdd(win, rootBox)
+
+        cbCtx = DeskCbContext(this, tbuf, docLbl, slbl)
+        dGSignalConnect(listbox, "row-selected", c.fnPtr(deskOnRowSelected), c.handleOf(cbCtx), c.null(), 0)
+        if capturePng == "" {
+            dGSignalConnect(win, "destroy", c.fnPtr(deskOnDestroy), c.null(), c.null(), 0)
+        }
+        if activeIdx >= 0 && activeIdx < len(this.items) {
+            row = dGtkListBoxRowAt(listbox, activeIdx)
+            if !row.isNull() { dGtkListBoxSelect(listbox, row) }
+        }
+        dGtkShowAll(win)
+        dGtkGrabFocus(tv)
+
+        if capturePng != "" {
+            for i in range(24) {
+                while dGtkEventsPending() != 0 { dGtkMainIterDo(0) }
+                time.sleepMs(12)
+            }
+            aw = dGtkAllocW(win)
+            ah = dGtkAllocH(win)
+            if aw < 100 { aw = w }
+            if ah < 100 { ah = h }
+            surf = dCairoImgSurfCreate(0, aw, ah)
+            cr = dCairoCreate(surf)
+            dGtkWidgetDraw(win, cr)
+            st = dCairoSurfWritePng(surf, capturePng)
+            dCairoDestroy(cr)
+            dCairoSurfDestroy(surf)
+            dGtkDestroy(win)
+            while dGtkEventsPending() != 0 { dGtkMainIterDo(0) }
+            if st == 0 { return 0 }
+            return -3
+        }
+        dGtkMain()
+        return 0
+    }
+
+    func desktopBench(frames: int) -> int {
+        if !this.isLinux || !c.hasLib("libgtk-3.so.0") || !c.hasLib("libcairo.so.2") { return -1 }
+        argc = c.alloc(8)
+        argv = c.alloc(8)
+        if dGtkInitCheck(argc.ptr(), argv.ptr()) == 0 { return -2 }
+        win = dGtkWindowNew(0)
+        dGtkWindowSetTitle(win, "upkit-bench")
+        dGtkWindowSetDefSize(win, 800, 520)
+        hb = dGtkHeaderBarNew()
+        dGtkHeaderBarSetTitle(hb, "upkit benchmark")
+        dGtkHeaderBarSetClose(hb, 1)
+        dGtkWindowSetTitlebar(win, hb)
+        paned = dGtkPanedNew(0)
+        dGtkPanedSetPos(paned, 220)
+        lb = dGtkListBoxNew()
+        for i in range(12) {
+            dGtkListBoxInsert(lb, dGtkLabelNew("Document " + str(i + 1) + ".md"), -1)
+        }
+        tv = dGtkTextViewNew()
+        dGtkTextBufSet(dGtkTextViewBuf(tv), "upkit native GUI benchmark payload\n", -1)
+        dGtkPanedPack1(paned, lb, 0, 0)
+        dGtkPanedPack2(paned, tv, 1, 0)
+        dGtkContainerAdd(win, paned)
+        dGtkShowAll(win)
+        for i in range(6) {
+            while dGtkEventsPending() != 0 { dGtkMainIterDo(0) }
+            if dGtkAllocW(win) >= 100 { break }
+            time.sleepMs(5)
+        }
+        aw = dGtkAllocW(win)
+        ah = dGtkAllocH(win)
+        if aw < 100 { aw = 800 }
+        if ah < 100 { ah = 520 }
+        surf = dCairoImgSurfCreate(0, aw, ah)
+        cr = dCairoCreate(surf)
+        n = frames
+        if n <= 0 { n = 1 }
+        for f in range(n) { dGtkWidgetDraw(win, cr) }
+        dCairoDestroy(cr)
+        dCairoSurfDestroy(surf)
+        dGtkDestroy(win)
+        while dGtkEventsPending() != 0 { dGtkMainIterDo(0) }
+        return n
+    }
+}

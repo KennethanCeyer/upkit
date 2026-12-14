@@ -4,15 +4,15 @@ This guide explains how to package an `upkit` desktop app into a single native e
 
 ## 1. Packaging a Single Native Binary
 
-During everyday development, `up run` loads the shared native runtime (`libupkit_native.so` on Linux, `libupkit_native.dylib` on macOS, or `upkit_native.dll` on Windows) so rebuilds stay fast.
+`upkit` binds OS platform APIs (GTK3, Cairo, Pango, Win32, DWM, ConPTY, POSIX PTY, and JavaScriptCore) directly in pure `up` through `import c` (`@c.extern`, `@c.struct`, `@c.callback`). There is no C wrapper library to prebuild during development or bundle at release time.
 
-When you are ready to ship your application, run `scripts/build_single.sh`. It emits LLVM IR via `up emit-llvm` and links `native/upkit_native.c` directly into one standalone executable with no external `.so` file required:
+Run directly with `up run`, or compile a standalone release binary with `up build` or `scripts/build_single.sh`:
 
 ```bash
-# Compile examples/notes_app.up into one standalone binary (~414 KB on Linux)
+# Compile examples/notes_app.up into one standalone binary
 ./scripts/build_single.sh examples/notes_app.up dist/notes-app -O3
 
-# Run it from anywhere without libupkit_native.so beside it
+# Run it from anywhere with no external wrapper shared library
 ./dist/notes-app
 ```
 
@@ -22,13 +22,7 @@ Expected build output:
 built single-binary executable -> dist/notes-app
 ```
 
-If you prefer keeping the shared library separate during development, build it once with:
-
-```bash
-./native/build_native.sh
-```
-
-At startup, `NativeHost` first checks whether native symbols are already linked into the running executable (`self` mode). Otherwise, it searches your executable directory, `UPKIT_NATIVE_LIB`, `UPKIT_NATIVE_DIR`, `native/`, and `~/.local/lib/upkit`.
+At runtime, `NativeHost` calls `upkit`'s pure-`up` native modules directly and resolves OS libraries (`libgtk-3.so.0`, `user32.dll`, `libjavascriptcoregtk-4.1.so.0`) lazily on first use.
 
 ## 2. Automated Headless E2E Testing (No Display Server Needed)
 

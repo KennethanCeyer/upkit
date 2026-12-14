@@ -7,7 +7,7 @@
   A cross-platform native GUI toolkit written in <a href="https://github.com/KennethanCeyer/up"><code>up</code></a> for Windows, Linux, and macOS.
 </p>
 
-`upkit` compiles desktop applications in [`up`](https://github.com/KennethanCeyer/up) directly to native OS windows (GTK3 + Cairo on Linux, Win32 + DWM on Windows, AppKit on macOS) with no bundled browser engine and no garbage collection pauses. Apps can ship as a single self-contained native binary (~405 KB on Linux) with custom window icons, system tray icons, declarative widgets, 88 Light and Dark themes, optional [pseudo-terminal](https://en.wikipedia.org/wiki/Pseudoterminal) and embedded JavaScript modules, and a headless test driver.
+`upkit` compiles desktop applications in [`up`](https://github.com/KennethanCeyer/up) directly to native OS windows (GTK3 + Cairo on Linux, Win32 + DWM on Windows, AppKit on macOS) using `up`'s built-in `import c` ABI layer, with zero C wrapper files, no bundled browser engine, and no garbage collection pauses. Apps compile into a single self-contained native binary with custom window icons, system tray icons, declarative widgets, 88 Light and Dark themes, optional [pseudo-terminal](https://en.wikipedia.org/wiki/Pseudoterminal) and embedded JavaScript modules, and a headless test driver.
 
 <p align="center">
   <img src="./docs/assets/sample_app_dark.png#gh-dark-mode-only" width="820" alt="Real native GTK3 window capture of examples/notes_app.up in dark mode" />
@@ -53,7 +53,7 @@ For step-by-step project setup, Light/Dark switching, window icons, and system t
 
 ## Installation
 
-Install the shared native runtime for `up run` development (requires [Zig](https://github.com/ziglang/zig) and `git`, plus [`up`](https://github.com/KennethanCeyer/up)):
+`upkit` is written in pure `up` and requires no separate C native build step. Clone `upkit` beside your project (or run the install script) and declare it in `upkg.toml`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upkit/main/install.sh | sh
@@ -65,7 +65,7 @@ With `wget`:
 wget -qO- https://raw.githubusercontent.com/KennethanCeyer/upkit/main/install.sh | sh
 ```
 
-Clone `upkit` beside your project and declare it in `upkg.toml`:
+Declare `upkit` in `upkg.toml`:
 
 ```toml
 [dependencies]
@@ -77,8 +77,8 @@ Verify your checkout locally:
 ```bash
 git clone https://github.com/KennethanCeyer/upkit.git
 cd upkit
-./native/build_native.sh
 up test tests/
+up lint src/ tests/
 ```
 
 ## Benchmarks

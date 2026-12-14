@@ -1,0 +1,865 @@
+# upkit/src/native/media_preview.up - Universal pure-up media & document preview engine
+#
+# Supports:
+#   - Images (.png, .jpg, .jpeg, .webp, .bmp, .gif, .ico)
+#   - YouTube URLs (watch?v=, youtu.be/, shorts/, live/, embed/)
+#   - Audio (.mp3, .wav, .ogg, .flac, .m4a, .aac, .opus, .wma) with header/waveform parsing + native playback
+#   - Video (.mp4, .webm, .mov, .mkv, .avi, .m4v) with MP4 mvhd/tkhd inspection + async frame thumbnail
+#   - PDF (.pdf) with page count, version, Title/Author metadata + async page-1 render (pdftoppm)
+#   - Documents & Data (.md, .txt, .json, .yaml, .yml, .toml, .csv, .tsv, .xml, .html, .log, .ini, .sql, .svg, .docx, .xlsx, .pptx)
+#   - Archives (.zip, .tar, .gz, .tgz, .7z, .rar) with pure-up ZIP directory listing
+#   - General HTTP/HTTPS web links (Ctrl+Click to open)
+
+import c
+import os
+import file
+import path
+import time
+import platformCurrentOs from platform.platform
+
+@c.extern(lib = "kernel32.dll", sym = "CreateFileW")
+func mpWinCreateFileW(name: Ptr, access: uint32, share: uint32, sec: Ptr, disp: uint32, flags: uint32, tmpl: Ptr) -> Ptr
+
+@c.extern(lib = "kernel32.dll", sym = "ReadFile")
+func mpWinReadFile(h: Ptr, buf: Ptr, toRead: uint32, didRead: Ptr, ov: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "GetFileSizeEx")
+func mpWinGetFileSizeEx(h: Ptr, outSz: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "CloseHandle")
+func mpWinCloseHandle(h: Ptr) -> int32
+
+@c.extern(lib = "winmm.dll", sym = "mciSendStringW")
+func mpWinMciSendStringW(cmd: Ptr, retBuf: Ptr, retLen: uint32, cbHwnd: Ptr) -> uint32
+
+@c.extern(lib = "libc.so.6", sym = "fopen")
+func mpCFopen(p: str, mode: str) -> Ptr
+
+@c.extern(lib = "libc.so.6", sym = "fread")
+func mpCFread(buf: Ptr, sz: int64, cnt: int64, fp: Ptr) -> int64
+
+@c.extern(lib = "libc.so.6", sym = "fseek")
+func mpCFseek(fp: Ptr, off: int64, whence: int32) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "ftell")
+func mpCFtell(fp: Ptr) -> int64
+
+@c.extern(lib = "libc.so.6", sym = "fclose")
+func mpCFclose(fp: Ptr) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "popen")
+func mpCPopen(cmd: str, mode: str) -> Ptr
+
+@c.extern(lib = "libc.so.6", sym = "pclose")
+func mpCPclose(fp: Ptr) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "rename")
+func mpCRename(oldPath: str, newPath: str) -> int32
+
+@c.extern(lib = "libpthread.so.0|libc.so.6", sym = "pthread_detach")
+func mpCPthreadDetach(tid: int64) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "kill")
+func mpCKill(pid: int32, sig: int32) -> int32
+
+# === Kind Classification & Extension Trimming ===
+
+func mediaKindFromPath(s: str) -> str {
+    lo = s.toLower()
+    if lo.endsWith(".png") || lo.endsWith(".jpg") || lo.endsWith(".jpeg") || lo.endsWith(".webp") || lo.endsWith(".bmp") || lo.endsWith(".gif") || lo.endsWith(".ico") {
+        return "image"
+    }
+    if lo.endsWith(".mp3") || lo.endsWith(".wav") || lo.endsWith(".ogg") || lo.endsWith(".flac") || lo.endsWith(".m4a") || lo.endsWith(".aac") || lo.endsWith(".opus") || lo.endsWith(".wma") {
+        return "audio"
+    }
+    if lo.endsWith(".mp4") || lo.endsWith(".webm") || lo.endsWith(".mov") || lo.endsWith(".mkv") || lo.endsWith(".avi") || lo.endsWith(".m4v") {
+        return "video"
+    }
+    if lo.endsWith(".pdf") { return "pdf" }
+    if lo.endsWith(".zip") || lo.endsWith(".tar") || lo.endsWith(".gz") || lo.endsWith(".tgz") || lo.endsWith(".7z") || lo.endsWith(".rar") {
+        return "archive"
+    }
+    if lo.endsWith(".md") || lo.endsWith(".txt") || lo.endsWith(".json") || lo.endsWith(".yaml") || lo.endsWith(".yml") || lo.endsWith(".toml") || lo.endsWith(".csv") || lo.endsWith(".tsv") || lo.endsWith(".xml") || lo.endsWith(".html") || lo.endsWith(".htm") || lo.endsWith(".log") || lo.endsWith(".ini") || lo.endsWith(".conf") || lo.endsWith(".sql") || lo.endsWith(".env") || lo.endsWith(".svg") || lo.endsWith(".docx") || lo.endsWith(".xlsx") || lo.endsWith(".pptx") {
+        return "doc"
+    }
+    return ""
+}
+
+func mediaBadgeLabel(kind: str, filePath: str) -> str {
+    lo = filePath.toLower()
+    if kind == "pdf" { return "PDF" }
+    if kind == "audio" {
+        if lo.endsWith(".mp3") { return "MP3" }
+        if lo.endsWith(".wav") { return "WAV" }
+        if lo.endsWith(".flac") { return "FLAC" }
+        if lo.endsWith(".ogg") { return "OGG" }
+        if lo.endsWith(".m4a") { return "M4A" }
+        if lo.endsWith(".opus") { return "OPUS" }
+        return "AUD"
+    }
+    if kind == "video" {
+        if lo.endsWith(".mp4") { return "MP4" }
+        if lo.endsWith(".webm") { return "WEBM" }
+        if lo.endsWith(".mov") { return "MOV" }
+        if lo.endsWith(".mkv") { return "MKV" }
+        return "VID"
+    }
+    if kind == "archive" {
+        if lo.endsWith(".zip") { return "ZIP" }
+        if lo.endsWith(".tar") || lo.endsWith(".tgz") { return "TAR" }
+        if lo.endsWith(".gz") { return "GZ" }
+        if lo.endsWith(".7z") { return "7Z" }
+        return "ARC"
+    }
+    if kind == "doc" {
+        if lo.endsWith(".md") { return "MD" }
+        if lo.endsWith(".json") { return "JSON" }
+        if lo.endsWith(".yaml") || lo.endsWith(".yml") { return "YAML" }
+        if lo.endsWith(".toml") { return "TOML" }
+        if lo.endsWith(".csv") { return "CSV" }
+        if lo.endsWith(".tsv") { return "TSV" }
+        if lo.endsWith(".html") || lo.endsWith(".htm") { return "HTML" }
+        if lo.endsWith(".xml") { return "XML" }
+        if lo.endsWith(".svg") { return "SVG" }
+        if lo.endsWith(".sql") { return "SQL" }
+        if lo.endsWith(".docx") { return "DOCX" }
+        if lo.endsWith(".xlsx") { return "XLSX" }
+        if lo.endsWith(".pptx") { return "PPTX" }
+        return "DOC"
+    }
+    if kind == "youtube" { return "YT" }
+    if kind == "url" { return "WEB" }
+    return "IMG"
+}
+
+func mediaAccentColor(kind: str) -> int {
+    match kind {
+        "youtube" => return 0xDC2626
+        "audio"   => return 0x10B981
+        "video"   => return 0x8B5CF6
+        "pdf"     => return 0xEF4444
+        "archive" => return 0xF59E0B
+        "doc"     => return 0x38BDF8
+        "url"     => return 0x60A5FA
+        _         => return 0x60A5FA
+    }
+}
+
+func trimMediaPathToken(raw: str) -> str {
+    s = raw.trim()
+    while len(s) > 0 {
+        b = s.byteAt(0)
+        if b == 34 || b == 39 || b == 40 || b == 91 || b == 60 || b == 96 {
+            s = s.readN(1, len(s) - 1).toStr()
+        } else { break }
+    }
+    exts = [
+        ".jpeg", ".webp", ".flac", ".opus", ".webm", ".json", ".yaml", ".toml", ".html", ".conf", ".docx", ".xlsx", ".pptx",
+        ".png", ".jpg", ".bmp", ".gif", ".ico", ".mp3", ".wav", ".ogg", ".m4a", ".aac", ".wma",
+        ".mp4", ".mov", ".mkv", ".avi", ".m4v", ".pdf", ".zip", ".tar", ".tgz", ".rar",
+        ".txt", ".yml", ".csv", ".tsv", ".xml", ".htm", ".log", ".ini", ".sql", ".env", ".svg",
+        ".md", ".gz", ".7z"
+    ]
+    lo = s.toLower()
+    bestEnd = -1
+    for i in range(len(exts)) {
+        ext = exts[i]
+        idx = lo.lastIndexOf(ext)
+        if idx > 0 {
+            endPos = idx + len(ext)
+            if endPos > bestEnd {
+                if endPos == len(s) {
+                    bestEnd = endPos
+                } else {
+                    nxt = s.byteAt(endPos)
+                    if nxt >= 128 || nxt == 44 || nxt == 46 || nxt == 59 || nxt == 58 || nxt == 41 || nxt == 93 || nxt == 62 || nxt == 34 || nxt == 39 || nxt == 96 || nxt == 63 || nxt == 33 {
+                        bestEnd = endPos
+                    }
+                }
+            }
+        }
+    }
+    if bestEnd > 0 {
+        s = s.readN(0, bestEnd).toStr()
+    }
+    return s
+}
+
+func formatByteSize(n: int) -> str {
+    if n < 0 { return "0 B" }
+    if n < 1024 { return str(n) + " B" }
+    if n < 1048576 {
+        kb10 = (n * 10) / 1024
+        return str(kb10 / 10) + "." + str(kb10 % 10) + " KB"
+    }
+    if n < 1073741824 {
+        mb10 = (n * 10) / 1048576
+        return str(mb10 / 10) + "." + str(mb10 % 10) + " MB"
+    }
+    gb10 = (n * 10) / 1073741824
+    return str(gb10 / 10) + "." + str(gb10 % 10) + " GB"
+}
+
+func formatDurationSec(sec: int) -> str {
+    if sec <= 0 { return "" }
+    h = sec / 3600
+    m = (sec % 3600) / 60
+    s = sec % 60
+    ss = str(s)
+    if s < 10 { ss = "0" + ss }
+    if h > 0 {
+        ms = str(m)
+        if m < 10 { ms = "0" + ms }
+        return str(h) + ":" + ms + ":" + ss
+    }
+    return str(m) + ":" + ss
+}
+
+# === Binary-Safe File Head Reader (works on Linux & Windows including \\wsl.localhost\...) ===
+
+class BinaryFileSample {
+    fileSize: int
+    bytes: list<int>
+
+    func init() {
+        this.fileSize = 0
+        this.bytes = list<int>()
+    }
+}
+
+func readFileHeadBinary(filePath: str, maxBytes: int) -> BinaryFileSample {
+    out = BinaryFileSample()
+    if filePath == "" || maxBytes <= 0 { return out }
+    cap = clamp(maxBytes, 64, 131072)
+    buf = c.alloc(cap)
+
+    if platformCurrentOs() == "windows" {
+        wp = c.utf16(filePath)
+        # GENERIC_READ = 0x80000000 (2147483648), FILE_SHARE_READ|WRITE (3), OPEN_EXISTING (3), FILE_ATTRIBUTE_NORMAL (128)
+        h = mpWinCreateFileW(wp.ptr(), 2147483648, 3, c.null(), 3, 128, c.null())
+        # INVALID_HANDLE_VALUE = -1
+        if h.isNull() || h.addr() == -1 { return out }
+        szBox = c.alloc(8)
+        if mpWinGetFileSizeEx(h, szBox.ptr()) != 0 {
+            out.fileSize = szBox.readI64(0)
+        }
+        rdBox = c.alloc(8)
+        ok = mpWinReadFile(h, buf.ptr(), cap, rdBox.ptr(), c.null())
+        mpWinCloseHandle(h)
+        if ok != 0 {
+            got = rdBox.readU32(0)
+            for i in range(got) { out.bytes.push(buf.readU8(i)) }
+        }
+        return out
+    }
+
+    fp = mpCFopen(filePath, "rb")
+    if fp.isNull() { return out }
+    mpCFseek(fp, 0, 2)
+    out.fileSize = mpCFtell(fp)
+    mpCFseek(fp, 0, 0)
+    got = mpCFread(buf.ptr(), 1, cap, fp)
+    mpCFclose(fp)
+    if got > 0 {
+        for i in range(got) { out.bytes.push(buf.readU8(i)) }
+    }
+    return out
+}
+
+func u16Le(bs: list<int>, off: int) -> int {
+    if off < 0 || off + 1 >= len(bs) { return 0 }
+    return bs[off] | (bs[off + 1] << 8)
+}
+
+func u32Le(bs: list<int>, off: int) -> int {
+    if off < 0 || off + 3 >= len(bs) { return 0 }
+    return bs[off] | (bs[off + 1] << 8) | (bs[off + 2] << 16) | (bs[off + 3] << 24)
+}
+
+func u32Be(bs: list<int>, off: int) -> int {
+    if off < 0 || off + 3 >= len(bs) { return 0 }
+    return (bs[off] << 24) | (bs[off + 1] << 16) | (bs[off + 2] << 8) | bs[off + 3]
+}
+
+func bytesMatchAscii(bs: list<int>, off: int, tag: str) -> bool {
+    tlen = len(tag)
+    if off < 0 || off + tlen > len(bs) { return false }
+    for i in range(tlen) {
+        if bs[off + i] != tag.byteAt(i) { return false }
+    }
+    return true
+}
+
+func bytesSliceAscii(bs: list<int>, off: int, n: int) -> str {
+    sb = StrBuf()
+    lim = min(len(bs), off + n)
+    for i in range(off, lim) {
+        b = bs[i]
+        if b >= 32 && b <= 126 { sb.appendByte(byte(b)) }
+        else if b >= 128 { sb.appendByte(byte(b)) }
+    }
+    return sb.str()
+}
+
+# === Unified Media Preview Info ===
+
+class MediaPreviewInfo {
+    kind: str
+    filePath: str
+    badge: str
+    title: str
+    subtitle: str
+    metaLine: str
+    thumbPath: str
+    durationSec: int
+    pageCount: int
+    lines: list<str>
+    waveform: list<int>
+    totalItems: int
+
+    func init(kind: str, filePath: str) {
+        this.kind = kind
+        this.filePath = filePath
+        this.badge = mediaBadgeLabel(kind, filePath)
+        this.title = path.base(filePath)
+        this.subtitle = ""
+        this.metaLine = ""
+        this.thumbPath = ""
+        this.durationSec = 0
+        this.pageCount = 0
+        this.lines = list<str>()
+        this.waveform = list<int>()
+        this.totalItems = 0
+    }
+}
+
+# === Async Thumbnail Generator for PDF (pdftoppm) & Video (ffmpeg) on Linux ===
+
+func mpHashPath(s: str) -> int {
+    h = 2166136261
+    for i in range(len(s)) {
+        h = ((h ^ s.byteAt(i)) * 16777619) & 0x7FFFFFFFFFFFFFFF
+    }
+    if h == 0 { h = 1 }
+    return h
+}
+
+@c.callback
+func mpThumbWorker(arg: Ptr) -> Ptr {
+    if arg.isNull() { return c.null() }
+    mode = arg.readU8(0)
+    srcPath = arg.offset(16).readStr()
+    outPath = arg.offset(336).readStr()
+    c.free(arg)
+    if srcPath == "" || outPath == "" { return c.null() }
+    tmpPath = outPath + ".tmp"
+
+    if mode == 1 {
+        # PDF page 1 via pdftoppm
+        stem = outPath + "_p"
+        fp = mpCPopen("pdftoppm -png -f 1 -l 1 -scale-to 480 '" + srcPath + "' '" + stem + "' 2>/dev/null", "r")
+        if !fp.isNull() { mpCPclose(fp) }
+        c1 = stem + "-1.png"
+        c2 = stem + "-01.png"
+        c3 = stem + "-001.png"
+        if file.exists(c1) { mpCRename(c1, outPath) }
+        else if file.exists(c2) { mpCRename(c2, outPath) }
+        else if file.exists(c3) { mpCRename(c3, outPath) }
+    } else if mode == 2 {
+        # Video frame via ffmpeg
+        fp = mpCPopen("ffmpeg -y -loglevel error -ss 00:00:01 -i '" + srcPath + "' -frames:v 1 -vf scale=480:-1 '" + tmpPath + ".jpg' 2>/dev/null || ffmpeg -y -loglevel error -i '" + srcPath + "' -frames:v 1 -vf scale=480:-1 '" + tmpPath + ".jpg' 2>/dev/null", "r")
+        if !fp.isNull() { mpCPclose(fp) }
+        if file.exists(tmpPath + ".jpg") { mpCRename(tmpPath + ".jpg", outPath) }
+    }
+
+    prev = c.getGlobal(200).addr()
+    c.setGlobal(200, c.ptr(prev + 1))
+    return c.null()
+}
+
+func mpEnsureAsyncThumb(mode: int, srcPath: str, ext: str) -> str {
+    if platformCurrentOs() == "windows" { return "" }
+    h = mpHashPath(str(mode) + ":" + srcPath)
+    outPath = "/tmp/upterm_mp_" + str(h) + ext
+    if file.exists(outPath) { return outPath }
+
+    # Dedup ring using atomic slots 202..249 (48 slots)
+    freeSlot = -1
+    for si in range(48) {
+        cur = c.getGlobal(202 + si).addr()
+        if cur == h { return "" }
+        if cur == 0 && freeSlot < 0 { freeSlot = 202 + si }
+    }
+    if freeSlot < 0 { freeSlot = 202 + (h % 48) }
+    c.setGlobal(freeSlot, c.ptr(h))
+
+    job = c.calloc(1, 660)
+    if job.isNull() { return "" }
+    job.writeU8(0, mode)
+    for i in range(min(315, len(srcPath))) { job.writeU8(16 + i, srcPath.byteAt(i)) }
+    for i in range(min(315, len(outPath))) { job.writeU8(336 + i, outPath.byteAt(i)) }
+    tid = c.spawnThread(c.fnPtr(mpThumbWorker), job)
+    if tid != 0 { mpCPthreadDetach(tid) }
+    else { c.free(job) }
+    return ""
+}
+
+# === Audio Inspector (WAV, FLAC, MP3, OGG, M4A) ===
+
+func buildWaveformBars(bs: list<int>, dataOff: int, isPcm16: bool, count: int) -> list<int> {
+    bars = list<int>()
+    n = len(bs)
+    if n <= dataOff + 16 {
+        for i in range(count) { bars.push(20 + ((i * 37 + 13) % 55)) }
+        return bars
+    }
+    span = n - dataOff
+    step = max(1, span / count)
+    for i in range(count) {
+        s0 = dataOff + i * step
+        s1 = min(n, s0 + step)
+        acc = 0
+        cnt = 0
+        if isPcm16 {
+            j = s0
+            while j + 1 < s1 && cnt < 128 {
+                v = bs[j] | (bs[j + 1] << 8)
+                if v >= 32768 { v = 65536 - v }
+                acc += v
+                cnt += 1
+                j += 2
+            }
+            level = 12
+            if cnt > 0 { level = clamp((acc / cnt) / 220, 10, 100) }
+            bars.push(level)
+        } else {
+            j = s0
+            while j < s1 && cnt < 96 {
+                d = bs[j] - 128
+                if d < 0 { d = -d }
+                acc += d
+                cnt += 1
+                j += 1
+            }
+            level = 18
+            if cnt > 0 { level = clamp((acc / cnt) * 100 / 92, 12, 100) }
+            bars.push(level)
+        }
+    }
+    return bars
+}
+
+func inspectAudioFile(filePath: str) -> MediaPreviewInfo {
+    info = MediaPreviewInfo("audio", filePath)
+    smp = readFileHeadBinary(filePath, 65536)
+    bs = smp.bytes
+    n = len(bs)
+    szStr = formatByteSize(smp.fileSize)
+    sr = 0
+    ch = 0
+    bits = 0
+    dur = 0
+    codec = info.badge
+    dataOff = 0
+    isPcm16 = false
+
+    # WAV (RIFF....WAVE)
+    if n >= 44 && bytesMatchAscii(bs, 0, "RIFF") && bytesMatchAscii(bs, 8, "WAVE") {
+        codec = "WAV PCM"
+        off = 12
+        byteRate = 0
+        dataSz = 0
+        while off + 8 <= n {
+            ckSz = u32Le(bs, off + 4)
+            if bytesMatchAscii(bs, off, "fmt ") && off + 24 <= n {
+                ch = u16Le(bs, off + 10)
+                sr = u32Le(bs, off + 12)
+                byteRate = u32Le(bs, off + 16)
+                bits = u16Le(bs, off + 22)
+                if bits == 16 { isPcm16 = true }
+            } else if bytesMatchAscii(bs, off, "data") {
+                dataSz = ckSz
+                dataOff = off + 8
+                break
+            }
+            if ckSz <= 0 { break }
+            off += 8 + ckSz + (ckSz & 1)
+        }
+        if byteRate > 0 && dataSz > 0 { dur = max(1, dataSz / byteRate) }
+    } else if n >= 42 && bytesMatchAscii(bs, 0, "fLaC") {
+        # FLAC STREAMINFO
+        codec = "FLAC"
+        b10 = bs[18]
+        b11 = bs[19]
+        b12 = bs[20]
+        b13 = bs[21]
+        sr = (b10 << 12) | (b11 << 4) | (b12 >> 4)
+        ch = ((b12 >> 1) & 7) + 1
+        bits = (((b12 & 1) << 4) | (b13 >> 4)) + 1
+        totSamples = ((b13 & 15) << 32) | u32Be(bs, 22)
+        if sr > 0 && totSamples > 0 { dur = max(1, totSamples / sr) }
+        dataOff = 42
+    } else if n >= 16 && bytesMatchAscii(bs, 0, "OggS") {
+        codec = "OGG"
+        if n >= 36 && bytesMatchAscii(bs, 28, "OpusHead") {
+            codec = "Opus"
+            ch = bs[37]
+            sr = 48000
+        } else if n >= 44 && bytesMatchAscii(bs, 29, "vorbis") {
+            codec = "Vorbis"
+            ch = bs[39]
+            sr = u32Le(bs, 40)
+        }
+        dataOff = 64
+    } else if n >= 32 && bytesMatchAscii(bs, 4, "ftyp") {
+        codec = "M4A / AAC"
+        dur = parseMp4Duration(bs)
+        dataOff = 64
+    } else if n >= 10 {
+        # MP3 (optional ID3v2 header + MPEG frame sync)
+        off = 0
+        if bytesMatchAscii(bs, 0, "ID3") && n >= 10 {
+            id3Sz = ((bs[6] & 127) << 21) | ((bs[7] & 127) << 14) | ((bs[8] & 127) << 7) | (bs[9] & 127)
+            off = 10 + id3Sz
+        }
+        scanLim = min(n - 4, off + 4096)
+        for p in range(off, max(off, scanLim)) {
+            if bs[p] == 255 && (bs[p + 1] & 224) == 224 {
+                brIdx = (bs[p + 2] >> 4) & 15
+                srIdx = (bs[p + 2] >> 2) & 3
+                chMode = (bs[p + 3] >> 6) & 3
+                brs = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0]
+                srs = [44100, 48000, 32000, 0]
+                kbps = brs[brIdx]
+                sr = srs[srIdx]
+                ch = 2
+                if chMode == 3 { ch = 1 }
+                if kbps > 0 && smp.fileSize > off {
+                    dur = max(1, ((smp.fileSize - off) * 8) / (kbps * 1000))
+                    codec = "MP3 " + str(kbps) + " kbps"
+                } else {
+                    codec = "MP3"
+                }
+                dataOff = p + 4
+                break
+            }
+        }
+    }
+
+    info.durationSec = dur
+    info.waveform = buildWaveformBars(bs, dataOff, isPcm16, 28)
+    sb = StrBuf()
+    sb.append(codec)
+    if dur > 0 { sb.append("   "); sb.append(formatDurationSec(dur)) }
+    if sr > 0 { sb.append("   "); sb.append(str(sr / 1000)); sb.append(" kHz") }
+    if ch == 1 { sb.append(" Mono") } else if ch == 2 { sb.append(" Stereo") } else if ch > 2 { sb.append(" "); sb.append(str(ch)); sb.append("ch") }
+    sb.append("   ")
+    sb.append(szStr)
+    info.metaLine = sb.str()
+    info.subtitle = "Click to play / stop   Ctrl+Click to open in app"
+    return info
+}
+
+# === Video Inspector (MP4/MOV/WEBM/MKV) ===
+
+func parseMp4Duration(bs: list<int>) -> int {
+    n = len(bs)
+    for i in range(4, max(4, n - 24)) {
+        if bs[i] == 109 && bs[i + 1] == 118 && bs[i + 2] == 104 && bs[i + 3] == 100 {
+            ver = bs[i + 4]
+            if ver == 0 && i + 24 <= n {
+                ts = u32Be(bs, i + 16)
+                du = u32Be(bs, i + 20)
+                if ts > 0 && du > 0 { return max(1, du / ts) }
+            }
+        }
+    }
+    return 0
+}
+
+func inspectVideoFile(filePath: str) -> MediaPreviewInfo {
+    info = MediaPreviewInfo("video", filePath)
+    smp = readFileHeadBinary(filePath, 65536)
+    dur = parseMp4Duration(smp.bytes)
+    info.durationSec = dur
+    info.thumbPath = mpEnsureAsyncThumb(2, filePath, ".jpg")
+    sb = StrBuf()
+    sb.append(info.badge)
+    sb.append(" Video")
+    if dur > 0 { sb.append("   "); sb.append(formatDurationSec(dur)) }
+    sb.append("   ")
+    sb.append(formatByteSize(smp.fileSize))
+    info.metaLine = sb.str()
+    info.subtitle = "Click to preview   Ctrl+Click to play in video app"
+    return info
+}
+
+# === PDF Inspector (Version, Page Count, Title, Author, + Async Page 1 Render) ===
+
+func pdfExtractField(bs: list<int>, key: str) -> str {
+    n = len(bs)
+    klen = len(key)
+    for i in range(0, max(0, n - klen - 3)) {
+        if bytesMatchAscii(bs, i, key) {
+            j = i + klen
+            while j < n && (bs[j] == 32 || bs[j] == 9 || bs[j] == 13 || bs[j] == 10) { j += 1 }
+            if j < n && bs[j] == 40 {
+                j += 1
+                sb = StrBuf()
+                while j < n && bs[j] != 41 && sb.len() < 72 {
+                    if bs[j] == 92 && j + 1 < n { j += 1 }
+                    if bs[j] >= 32 && bs[j] <= 126 { sb.appendByte(byte(bs[j])) }
+                    j += 1
+                }
+                v = sb.str().trim()
+                if v != "" { return v }
+            }
+        }
+    }
+    return ""
+}
+
+func inspectPdfFile(filePath: str) -> MediaPreviewInfo {
+    info = MediaPreviewInfo("pdf", filePath)
+    smp = readFileHeadBinary(filePath, 131072)
+    bs = smp.bytes
+    n = len(bs)
+
+    pdfVer = "PDF"
+    if n >= 8 && bytesMatchAscii(bs, 0, "%PDF-") {
+        pdfVer = "PDF " + bytesSliceAscii(bs, 5, 3)
+    }
+
+    # Count /Type /Page objects (excluding /Type /Pages)
+    pages = 0
+    for i in range(0, max(0, n - 12)) {
+        if bs[i] == 47 && bytesMatchAscii(bs, i, "/Type") {
+            j = i + 5
+            while j < n && (bs[j] == 32 || bs[j] == 9 || bs[j] == 13 || bs[j] == 10) { j += 1 }
+            if j + 5 <= n && bytesMatchAscii(bs, j, "/Page") {
+                nxt = 0
+                if j + 5 < n { nxt = bs[j + 5] }
+                # Exclude /Pages (115='s') or /PageMode etc.
+                if !((nxt >= 65 && nxt <= 90) || (nxt >= 97 && nxt <= 122)) {
+                    pages += 1
+                }
+            }
+        }
+    }
+    # Also check /Count N inside /Pages dictionary if sample didn't cover every page
+    maxCount = 0
+    for i in range(0, max(0, n - 10)) {
+        if bs[i] == 47 && bytesMatchAscii(bs, i, "/Count") {
+            j = i + 6
+            while j < n && (bs[j] == 32 || bs[j] == 9) { j += 1 }
+            val = 0
+            hasD = false
+            while j < n && bs[j] >= 48 && bs[j] <= 57 {
+                val = val * 10 + (bs[j] - 48)
+                hasD = true
+                j += 1
+            }
+            if hasD && val > maxCount && val < 100000 { maxCount = val }
+        }
+    }
+    if maxCount > pages { pages = maxCount }
+
+    docTitle = pdfExtractField(bs, "/Title")
+    docAuthor = pdfExtractField(bs, "/Author")
+    info.pageCount = pages
+    info.thumbPath = mpEnsureAsyncThumb(1, filePath, ".png")
+
+    sb = StrBuf()
+    sb.append(pdfVer)
+    if pages == 1 { sb.append("   1 page") }
+    else if pages > 1 { sb.append("   "); sb.append(str(pages)); sb.append(" pages") }
+    sb.append("   ")
+    sb.append(formatByteSize(smp.fileSize))
+    info.metaLine = sb.str()
+    if docTitle != "" { info.lines.push("Title: " + docTitle) }
+    if docAuthor != "" { info.lines.push("Author: " + docAuthor) }
+    info.lines.push("File: " + path.base(filePath))
+    info.subtitle = "Click to preview   Ctrl+Click to open PDF viewer"
+    return info
+}
+
+# === ZIP & Archive Inspector (Pure-up PK\x03\x04 Parser) ===
+
+func inspectArchiveFile(filePath: str, maxEntries: int) -> MediaPreviewInfo {
+    info = MediaPreviewInfo("archive", filePath)
+    smp = readFileHeadBinary(filePath, 131072)
+    bs = smp.bytes
+    n = len(bs)
+    count = 0
+
+    if n >= 30 && bs[0] == 80 && bs[1] == 75 && bs[2] == 3 && bs[3] == 4 {
+        off = 0
+        while off + 30 <= n && bs[off] == 80 && bs[off + 1] == 75 && bs[off + 2] == 3 && bs[off + 3] == 4 {
+            compSz = u32Le(bs, off + 18)
+            uncompSz = u32Le(bs, off + 22)
+            nameLen = u16Le(bs, off + 26)
+            extraLen = u16Le(bs, off + 28)
+            if off + 30 + nameLen > n { break }
+            entryName = bytesSliceAscii(bs, off + 30, nameLen)
+            count += 1
+            if len(info.lines) < maxEntries && entryName != "" {
+                if uncompSz > 0 {
+                    info.lines.push(entryName + "  (" + formatByteSize(uncompSz) + ")")
+                } else {
+                    info.lines.push(entryName)
+                }
+            }
+            nextOff = off + 30 + nameLen + extraLen + compSz
+            if nextOff <= off || nextOff >= n { break }
+            off = nextOff
+        }
+    }
+
+    info.totalItems = count
+    sb = StrBuf()
+    sb.append(info.badge)
+    sb.append(" Archive")
+    if count > 0 { sb.append("   "); sb.append(str(count)); sb.append(" entries") }
+    sb.append("   ")
+    sb.append(formatByteSize(smp.fileSize))
+    info.metaLine = sb.str()
+    if len(info.lines) == 0 {
+        info.lines.push(path.base(filePath) + "  (" + formatByteSize(smp.fileSize) + ")")
+    }
+    info.subtitle = "Click to inspect   Ctrl+Click to open"
+    return info
+}
+
+# === Text & Structured Document Inspector (MD, JSON, YAML, CSV, XML, HTML, TXT, DOCX) ===
+
+func inspectDocFile(filePath: str, maxLines: int) -> MediaPreviewInfo {
+    info = MediaPreviewInfo("doc", filePath)
+    lo = filePath.toLower()
+    if lo.endsWith(".docx") || lo.endsWith(".xlsx") || lo.endsWith(".pptx") {
+        arc = inspectArchiveFile(filePath, maxLines)
+        arc.kind = "doc"
+        arc.badge = mediaBadgeLabel("doc", filePath)
+        arc.metaLine = arc.badge + " Office Document   " + arc.metaLine
+        arc.subtitle = "Click to inspect   Ctrl+Click to open in Office app"
+        return arc
+    }
+
+    smp = readFileHeadBinary(filePath, 32768)
+    bs = smp.bytes
+    n = len(bs)
+    sb = StrBuf()
+    lineCount = 0
+    isCsv = lo.endsWith(".csv") || lo.endsWith(".tsv")
+    for i in range(n) {
+        b = bs[i]
+        if b == 0 { break }
+        if b == 13 { continue }
+        if b == 10 {
+            lineCount += 1
+            if len(info.lines) < maxLines {
+                ln = sb.str()
+                if isCsv { ln = ln.replace(",", "  |  ").replace("\t", "  |  ") }
+                if len(ln) > 96 { ln = ln.readN(0, 93).toStr() + "..." }
+                info.lines.push(ln)
+            }
+            sb = StrBuf()
+        } else if sb.len() < 160 {
+            if b == 9 { sb.append("  ") }
+            else { sb.appendByte(byte(b)) }
+        }
+    }
+    if sb.len() > 0 {
+        lineCount += 1
+        if len(info.lines) < maxLines {
+            ln = sb.str()
+            if isCsv { ln = ln.replace(",", "  |  ").replace("\t", "  |  ") }
+            if len(ln) > 96 { ln = ln.readN(0, 93).toStr() + "..." }
+            info.lines.push(ln)
+        }
+    }
+    info.totalItems = lineCount
+    info.metaLine = info.badge + "   " + str(lineCount) + " lines   " + formatByteSize(smp.fileSize)
+    info.subtitle = "Click to read   Ctrl+Click to open in editor"
+    return info
+}
+
+func inspectMediaFile(kind: str, filePath: str, maxLines: int) -> MediaPreviewInfo {
+    if kind == "audio" { return inspectAudioFile(filePath) }
+    if kind == "video" { return inspectVideoFile(filePath) }
+    if kind == "pdf" { return inspectPdfFile(filePath) }
+    if kind == "archive" { return inspectArchiveFile(filePath, maxLines) }
+    if kind == "doc" { return inspectDocFile(filePath, maxLines) }
+    info = MediaPreviewInfo(kind, filePath)
+    info.metaLine = filePath
+    return info
+}
+
+# === Native In-Process Audio Playback Controller (Win32 MCI / Linux non-blocking) ===
+
+class NativeAudioPlayer {
+    playingPath: str
+    linuxPid: int
+
+    func init() {
+        this.playingPath = ""
+        this.linuxPid = 0
+    }
+
+    func stop() -> nil {
+        if this.playingPath == "" { return }
+        if platformCurrentOs() == "windows" {
+            cmd = c.utf16("close upterm_aud")
+            mpWinMciSendStringW(cmd.ptr(), c.null(), 0, c.null())
+        } else {
+            if this.linuxPid > 0 {
+                mpCKill(this.linuxPid, 15)
+                this.linuxPid = 0
+            }
+        }
+        this.playingPath = ""
+    }
+
+    func togglePlay(filePath: str) -> bool {
+        if filePath == "" { return false }
+        if this.playingPath == filePath {
+            this.stop()
+            return false
+        }
+        this.stop()
+        if platformCurrentOs() == "windows" {
+            openCmd = c.utf16("open \"" + filePath + "\" alias upterm_aud")
+            rc = mpWinMciSendStringW(openCmd.ptr(), c.null(), 0, c.null())
+            if rc == 0 {
+                playCmd = c.utf16("play upterm_aud")
+                mpWinMciSendStringW(playCmd.ptr(), c.null(), 0, c.null())
+                this.playingPath = filePath
+                return true
+            }
+            return false
+        }
+        # Linux: launch first available headless player in background and record PID
+        cmd = "sh -c '(ffplay -nodisp -autoexit -loglevel quiet \"$1\" || paplay \"$1\" || aplay -q \"$1\" || mpv --no-video --really-quiet \"$1\") >/dev/null 2>&1 & echo $!' _ '" + filePath + "'"
+        fp = mpCPopen(cmd, "r")
+        if !fp.isNull() {
+            buf = c.alloc(64)
+            n = mpCFread(buf.ptr(), 1, 63, fp)
+            mpCPclose(fp)
+            if n > 0 {
+                ps = buf.readStrN(n).trim()
+                pid = 0
+                for i in range(len(ps)) {
+                    b = ps.byteAt(i)
+                    if b >= 48 && b <= 57 { pid = pid * 10 + (b - 48) }
+                    else { break }
+                }
+                this.linuxPid = pid
+            }
+        }
+        this.playingPath = filePath
+        return true
+    }
+
+    func isPlaying(filePath: str) -> bool {
+        return this.playingPath != "" && this.playingPath == filePath
+    }
+}

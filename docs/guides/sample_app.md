@@ -44,7 +44,7 @@ import NativeHost from upkit.platform.native_host
 func main() {
     host = NativeHost("native")
     if !host.loaded {
-        print("err  libupkit_native not found; run ./native/build_native.sh first")
+        print("err  native GUI backend unavailable on this host")
         return
     }
 
@@ -54,7 +54,7 @@ func main() {
 
 What each call does:
 
-- `NativeHost("native")` binds statically linked symbols when built with `scripts/build_single.sh`, or loads `libupkit_native` automatically when running with `up run`.
+- `NativeHost("native")` connects directly to `upkit`'s pure-`up` OS bindings (GTK3/Cairo on Linux, Win32/DWM on Windows) with no external wrapper library.
 - `host.setWindowIcon(...)` loads the `.png` or `.ico` image into the native window frame and OS taskbar.
 - `host.trayCreate(id, iconPath, tooltip)` registers an OS system tray entry and returns a handle (`> 0`) so you can update its tooltip later or remove it cleanly on exit.
 

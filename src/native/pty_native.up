@@ -1,0 +1,793 @@
+# upkit/src/native/pty_native.up - Pure up cross-platform native PTY (POSIX forkpty + Windows ConPTY)
+
+import c
+import os
+import time
+import platformCurrentOs from platform.platform
+
+# === POSIX PTY & process-group C bindings (Linux / macOS) ===
+
+@c.struct
+class PosixWinsize {
+    wsRow: uint16
+    wsCol: uint16
+    wsXpixel: uint16
+    wsYpixel: uint16
+}
+
+@c.extern(lib = "libutil.so.1|libc.so.6", sym = "forkpty")
+func lxForkpty(amaster: Ptr, name: Ptr, termp: Ptr, winp: Ptr) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "fcntl", variadic = true)
+func lxFcntl2(fd: int32, cmd: int32) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "fcntl", variadic = true)
+func lxFcntl3(fd: int32, cmd: int32, arg: int32) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "ioctl", variadic = true)
+func lxIoctlPtr(fd: int32, req: uint64, arg: Ptr) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "read")
+func lxRead(fd: int32, buf: Ptr, count: int64) -> int64
+
+@c.extern(lib = "libc.so.6", sym = "write")
+func lxWrite(fd: int32, buf: Ptr, count: int64) -> int64
+
+@c.extern(lib = "libc.so.6", sym = "close")
+func lxClose(fd: int32) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "chdir")
+func lxChdir(dir: str) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "setenv")
+func lxSetenv(k: str, v: str, ov: int32) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "getenv")
+func lxGetenv(k: str) -> Ptr
+
+@c.extern(lib = "libc.so.6", sym = "execl", variadic = true)
+func lxExeclSh(path: str, a0: str, a1: str, a2: str, sentinel: Ptr) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "execl", variadic = true)
+func lxExeclDirect(path: str, a0: str, sentinel: Ptr) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "_exit")
+func lxExit(code: int32) -> nil
+
+@c.extern(lib = "libc.so.6", sym = "kill")
+func lxKill(pid: int32, sig: int32) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "waitpid")
+func lxWaitpid(pid: int32, status: Ptr, opts: int32) -> int32
+
+@c.extern(lib = "libc.so.6", sym = "__errno_location")
+func lxErrnoLoc() -> Ptr
+
+# === Windows ConPTY, Job Object, Process Tree, and CSRSS Error Dialog C bindings ===
+
+@c.struct
+class WinStartupInfoExA {
+    cb: uint32
+    lpReserved: Ptr
+    lpDesktop: Ptr
+    lpTitle: Ptr
+    dwX: uint32
+    dwY: uint32
+    dwXSize: uint32
+    dwYSize: uint32
+    dwXCountChars: uint32
+    dwYCountChars: uint32
+    dwFillAttribute: uint32
+    dwFlags: uint32
+    wShowWindow: uint16
+    cbReserved2: uint16
+    lpReserved2: Ptr
+    hStdInput: Ptr
+    hStdOutput: Ptr
+    hStdError: Ptr
+    lpAttributeList: Ptr
+}
+
+@c.struct
+class WinProcessInfo {
+    hProcess: Ptr
+    hThread: Ptr
+    dwProcessId: uint32
+    dwThreadId: uint32
+}
+
+@c.struct
+class WinJobExtLimitInfo {
+    perProcUserTime: int64
+    perJobUserTime: int64
+    limitFlags: uint32
+    minWorkSet: uint64
+    maxWorkSet: uint64
+    activeProcLimit: uint32
+    affinity: uint64
+    priorityClass: uint32
+    schedClass: uint32
+    ioReadOps: uint64
+    ioWriteOps: uint64
+    ioOtherOps: uint64
+    ioReadBytes: uint64
+    ioWriteBytes: uint64
+    ioOtherBytes: uint64
+    procMemLimit: uint64
+    jobMemLimit: uint64
+    peakProcMem: uint64
+    peakJobMem: uint64
+}
+
+@c.struct
+class WinJobBasicAcctInfo {
+    totalUserTime: int64
+    totalKernelTime: int64
+    thisPeriodUserTime: int64
+    thisPeriodKernelTime: int64
+    totalPageFaults: uint32
+    totalProcesses: uint32
+    activeProcesses: uint32
+    totalTerminated: uint32
+}
+
+@c.struct
+class WinProcessEntry32 {
+    dwSize: uint32
+    cntUsage: uint32
+    th32ProcessID: uint32
+    th32DefaultHeapID: uint64
+    th32ModuleID: uint32
+    cntThreads: uint32
+    th32ParentProcessID: uint32
+    pcPriClassBase: int32
+    dwFlags: uint32
+    szExeFile: array[uint8|260]
+}
+
+@c.extern(lib = "kernel32.dll", sym = "CreatePseudoConsole")
+func winCreatePseudoConsole(size: uint32, hIn: Ptr, hOut: Ptr, flags: uint32, phPC: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "ResizePseudoConsole")
+func winResizePseudoConsole(hPC: Ptr, size: uint32) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "ClosePseudoConsole")
+func winClosePseudoConsole(hPC: Ptr) -> nil
+
+@c.extern(lib = "kernel32.dll", sym = "CreatePipe")
+func winCreatePipe(hRead: Ptr, hWrite: Ptr, secAttr: Ptr, size: uint32) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "SetErrorMode")
+func winSetErrorMode(mode: uint32) -> uint32
+
+@c.extern(lib = "kernel32.dll", sym = "InitializeProcThreadAttributeList")
+func winInitProcAttrList(listPtr: Ptr, attrCount: uint32, flags: uint32, lpSize: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "UpdateProcThreadAttribute")
+func winUpdateProcAttr(listPtr: Ptr, flags: uint32, attr: uint64, val: Ptr, cbSize: uint64, prev: Ptr, retSz: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "DeleteProcThreadAttributeList")
+func winDeleteProcAttrList(listPtr: Ptr) -> nil
+
+@c.extern(lib = "kernel32.dll", sym = "CreateJobObjectA")
+func winCreateJobObjectA(secAttr: Ptr, name: Ptr) -> Ptr
+
+@c.extern(lib = "kernel32.dll", sym = "SetInformationJobObject")
+func winSetJobInfo(hJob: Ptr, infoClass: int32, info: Ptr, infoLen: uint32) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "AssignProcessToJobObject")
+func winAssignProcToJob(hJob: Ptr, hProc: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "TerminateJobObject")
+func winTerminateJob(hJob: Ptr, exitCode: uint32) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "QueryInformationJobObject")
+func winQueryJobInfo(hJob: Ptr, infoClass: int32, info: Ptr, infoLen: uint32, retLen: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "CreateProcessA")
+func winCreateProcessA(app: Ptr, cmd: Ptr, procAttr: Ptr, thrAttr: Ptr, inherit: int32, flags: uint32, env: Ptr, cwd: Ptr, si: Ptr, pi: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "ResumeThread")
+func winResumeThread(hThread: Ptr) -> uint32
+
+@c.extern(lib = "kernel32.dll", sym = "TerminateProcess")
+func winTerminateProcess(hProc: Ptr, exitCode: uint32) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "WaitForSingleObject")
+func winWaitSingleObj(h: Ptr, ms: uint32) -> uint32
+
+@c.extern(lib = "kernel32.dll", sym = "GetExitCodeProcess")
+func winGetExitCodeProc(hProc: Ptr, outCode: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "OpenProcess")
+func winOpenProcess(access: uint32, inherit: int32, pid: uint32) -> Ptr
+
+@c.extern(lib = "kernel32.dll", sym = "CloseHandle")
+func winCloseHandle(h: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "WriteFile")
+func winWriteFile(h: Ptr, buf: Ptr, toWrite: uint32, written: Ptr, ovl: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "ReadFile")
+func winReadFile(h: Ptr, buf: Ptr, toRead: uint32, got: Ptr, ovl: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "PeekNamedPipe")
+func winPeekNamedPipe(h: Ptr, buf: Ptr, sz: uint32, readOut: Ptr, availOut: Ptr, leftOut: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "Sleep")
+func winSleep(ms: uint32) -> nil
+
+@c.extern(lib = "kernel32.dll", sym = "CreateToolhelp32Snapshot")
+func winCreateSnap(flags: uint32, pid: uint32) -> Ptr
+
+@c.extern(lib = "kernel32.dll", sym = "Process32First")
+func winProcess32First(snap: Ptr, entry: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "Process32Next")
+func winProcess32Next(snap: Ptr, entry: Ptr) -> int32
+
+@c.extern(lib = "user32.dll", sym = "EnumWindows")
+func winPtyEnumWindows(cb: Ptr, lparam: int64) -> int32
+
+@c.extern(lib = "user32.dll", sym = "EnumChildWindows")
+func winPtyEnumChildWindows(parent: Ptr, cb: Ptr, lparam: int64) -> int32
+
+@c.extern(lib = "user32.dll", sym = "IsWindowVisible")
+func winPtyIsWindowVisible(hwnd: Ptr) -> int32
+
+@c.extern(lib = "user32.dll", sym = "GetClassNameW")
+func winPtyGetClassNameW(hwnd: Ptr, buf: Ptr, maxCount: int32) -> int32
+
+@c.extern(lib = "user32.dll", sym = "SendMessageTimeoutW")
+func winPtySendMsgTimeoutW(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64, flags: uint32, timeoutMs: uint32, res: Ptr) -> int64
+
+@c.callback
+func winErrChildCb(ch: Ptr, lp: int64) -> int32 {
+    foundPtr = c.ptr(lp)
+    if foundPtr.readI32(0) != 0 { return 0 }
+    buf = c.alloc(512)
+    resOut = c.alloc(8)
+    # WM_GETTEXT = 0x000D, SMTO_BLOCK | SMTO_ABORTIFHUNG = 3
+    ok = winPtySendMsgTimeoutW(ch, 13, 255, buf.ptr().addr(), 3, 40, resOut.ptr())
+    if ok != 0 && resOut.readI64(0) > 0 {
+        txt = buf.readUtf16().toLower()
+        if txt.contains("0xc0000142") {
+            foundPtr.writeI32(0, 1)
+            return 0
+        }
+    }
+    return 1
+}
+
+@c.callback
+func winErrDlgCb(hwnd: Ptr, lp: int64) -> int32 {
+    if winPtyIsWindowVisible(hwnd) == 0 { return 1 }
+    clsBuf = c.alloc(128)
+    n = winPtyGetClassNameW(hwnd, clsBuf.ptr(), 63)
+    if n <= 0 || clsBuf.readUtf16() != "#32770" { return 1 }
+    hit = c.alloc(8)
+    titleBuf = c.alloc(512)
+    resOut = c.alloc(8)
+    ok = winPtySendMsgTimeoutW(hwnd, 13, 255, titleBuf.ptr().addr(), 3, 40, resOut.ptr())
+    if ok != 0 && resOut.readI64(0) > 0 {
+        t = titleBuf.readUtf16().toLower()
+        if t.contains("wsl.exe") || t.contains("0xc0000142") {
+            hit.writeI32(0, 1)
+        }
+    }
+    if hit.readI32(0) == 0 {
+        winPtyEnumChildWindows(hwnd, c.fnPtr(winErrChildCb), hit.ptr().addr())
+    }
+    if hit.readI32(0) != 0 {
+        cntPtr = c.ptr(lp)
+        cntPtr.writeI32(0, cntPtr.readI32(0) + 1)
+    }
+    return 1
+}
+
+func winCountErrorDialogs() -> int {
+    cnt = c.alloc(8)
+    winPtyEnumWindows(c.fnPtr(winErrDlgCb), cnt.ptr().addr())
+    return cnt.readI32(0)
+}
+
+func winCountProcsByName(exeName: str) -> int {
+    if exeName == "" { return 0 }
+    want = exeName.toLower()
+    # TH32CS_SNAPPROCESS = 2
+    snap = winCreateSnap(2, 0)
+    if snap.isNull() || snap.addr() == -1 { return 0 }
+    total = 0
+    pe = WinProcessEntry32()
+    pe.dwSize = c.sizeOf<WinProcessEntry32>()
+    if winProcess32First(snap, pe.cPtr()) != 0 {
+        while true {
+            nm = c.fieldPtr(pe, "szExeFile").readStr().toLower()
+            if nm == want { total += 1 }
+            if winProcess32Next(snap, pe.cPtr()) == 0 { break }
+        }
+    }
+    winCloseHandle(snap)
+    return total
+}
+
+func winKillProcessTree(rootPid: int) -> nil {
+    if rootPid <= 0 { return }
+    pids = list<int>()
+    pids.push(rootPid)
+    snap = winCreateSnap(2, 0)
+    if snap.isNull() || snap.addr() == -1 { return }
+    for passIdx in range(4) {
+        added = false
+        pe = WinProcessEntry32()
+        pe.dwSize = c.sizeOf<WinProcessEntry32>()
+        if winProcess32First(snap, pe.cPtr()) != 0 {
+            while true {
+                curPid = pe.th32ProcessID
+                parPid = pe.th32ParentProcessID
+                if curPid > 0 && curPid != rootPid {
+                    parentMatch = false
+                    already = false
+                    for i in range(len(pids)) {
+                        if pids[i] == parPid { parentMatch = true }
+                        if pids[i] == curPid { already = true }
+                    }
+                    if parentMatch && !already && len(pids) < 64 {
+                        pids.push(curPid)
+                        added = true
+                    }
+                }
+                if winProcess32Next(snap, pe.cPtr()) == 0 { break }
+            }
+        }
+        if !added { break }
+    }
+    winCloseHandle(snap)
+    i = len(pids) - 1
+    while i >= 1 {
+        # PROCESS_TERMINATE (0x0001) | SYNCHRONIZE (0x00100000) = 0x00100001
+        hp = winOpenProcess(1048577, 0, pids[i])
+        if !hp.isNull() {
+            winTerminateProcess(hp, 0)
+            winWaitSingleObj(hp, 200)
+            winCloseHandle(hp)
+        }
+        i -= 1
+    }
+}
+
+func winPackCoord(cols: int, rows: int) -> int {
+    c2 = cols
+    if c2 <= 0 { c2 = 80 }
+    r2 = rows
+    if r2 <= 0 { r2 = 24 }
+    return ((r2 & 65535) << 16) | (c2 & 65535)
+}
+
+func winNormalizeExePath(cmd: str) -> str {
+    spIdx = cmd.indexOf(" ")
+    if spIdx < 0 { return cmd.replace("/", "\\") }
+    head = cmd.readN(0, spIdx).toStr().replace("/", "\\")
+    tail = cmd.readN(spIdx, len(cmd) - spIdx).toStr()
+    return head + tail
+}
+
+class NativePtySlot {
+    inUse: bool
+    alive: bool
+    exitCode: int
+    masterFd: int
+    childPid: int
+    hPc: Ptr
+    hInWrite: Ptr
+    hOutRead: Ptr
+    hProc: Ptr
+    hJob: Ptr
+
+    func init() {
+        this.inUse = false
+        this.alive = false
+        this.exitCode = 0
+        this.masterFd = -1
+        this.childPid = 0
+        this.hPc = c.null()
+        this.hInWrite = c.null()
+        this.hOutRead = c.null()
+        this.hProc = c.null()
+        this.hJob = c.null()
+    }
+}
+
+class NativePtyManager {
+    slots: list<NativePtySlot>
+    isWin: bool
+
+    func init() {
+        this.slots = list<NativePtySlot>()
+        this.slots.push(NativePtySlot())
+        this.isWin = platformCurrentOs() == "windows"
+    }
+
+    func allocSlot() -> int {
+        for i in range(1, len(this.slots)) {
+            if !this.slots[i].inUse { return i }
+        }
+        if len(this.slots) >= 512 { return -1 }
+        idx = len(this.slots)
+        this.slots.push(NativePtySlot())
+        return idx
+    }
+
+    func spawn(shellCmd: str, cwd: str) -> int {
+        slotIdx = this.allocSlot()
+        if slotIdx < 0 { return -1 }
+        if this.isWin {
+            return this.spawnWindows(slotIdx, shellCmd, cwd)
+        }
+        return this.spawnPosix(slotIdx, shellCmd, cwd)
+    }
+
+    func spawnPosix(slotIdx: int, shellCmd: str, cwd: str) -> int {
+        ws = PosixWinsize()
+        ws.wsCol = 80
+        ws.wsRow = 24
+        mfdBox = c.alloc(8)
+        mfdBox.writeI32(0, -1)
+        pid = lxForkpty(mfdBox.ptr(), c.null(), c.null(), ws.cPtr())
+        if pid < 0 { return -2 }
+        if pid == 0 {
+            if cwd != "" { lxChdir(cwd) }
+            lxSetenv("TERM", "xterm-256color", 1)
+            lxSetenv("COLORTERM", "truecolor", 1)
+            lxSetenv("UPTERM_SESSION", "1", 1)
+            lp = lxGetenv("LANG")
+            curLang = ""
+            if !lp.isNull() { curLang = lp.readStr() }
+            if curLang == "" || curLang == "C" || curLang == "POSIX" {
+                lxSetenv("LANG", "C.UTF-8", 1)
+            }
+            sh = shellCmd
+            if sh == "" { sh = "/bin/sh" }
+            if sh.contains(" ") {
+                lxExeclSh("/bin/sh", "sh", "-c", sh, c.null())
+            } else {
+                lxExeclDirect(sh, sh, c.null())
+            }
+            lxExit(127)
+        }
+        mfd = mfdBox.readI32(0)
+        # F_GETFL = 3, F_SETFL = 4, O_NONBLOCK = 2048 (Linux)
+        fl = lxFcntl2(mfd, 3)
+        if fl >= 0 {
+            lxFcntl3(mfd, 4, fl | 2048)
+        }
+        s = this.slots[slotIdx]
+        s.inUse = true
+        s.alive = true
+        s.exitCode = 0
+        s.masterFd = mfd
+        s.childPid = pid
+        return slotIdx
+    }
+
+    func spawnWindows(slotIdx: int, shellCmd: str, cwd: str) -> int {
+        if !c.hasSym("kernel32.dll", "CreatePseudoConsole") { return -2 }
+        # SEM_FAILCRITICALERRORS (1) | SEM_NOGPFAULTERRORBOX (2) | SEM_NOOPENFILEERRORBOX (0x8000)
+        winSetErrorMode(32771)
+        pipes = c.alloc(32)
+        if winCreatePipe(pipes.ptr(), pipes.offset(8), c.null(), 0) == 0 { return -3 }
+        if winCreatePipe(pipes.offset(16), pipes.offset(24), c.null(), 0) == 0 {
+            winCloseHandle(pipes.readPtr(0))
+            winCloseHandle(pipes.readPtr(8))
+            return -4
+        }
+        inRead = pipes.readPtr(0)
+        inWrite = pipes.readPtr(8)
+        outRead = pipes.readPtr(16)
+        outWrite = pipes.readPtr(24)
+
+        hpcBox = c.alloc(8)
+        hr = winCreatePseudoConsole(winPackCoord(100, 30), inRead, outWrite, 0, hpcBox.ptr())
+        if hr < 0 {
+            winCloseHandle(inRead)
+            winCloseHandle(outWrite)
+            winCloseHandle(inWrite)
+            winCloseHandle(outRead)
+            return -5
+        }
+        hpc = hpcBox.readPtr(0)
+
+        si = WinStartupInfoExA()
+        si.cb = c.sizeOf<WinStartupInfoExA>()
+        # STARTF_USESTDHANDLES = 0x100
+        si.dwFlags = 256
+        szBox = c.alloc(8)
+        winInitProcAttrList(c.null(), 1, 0, szBox.ptr())
+        attrSz = szBox.readI64(0)
+        if attrSz < 64 { attrSz = 64 }
+        attrMem = c.alloc(attrSz)
+        si.lpAttributeList = attrMem.ptr()
+        if winInitProcAttrList(attrMem.ptr(), 1, 0, szBox.ptr()) == 0 {
+            winClosePseudoConsole(hpc)
+            winCloseHandle(inRead)
+            winCloseHandle(outWrite)
+            winCloseHandle(inWrite)
+            winCloseHandle(outRead)
+            return -6
+        }
+        # PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = 0x00020016 = 131094
+        winUpdateProcAttr(attrMem.ptr(), 0, 131094, hpc, 8, c.null(), c.null())
+
+        rawCmd = shellCmd
+        if rawCmd == "" { rawCmd = "powershell.exe -NoLogo" }
+        normCmd = winNormalizeExePath(rawCmd)
+        cmdMem = c.alloc(len(normCmd) + 32)
+        cmdMem.writeStr(0, normCmd)
+
+        hJob = winCreateJobObjectA(c.null(), c.null())
+        if !hJob.isNull() {
+            jeli = WinJobExtLimitInfo()
+            # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000 = 8192
+            jeli.limitFlags = 8192
+            # JobObjectExtendedLimitInformation = 9
+            winSetJobInfo(hJob, 9, jeli.cPtr(), c.sizeOf<WinJobExtLimitInfo>())
+        }
+
+        pi = WinProcessInfo()
+        cwdPtr = c.null()
+        if cwd != "" { cwdPtr = c.cstr(cwd) }
+        # EXTENDED_STARTUPINFO_PRESENT (0x80000) | CREATE_SUSPENDED (0x4) = 524292
+        ok = winCreateProcessA(c.null(), cmdMem.ptr(), c.null(), c.null(), 0, 524292, c.null(), cwdPtr, si.cPtr(), pi.cPtr())
+        winCloseHandle(inRead)
+        winCloseHandle(outWrite)
+        winDeleteProcAttrList(attrMem.ptr())
+        if ok == 0 {
+            if !hJob.isNull() { winCloseHandle(hJob) }
+            winClosePseudoConsole(hpc)
+            winCloseHandle(inWrite)
+            winCloseHandle(outRead)
+            return -7
+        }
+        if !hJob.isNull() {
+            if winAssignProcToJob(hJob, pi.hProcess) == 0 {
+                winCloseHandle(hJob)
+                hJob = c.null()
+            }
+        }
+        winResumeThread(pi.hThread)
+        winCloseHandle(pi.hThread)
+
+        s = this.slots[slotIdx]
+        s.inUse = true
+        s.alive = true
+        s.exitCode = 0
+        s.hPc = hpc
+        s.hInWrite = inWrite
+        s.hOutRead = outRead
+        s.hProc = pi.hProcess
+        s.hJob = hJob
+        s.childPid = pi.dwProcessId
+        return slotIdx
+    }
+
+    func write(sid: int, data: str) -> int {
+        if sid <= 0 || sid >= len(this.slots) || !this.slots[sid].inUse { return -1 }
+        n = len(data)
+        if n == 0 { return 0 }
+        s = this.slots[sid]
+        base = c.cstr(data)
+        if this.isWin {
+            total = 0
+            wrBox = c.alloc(8)
+            while total < n {
+                chunk = n - total
+                if chunk > 4096 { chunk = 4096 }
+                wrBox.writeU32(0, 0)
+                if winWriteFile(s.hInWrite, base.offset(total), chunk, wrBox.ptr(), c.null()) == 0 {
+                    if total > 0 { return total }
+                    return -1
+                }
+                got = wrBox.readU32(0)
+                if got == 0 { break }
+                total += got
+            }
+            return total
+        }
+        total = 0
+        retries = 0
+        while total < n {
+            w = lxWrite(s.masterFd, base.offset(total), n - total)
+            if w > 0 {
+                total += w
+                retries = 0
+            } else {
+                err = lxErrnoLoc().readI32(0)
+                # EINTR = 4, EAGAIN = 11
+                if w < 0 && (err == 4 || err == 11) {
+                    retries += 1
+                    if retries > 200 { break }
+                    time.sleepMs(1)
+                } else {
+                    if total > 0 { return total }
+                    return -1
+                }
+            }
+        }
+        return total
+    }
+
+    func read(sid: int) -> str {
+        if sid <= 0 || sid >= len(this.slots) || !this.slots[sid].inUse { return "" }
+        s = this.slots[sid]
+        if this.isWin {
+            availBox = c.alloc(8)
+            if winPeekNamedPipe(s.hOutRead, c.null(), 0, c.null(), availBox.ptr(), c.null()) == 0 { return "" }
+            avail = availBox.readU32(0)
+            if avail == 0 { return "" }
+            toRead = avail
+            if toRead > 16383 { toRead = 16383 }
+            buf = c.alloc(16384)
+            gotBox = c.alloc(8)
+            if winReadFile(s.hOutRead, buf.ptr(), toRead, gotBox.ptr(), c.null()) == 0 { return "" }
+            got = gotBox.readU32(0)
+            if got <= 0 { return "" }
+            bp = buf.ptr()
+            for i in range(got) {
+                if bp.readU8(i) == 0 { bp.writeU8(i, 32) }
+            }
+            return bp.readStrN(got)
+        }
+        buf = c.alloc(16384)
+        bp = buf.ptr()
+        total = 0
+        for iter in range(4) {
+            if total >= 16383 { break }
+            got = lxRead(s.masterFd, bp.offset(total), 16383 - total)
+            if got > 0 {
+                total += got
+            } else {
+                break
+            }
+        }
+        if total <= 0 { return "" }
+        for i in range(total) {
+            if bp.readU8(i) == 0 { bp.writeU8(i, 32) }
+        }
+        return bp.readStrN(total)
+    }
+
+    func resize(sid: int, cols: int, rows: int) -> int {
+        if sid <= 0 || sid >= len(this.slots) || !this.slots[sid].inUse { return -1 }
+        s = this.slots[sid]
+        if this.isWin {
+            if s.hPc.isNull() || !c.hasSym("kernel32.dll", "ResizePseudoConsole") { return -1 }
+            hr = winResizePseudoConsole(s.hPc, winPackCoord(cols, rows))
+            if hr >= 0 { return 0 }
+            return -1
+        }
+        ws = PosixWinsize()
+        c2 = cols
+        if c2 <= 0 { c2 = 80 }
+        r2 = rows
+        if r2 <= 0 { r2 = 24 }
+        ws.wsCol = c2
+        ws.wsRow = r2
+        # TIOCSWINSZ = 0x5414 = 21524 on Linux x86-64
+        if lxIoctlPtr(s.masterFd, 21524, ws.cPtr()) < 0 { return -1 }
+        return 0
+    }
+
+    func isAlive(sid: int) -> bool {
+        if sid <= 0 || sid >= len(this.slots) || !this.slots[sid].inUse { return false }
+        s = this.slots[sid]
+        if !s.alive { return false }
+        if this.isWin {
+            codeBox = c.alloc(8)
+            # STILL_ACTIVE = 259
+            if winGetExitCodeProc(s.hProc, codeBox.ptr()) != 0 && codeBox.readU32(0) == 259 {
+                return true
+            }
+            s.alive = false
+            s.exitCode = codeBox.readU32(0)
+            return false
+        }
+        stBox = c.alloc(8)
+        # WNOHANG = 1
+        r = lxWaitpid(s.childPid, stBox.ptr(), 1)
+        if r == 0 { return true }
+        s.alive = false
+        st = stBox.readI32(0)
+        sig = st & 127
+        if sig == 0 {
+            s.exitCode = (st >> 8) & 255
+        } else {
+            s.exitCode = 128 + sig
+        }
+        return false
+    }
+
+    func exitCode(sid: int) -> int {
+        if sid <= 0 || sid >= len(this.slots) || !this.slots[sid].inUse { return -1 }
+        this.isAlive(sid)
+        return this.slots[sid].exitCode
+    }
+
+    func childPid(sid: int) -> int {
+        if sid <= 0 || sid >= len(this.slots) || !this.slots[sid].inUse { return 0 }
+        return this.slots[sid].childPid
+    }
+
+    func winOutReadHandle(sid: int) -> Ptr {
+        if sid <= 0 || sid >= len(this.slots) || !this.slots[sid].inUse { return c.null() }
+        return this.slots[sid].hOutRead
+    }
+
+    func close(sid: int) -> int {
+        if sid <= 0 || sid >= len(this.slots) || !this.slots[sid].inUse { return -1 }
+        s = this.slots[sid]
+        if this.isWin {
+            if !s.hJob.isNull() { winTerminateJob(s.hJob, 0) }
+            if s.childPid > 0 { winKillProcessTree(s.childPid) }
+            if !s.hProc.isNull() {
+                winTerminateProcess(s.hProc, 0)
+                winWaitSingleObj(s.hProc, 500)
+                winCloseHandle(s.hProc)
+                s.hProc = c.null()
+            }
+            if !s.hJob.isNull() {
+                acct = WinJobBasicAcctInfo()
+                for wi in range(100) {
+                    # JobObjectBasicAccountingInformation = 1
+                    if winQueryJobInfo(s.hJob, 1, acct.cPtr(), c.sizeOf<WinJobBasicAcctInfo>(), c.null()) == 0 {
+                        break
+                    }
+                    if acct.activeProcesses == 0 { break }
+                    winSleep(5)
+                }
+                winCloseHandle(s.hJob)
+                s.hJob = c.null()
+            }
+            if !s.hInWrite.isNull() { winCloseHandle(s.hInWrite); s.hInWrite = c.null() }
+            if !s.hOutRead.isNull() { winCloseHandle(s.hOutRead); s.hOutRead = c.null() }
+            if !s.hPc.isNull() && c.hasSym("kernel32.dll", "ClosePseudoConsole") {
+                winClosePseudoConsole(s.hPc)
+                s.hPc = c.null()
+            }
+            s.childPid = 0
+            s.alive = false
+            s.inUse = false
+            return 0
+        }
+        if s.masterFd >= 0 {
+            lxClose(s.masterFd)
+            s.masterFd = -1
+        }
+        pid = s.childPid
+        if pid > 0 {
+            negPid = 0 - pid
+            # SIGHUP = 1, SIGTERM = 15, SIGKILL = 9
+            lxKill(negPid, 1)
+            lxKill(negPid, 15)
+            stBox = c.alloc(8)
+            reaped = !s.alive
+            for i in range(6) {
+                if !reaped && lxWaitpid(pid, stBox.ptr(), 1) > 0 { reaped = true }
+                if reaped && lxKill(negPid, 0) != 0 { break }
+                time.sleepMs(5)
+            }
+            if !reaped || lxKill(negPid, 0) == 0 {
+                lxKill(negPid, 9)
+                lxKill(pid, 9)
+                if !reaped { lxWaitpid(pid, stBox.ptr(), 0) }
+                for j in range(40) {
+                    if lxKill(negPid, 0) != 0 { break }
+                    time.sleepMs(5)
+                }
+            }
+        }
+        s.childPid = 0
+        s.alive = false
+        s.inUse = false
+        return 0
+    }
+}
