@@ -517,11 +517,10 @@ class NativePtyManager {
 
         si = WinStartupInfoExA()
         si.cb = c.sizeOf<WinStartupInfoExA>()
-        # IMPORTANT: Do NOT set STARTF_USESTDHANDLES with NULL handles when using ConPTY!
-        # Setting STARTF_USESTDHANDLES=0x100 with NULL stdio handles causes child console apps
-        # (such as agy.exe invoked from PowerShell) to allocate a separate visible conhost window.
-        # Match Windows Terminal (ConptyConnection): STARTF_USESHOWWINDOW (1) + SW_HIDE (0).
-        si.dwFlags = 1
+        # Match Windows Terminal (ConptyConnection):
+        # STARTF_USESTDHANDLES (256) with NULL hStd* prevents inheriting parent stdout pipes,
+        # and STARTF_USESHOWWINDOW (1) + SW_HIDE (0) suppresses any rogue child console window.
+        si.dwFlags = 257
         si.wShowWindow = 0
         szBox = c.alloc(8)
         winInitProcAttrList(c.null(), 1, 0, szBox.ptr())
