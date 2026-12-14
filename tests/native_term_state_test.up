@@ -497,3 +497,144 @@ test "pane drag text selection extraction and tab/split lifecycle helpers" {
 
     app.shutdownAll()
 }
+
+test "Chrome-style 5-second tab & split-pane suspend, Ctrl+Shift+T LIFO reopen, expiry sweep, and purgeAllSuspended" {
+    pty = NativePtyManager()
+    app = TermAppState(pty)
+    app.addThemeSpec("mono-dark|Up Dark|dark|#0B0B0C|#141416|#1D1D20|#27272B|#F4F4F5|#A1A1AA|#0B0B0C|#F4F4F5")
+    app.addShellSpec("sh|POSIX sh|/bin/sh|0|1")
+    assertEq(app.suspendGraceMs, 5000)
+
+    win = TermWindow(1, 1000, 600)
+    app.windows.push(win)
+
+    # 1. Create 3 tabs (middle tab has a real live PTY + VT content)
+    app.createTabInWindow(win, 0, 80, 24, true)
+    app.createTabInWindow(win, 0, 80, 24, false)
+    app.createTabInWindow(win, 0, 80, 24, true)
+    assertEq(len(win.tabs), 3)
+    win.tabs[0].title = "tab-0"
+    win.tabs[1].title = "tab-1"
+    win.tabs[2].title = "tab-2"
+    midTabId = win.tabs[1].id
+    midPane = win.tabs[1].panes[0]
+    midSid = midPane.sid
+    assertTrue(midSid > 0)
+    midPane.vt.feed("LIVE_TAB_BUFFER_OK\r\n")
+
+    # Closing middle tab at t=10000 suspends it without tearing down PTY
+    t0 = 10000
+    assertTrue(app.closeTabInWindowAt(win, 1, t0))
+    assertEq(len(win.tabs), 2)
+    assertEq(len(app.suspended), 1)
+    assertEq(app.suspended[0].kind, "tab")
+    assertEq(app.suspended[0].tabIndex, 1)
+    assertEq(midPane.sid, midSid)
+
+    # At t0 + 4999 (within 5000ms grace), sweep does nothing and reopen restores exact tab & index & live PTY/VT
+    assertEq(app.sweepExpiredSuspended(t0 + 4999), 0)
+    assertTrue(app.reopenLastClosedAt(win, t0 + 4999))
+    assertEq(len(win.tabs), 3)
+    assertEq(len(app.suspended), 0)
+    assertEq(win.activeTab, 1)
+    assertEq(win.tabs[1].id, midTabId)
+    assertEq(win.tabs[1].title, "tab-1")
+    assertEq(win.tabs[1].panes[0].sid, midSid)
+    assertTrue(win.tabs[1].panes[0].vt.liveRowText(0).contains("LIVE_TAB_BUFFER_OK"))
+
+    # 2. Split pane suspend (capturing axis & ratio) and reopen within 5000ms
+    win.activeTab = 1
+    assertTrue(app.splitActivePaneInWindow(win, 1))
+    tb1 = win.tabs[1]
+    assertEq(tb1.livePaneCount(), 2)
+    pni = tb1.findParentSplitNode(tb1.activePane)
+    assertTrue(pni >= 0)
+    tb1.nodes[pni].ratio = 0.35
+    splitPane = expect(tb1.activePaneObj(), "split pane")
+    splitPaneId = splitPane.id
+    splitSid = splitPane.sid
+    assertTrue(splitSid > 0)
+    splitPane.vt.feed("SPLIT_PANE_ALIVE\r\n")
+
+    assertTrue(app.closeActivePaneInWindowAt(win, t0 + 100))
+    assertEq(tb1.livePaneCount(), 1)
+    assertEq(len(tb1.panes), 1)
+    assertEq(len(app.suspended), 1)
+    assertEq(app.suspended[0].kind, "pane")
+    assertEq(app.suspended[0].axis, 1)
+    assertEq(splitPane.sid, splitSid)
+    assertFalse(splitPane.inUse)
+
+    # Reopen split pane -> re-attaches exact live pane with axis=1, ratio=0.35, no duplicate slots
+    assertTrue(app.reopenLastClosedAt(win, t0 + 2000))
+    assertEq(tb1.livePaneCount(), 2)
+    assertEq(len(tb1.panes), 2)
+    restoredPane = expect(tb1.activePaneObj(), "restored pane")
+    assertEq(restoredPane.id, splitPaneId)
+    assertEq(restoredPane.sid, splitSid)
+    assertTrue(restoredPane.inUse)
+    assertTrue(restoredPane.vt.liveRowText(0).contains("SPLIT_PANE_ALIVE"))
+    rpni = tb1.findParentSplitNode(tb1.activePane)
+    assertTrue(rpni >= 0)
+    assertEq(tb1.nodes[rpni].axis, 1)
+    assertTrue(tb1.nodes[rpni].ratio > 0.34 && tb1.nodes[rpni].ratio < 0.36)
+
+    # 3. LIFO ordering across mixed split-pane and tab closes
+    assertTrue(app.closeActivePaneInWindowAt(win, t0 + 3000))   # 1st closed: split pane of tab-1
+    assertTrue(app.closeTabInWindowAt(win, 2, t0 + 3100))        # 2nd closed: tab-2
+    assertTrue(app.closeTabInWindowAt(win, 1, t0 + 3200))        # 3rd closed: tab-1
+    assertEq(len(win.tabs), 1)
+    assertFalse(app.closeTabInWindowAt(win, 0, t0 + 3300))       # cannot close last tab
+    assertEq(len(app.suspended), 3)
+
+    # Ctrl+Shift+T #1 -> restores tab-1
+    assertTrue(app.reopenLastClosedAt(win, t0 + 4000))
+    assertEq(len(win.tabs), 2)
+    assertEq(win.tabs[win.activeTab].title, "tab-1")
+    # Ctrl+Shift+T #2 -> restores tab-2
+    assertTrue(app.reopenLastClosedAt(win, t0 + 4100))
+    assertEq(len(win.tabs), 3)
+    assertEq(win.tabs[win.activeTab].title, "tab-2")
+    # Ctrl+Shift+T #3 -> restores split pane into its original tab-1
+    assertTrue(app.reopenLastClosedAt(win, t0 + 4200))
+    assertEq(win.tabs[win.activeTab].title, "tab-1")
+    assertEq(win.tabs[win.activeTab].livePaneCount(), 2)
+    assertEq(len(app.suspended), 0)
+
+    # 4. Expiry after 5000ms tears down PTY permanently and blocks reopen
+    tExp = 50000
+    assertTrue(app.closeActivePaneInWindowAt(win, tExp))
+    assertEq(len(app.suspended), 1)
+    assertEq(splitPane.sid, splitSid)
+    assertEq(app.sweepExpiredSuspended(tExp + 4999), 0)
+    assertEq(splitPane.sid, splitSid)
+    assertEq(app.sweepExpiredSuspended(tExp + 5000), 1)
+    assertEq(len(app.suspended), 0)
+    assertEq(splitPane.sid, -1)
+    assertFalse(splitPane.inUse)
+    assertFalse(app.reopenLastClosedAt(win, tExp + 5000))
+
+    # Also test direct reopenLastClosedAt expiry when sweep wasn't called beforehand
+    assertTrue(app.closeTabInWindowAt(win, 1, tExp + 6000))
+    assertEq(midPane.sid, midSid)
+    assertFalse(app.reopenLastClosedAt(win, tExp + 11000))
+    assertEq(len(app.suspended), 0)
+    assertEq(midPane.sid, -1)
+
+    # 5. closeTabsRight / closeOtherTabs suspend instead of immediate teardown, and purgeAllSuspended cleans up on exit
+    app.createTabInWindow(win, 0, 80, 24, false)
+    app.createTabInWindow(win, 0, 80, 24, false)
+    pA = win.tabs[len(win.tabs) - 2].panes[0]
+    pB = win.tabs[len(win.tabs) - 1].panes[0]
+    assertTrue(pA.sid > 0 && pB.sid > 0)
+    app.closeTabsRightAt(win, 1, tExp + 12000)
+    assertEq(len(app.suspended), 2)
+    assertTrue(pA.sid > 0 && pB.sid > 0)
+    purged = app.purgeAllSuspended()
+    assertEq(purged, 2)
+    assertEq(len(app.suspended), 0)
+    assertEq(pA.sid, -1)
+    assertEq(pB.sid, -1)
+
+    app.shutdownAll()
+}

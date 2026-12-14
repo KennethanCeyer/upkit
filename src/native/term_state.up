@@ -3002,6 +3002,42 @@ class TermTab {
         return cnt
     }
 
+    func findParentSplitNode(paneIdx: int) -> int {
+        for i in range(len(this.nodes)) {
+            nd = this.nodes[i]
+            if !nd.inUse || nd.isLeaf { continue }
+            lc = nd.leftChild
+            rc = nd.rightChild
+            if lc >= 0 && this.nodes[lc].isLeaf && this.nodes[lc].paneIdx == paneIdx { return i }
+            if rc >= 0 && this.nodes[rc].isLeaf && this.nodes[rc].paneIdx == paneIdx { return i }
+        }
+        return -1
+    }
+
+    func detachPaneSlot(paneIdx: int) -> nil {
+        if paneIdx < 0 || paneIdx >= len(this.panes) { return }
+        this.panes.remove(paneIdx)
+        for i in range(len(this.nodes)) {
+            nd = this.nodes[i]
+            if nd.paneIdx == paneIdx {
+                nd.paneIdx = -1
+            } else if nd.paneIdx > paneIdx {
+                nd.paneIdx -= 1
+            }
+        }
+        if this.activePane > paneIdx {
+            this.activePane -= 1
+        } else if this.activePane == paneIdx || this.activePane >= len(this.panes) {
+            this.activePane = -1
+            for i in range(len(this.panes)) {
+                if this.panes[i].inUse {
+                    this.activePane = i
+                    break
+                }
+            }
+        }
+    }
+
     func closePane(paneIdx: int) -> bool {
         if paneIdx < 0 || paneIdx >= len(this.panes) || !this.panes[paneIdx].inUse { return false }
         this.panes[paneIdx].inUse = false
@@ -3190,6 +3226,30 @@ class TermWindow {
     }
 }
 
+class SuspendedItem {
+    kind: str
+    winId: int
+    tabIndex: int
+    tabId: int
+    axis: int
+    ratio: float
+    tab: TermTab?
+    pane: TermPane?
+    suspendedAtMs: int
+
+    func init(kind: str, winId: int, tabIndex: int, tabId: int, axis: int, ratio: float, suspendedAtMs: int) {
+        this.kind = kind
+        this.winId = winId
+        this.tabIndex = tabIndex
+        this.tabId = tabId
+        this.axis = axis
+        this.ratio = ratio
+        this.tab = nil
+        this.pane = nil
+        this.suspendedAtMs = suspendedAtMs
+    }
+}
+
 class TermAppState {
     pty: NativePtyManager
     themes: list<TermTheme>
@@ -3227,6 +3287,8 @@ class TermAppState {
     codeCache: CodePreviewCache
     mediaCache: MediaPreviewCache
     audioPlayer: NativeAudioPlayer
+    suspendGraceMs: int
+    suspended: list<SuspendedItem>
 
     func init(pty: NativePtyManager) {
         this.pty = pty
@@ -3265,6 +3327,8 @@ class TermAppState {
         this.codeCache = CodePreviewCache()
         this.mediaCache = MediaPreviewCache()
         this.audioPlayer = NativeAudioPlayer()
+        this.suspendGraceMs = 5000
+        this.suspended = list<SuspendedItem>()
     }
 
     func reset() -> int {
@@ -3291,11 +3355,13 @@ class TermAppState {
         this.agentStreaming = false
         this.agentHudOpen = false
         this.wslDistros = discoverWinWslDistros()
+        this.suspendGraceMs = 5000
         return 0
     }
 
     func shutdownAll() -> nil {
         this.audioPlayer.stop()
+        this.purgeAllSuspended()
         for wi in range(len(this.windows)) {
             w = this.windows[wi]
             for ti in range(len(w.tabs)) {
@@ -3562,51 +3628,222 @@ class TermAppState {
         return true
     }
 
-    func closeActivePaneInWindow(win: TermWindow) -> bool {
+    func teardownSuspendedItem(item: SuspendedItem) -> nil {
+        if item.kind == "tab" && !isNil(item.tab) {
+            tb = expect(item.tab, "tab")
+            for pi in range(len(tb.panes)) {
+                this.teardownPane(tb.panes[pi])
+            }
+            tb.inUse = false
+        } else if item.kind == "pane" && !isNil(item.pane) {
+            p = expect(item.pane, "pane")
+            this.teardownPane(p)
+        }
+    }
+
+    func sweepExpiredSuspended(nowMs: int) -> int {
+        purged = 0
+        i = len(this.suspended) - 1
+        while i >= 0 {
+            item = this.suspended[i]
+            if nowMs - item.suspendedAtMs >= this.suspendGraceMs {
+                this.teardownSuspendedItem(item)
+                this.suspended.remove(i)
+                purged += 1
+            }
+            i -= 1
+        }
+        return purged
+    }
+
+    func purgeAllSuspended() -> int {
+        purged = len(this.suspended)
+        for i in range(len(this.suspended)) {
+            this.teardownSuspendedItem(this.suspended[i])
+        }
+        this.suspended.clear()
+        return purged
+    }
+
+    func closeTabInWindowAt(win: TermWindow, tabIdx: int, nowMs: int) -> bool {
+        if len(win.tabs) <= 1 { return false }
+        if tabIdx < 0 || tabIdx >= len(win.tabs) { return false }
+        tb = win.tabs[tabIdx]
+        tb.inUse = false
+        win.tabs.remove(tabIdx)
+        if tabIdx < win.activeTab {
+            win.activeTab -= 1
+        } else if win.activeTab >= len(win.tabs) {
+            win.activeTab = len(win.tabs) - 1
+        }
+        if win.activeTab < 0 && len(win.tabs) > 0 { win.activeTab = 0 }
+        if win.renameTabIdx == tabIdx {
+            win.renameTabIdx = -1
+        } else if win.renameTabIdx > tabIdx {
+            win.renameTabIdx -= 1
+        }
+        item = SuspendedItem("tab", win.winId, tabIdx, tb.id, 0, 0.5, nowMs)
+        item.tab = tb
+        this.suspended.push(item)
+        return true
+    }
+
+    func closeTabInWindow(win: TermWindow, tabIdx: int) -> bool {
+        return this.closeTabInWindowAt(win, tabIdx, time.nowMs())
+    }
+
+    func closeActivePaneInWindowAt(win: TermWindow, nowMs: int) -> bool {
         to = win.activeTabObj()
         if isNil(to) { return false }
         tb = expect(to, "tab")
         if tb.livePaneCount() <= 1 {
-            if len(win.tabs) > 1 {
-                for pi in range(len(tb.panes)) { this.teardownPane(tb.panes[pi]) }
-                win.tabs.remove(win.activeTab)
-                if win.activeTab >= len(win.tabs) { win.activeTab = len(win.tabs) - 1 }
-                return true
-            }
-            return false
+            return this.closeTabInWindowAt(win, win.activeTab, nowMs)
         }
         idx = tb.activePane
         if idx < 0 || idx >= len(tb.panes) || !tb.panes[idx].inUse { return false }
+        ax = 0
+        rat = 0.5
+        pni = tb.findParentSplitNode(idx)
+        if pni >= 0 {
+            ax = tb.nodes[pni].axis
+            rat = tb.nodes[pni].ratio
+        }
         victim = tb.panes[idx]
         tb.closePane(idx)
-        this.teardownPane(victim)
+        tb.detachPaneSlot(idx)
+        item = SuspendedItem("pane", win.winId, win.activeTab, tb.id, ax, rat, nowMs)
+        item.pane = victim
+        this.suspended.push(item)
         return true
     }
 
-    func closeOtherTabs(win: TermWindow, keepIdx: int) -> nil {
+    func closeActivePaneInWindow(win: TermWindow) -> bool {
+        return this.closeActivePaneInWindowAt(win, time.nowMs())
+    }
+
+    func closeOtherTabsAt(win: TermWindow, keepIdx: int, nowMs: int) -> nil {
         if keepIdx < 0 || keepIdx >= len(win.tabs) { return }
         i = len(win.tabs) - 1
         while i >= 0 {
             if i != keepIdx {
                 tb = win.tabs[i]
-                for pi in range(len(tb.panes)) { this.teardownPane(tb.panes[pi]) }
+                tb.inUse = false
                 win.tabs.remove(i)
+                item = SuspendedItem("tab", win.winId, i, tb.id, 0, 0.5, nowMs)
+                item.tab = tb
+                this.suspended.push(item)
             }
             i -= 1
         }
         win.activeTab = 0
+        win.renameTabIdx = -1
     }
 
-    func closeTabsRight(win: TermWindow, fromIdx: int) -> nil {
+    func closeOtherTabs(win: TermWindow, keepIdx: int) -> nil {
+        this.closeOtherTabsAt(win, keepIdx, time.nowMs())
+    }
+
+    func closeTabsRightAt(win: TermWindow, fromIdx: int, nowMs: int) -> nil {
         if fromIdx < 0 || fromIdx >= len(win.tabs) { return }
         i = len(win.tabs) - 1
         while i > fromIdx {
             tb = win.tabs[i]
-            for pi in range(len(tb.panes)) { this.teardownPane(tb.panes[pi]) }
+            tb.inUse = false
             win.tabs.remove(i)
+            item = SuspendedItem("tab", win.winId, i, tb.id, 0, 0.5, nowMs)
+            item.tab = tb
+            this.suspended.push(item)
             i -= 1
         }
         if win.activeTab >= len(win.tabs) { win.activeTab = len(win.tabs) - 1 }
+        if win.renameTabIdx > fromIdx { win.renameTabIdx = -1 }
+    }
+
+    func closeTabsRight(win: TermWindow, fromIdx: int) -> nil {
+        this.closeTabsRightAt(win, fromIdx, time.nowMs())
+    }
+
+    func reopenLastClosedAt(win: TermWindow, nowMs: int) -> bool {
+        this.sweepExpiredSuspended(nowMs)
+        if len(this.suspended) == 0 { return false }
+        matchIdx = -1
+        i = len(this.suspended) - 1
+        while i >= 0 {
+            if this.suspended[i].winId == win.winId {
+                matchIdx = i
+                break
+            }
+            i -= 1
+        }
+        if matchIdx < 0 && len(this.windows) <= 1 {
+            matchIdx = len(this.suspended) - 1
+        }
+        if matchIdx < 0 { return false }
+
+        item = this.suspended[matchIdx]
+        th = this.curTheme()
+        if item.kind == "tab" {
+            if isNil(item.tab) || len(win.tabs) >= 256 { return false }
+            tb = expect(item.tab, "tab")
+            tb.inUse = true
+            for pi in range(len(tb.panes)) {
+                if tb.panes[pi].vt.defFg != th.termFg || tb.panes[pi].vt.defBg != th.termBg {
+                    tb.panes[pi].vt.applyThemeColors(th.termFg, th.termBg)
+                }
+            }
+            insIdx = clamp(item.tabIndex, 0, len(win.tabs))
+            if insIdx >= len(win.tabs) {
+                win.tabs.push(tb)
+                insIdx = len(win.tabs) - 1
+            } else {
+                win.tabs.insert(insIdx, tb)
+            }
+            win.activeTab = insIdx
+            this.suspended.remove(matchIdx)
+            return true
+        }
+        if item.kind == "pane" {
+            if isNil(item.pane) {
+                this.suspended.remove(matchIdx)
+                return false
+            }
+            p = expect(item.pane, "pane")
+            targetTabIdx = -1
+            for ti in range(len(win.tabs)) {
+                if win.tabs[ti].inUse && win.tabs[ti].id == item.tabId {
+                    targetTabIdx = ti
+                    break
+                }
+            }
+            if targetTabIdx < 0 && win.activeTab >= 0 && win.activeTab < len(win.tabs) && win.tabs[win.activeTab].inUse {
+                targetTabIdx = win.activeTab
+            }
+            if targetTabIdx < 0 { return false }
+            tb = win.tabs[targetTabIdx]
+            if isNil(tb.activePaneObj()) { return false }
+            p.inUse = true
+            if p.vt.defFg != th.termFg || p.vt.defBg != th.termBg {
+                p.vt.applyThemeColors(th.termFg, th.termBg)
+            }
+            newIdx = tb.splitPane(tb.activePane, item.axis, p)
+            if newIdx < 0 {
+                p.inUse = false
+                return false
+            }
+            if item.ratio > 0.1 && item.ratio < 0.9 {
+                pni = tb.findParentSplitNode(newIdx)
+                if pni >= 0 { tb.nodes[pni].ratio = item.ratio }
+            }
+            win.activeTab = targetTabIdx
+            tb.activePane = newIdx
+            this.suspended.remove(matchIdx)
+            return true
+        }
+        return false
+    }
+
+    func reopenLastClosed(win: TermWindow) -> bool {
+        return this.reopenLastClosedAt(win, time.nowMs())
     }
 
     func runSearch(win: TermWindow) -> nil {

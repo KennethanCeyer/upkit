@@ -39,6 +39,7 @@ class LxGuiCtx {
     imgCache: list<LxImgCacheEntry>
     imgTick: int
     lastYtGen: int
+    suspendTimerId: int
 
     func init(app: TermAppState) {
         this.app = app
@@ -53,6 +54,7 @@ class LxGuiCtx {
         this.imgCache = list<LxImgCacheEntry>()
         this.imgTick = 0
         this.lastYtGen = ytThumbFetchGen()
+        this.suspendTimerId = 0
         this.initFonts(app.fontSize)
     }
 
@@ -1603,15 +1605,8 @@ func lxOnButton(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
     }
     if z >= 2000 && z < 2000 + len(win.tabs) {
         ci = z - 2000
-        if len(win.tabs) > 1 {
-            tb = win.tabs[ci]
-            for pi in range(len(tb.panes)) {
-                pp = tb.panes[pi]
-                if pp.lxWatchId > 0 { lxGSourceRemove(pp.lxWatchId); pp.lxWatchId = 0 }
-                if pp.sid > 0 { ctx.app.pty.close(pp.sid); pp.sid = -1 }
-            }
-            win.tabs.remove(ci)
-            if win.activeTab >= len(win.tabs) { win.activeTab = len(win.tabs) - 1 }
+        if ctx.app.closeTabInWindow(win, ci) {
+            lxSyncSuspendedState(ctx, userData)
             lxLayoutWindow(ctx, win)
             lxGtkQueueDraw(widget)
         } else {
@@ -1631,19 +1626,15 @@ func lxOnButton(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
                 win.renameInput.setText(win.tabs[tidx].title)
             } else if act == 1 {
                 ctx.app.closeOtherTabs(win, tidx)
+                lxSyncSuspendedState(ctx, userData)
                 lxLayoutWindow(ctx, win)
             } else if act == 2 {
                 ctx.app.closeTabsRight(win, tidx)
+                lxSyncSuspendedState(ctx, userData)
                 lxLayoutWindow(ctx, win)
             } else if act == 3 && tidx >= 0 && tidx < len(win.tabs) {
-                if len(win.tabs) > 1 {
-                    tb = win.tabs[tidx]
-                    for pi in range(len(tb.panes)) {
-                        if tb.panes[pi].lxWatchId > 0 { lxGSourceRemove(tb.panes[pi].lxWatchId); tb.panes[pi].lxWatchId = 0 }
-                        ctx.app.teardownPane(tb.panes[pi])
-                    }
-                    win.tabs.remove(tidx)
-                    if win.activeTab >= len(win.tabs) { win.activeTab = len(win.tabs) - 1 }
+                if ctx.app.closeTabInWindow(win, tidx) {
+                    lxSyncSuspendedState(ctx, userData)
                     lxLayoutWindow(ctx, win)
                 } else {
                     lxGtkWindowClose(win.handle)
@@ -1946,13 +1937,17 @@ func lxOnKey(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         }
         return 1
     }
+    if ctrl && shift && (kv == 84 || kv == 116) {
+        if ctx.app.reopenLastClosed(win) {
+            lxLayoutWindow(ctx, win)
+            lxEnsurePaneWatches(ctx, win, userData)
+            lxGtkQueueDraw(widget)
+        }
+        return 1
+    }
     if ctrl && shift && (kv == 87 || kv == 119) {
         if ctx.app.closeActivePaneInWindow(win) {
-            lxLayoutWindow(ctx, win)
-            lxGtkQueueDraw(widget)
-        } else if len(win.tabs) > 1 {
-            win.tabs.remove(win.activeTab)
-            if win.activeTab >= len(win.tabs) { win.activeTab = len(win.tabs) - 1 }
+            lxSyncSuspendedState(ctx, userData)
             lxLayoutWindow(ctx, win)
             lxGtkQueueDraw(widget)
         } else {
@@ -2127,8 +2122,57 @@ func lxEnsurePaneWatches(ctx: LxGuiCtx, win: TermWindow, ud: Ptr) -> nil {
     }
 }
 
+func lxDetachSuspendedWatches(app: TermAppState) -> nil {
+    for i in range(len(app.suspended)) {
+        item = app.suspended[i]
+        if item.kind == "tab" && !isNil(item.tab) {
+            tb = expect(item.tab, "tab")
+            for pi in range(len(tb.panes)) {
+                if tb.panes[pi].lxWatchId > 0 {
+                    lxGSourceRemove(tb.panes[pi].lxWatchId)
+                    tb.panes[pi].lxWatchId = 0
+                }
+            }
+        } else if item.kind == "pane" && !isNil(item.pane) {
+            p = expect(item.pane, "pane")
+            if p.lxWatchId > 0 {
+                lxGSourceRemove(p.lxWatchId)
+                p.lxWatchId = 0
+            }
+        }
+    }
+}
+
+@c.callback
+func lxOnSuspendTimer(userData: Ptr) -> int32 {
+    if userData.isNull() { return 0 }
+    ctx = c.fromHandle<LxGuiCtx>(userData)
+    ctx.app.sweepExpiredSuspended(time.nowMs())
+    if len(ctx.app.suspended) == 0 {
+        ctx.suspendTimerId = 0
+        return 0
+    }
+    return 1
+}
+
+func lxSyncSuspendedState(ctx: LxGuiCtx, ud: Ptr) -> nil {
+    lxDetachSuspendedWatches(ctx.app)
+    if len(ctx.app.suspended) > 0 && ctx.suspendTimerId == 0 && !ud.isNull() {
+        ctx.suspendTimerId = lxGTimeoutAdd(250, c.fnPtr(lxOnSuspendTimer), ud)
+    }
+}
+
 @c.callback
 func lxOnDestroy(widget: Ptr, userData: Ptr) -> nil {
+    if !userData.isNull() {
+        ctx = c.fromHandle<LxGuiCtx>(userData)
+        if ctx.suspendTimerId > 0 {
+            lxGSourceRemove(ctx.suspendTimerId)
+            ctx.suspendTimerId = 0
+        }
+        lxDetachSuspendedWatches(ctx.app)
+        ctx.app.purgeAllSuspended()
+    }
     c.setGlobal(201, c.null())
     c.setGlobal(202, c.null())
     lxGtkMainQuit()
@@ -2182,6 +2226,12 @@ func linuxRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
     lxGtkImFocusIn(win.imCtx)
     lxGtkMain()
 
+    if ctx.suspendTimerId > 0 {
+        lxGSourceRemove(ctx.suspendTimerId)
+        ctx.suspendTimerId = 0
+    }
+    lxDetachSuspendedWatches(app)
+    app.purgeAllSuspended()
     app.shutdownAll()
     ctx.cleanup()
     return 0

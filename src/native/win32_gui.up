@@ -1808,6 +1808,12 @@ func winEnsureBackbuffer(hdc: Ptr, win: TermWindow) -> Ptr {
     return win.backDc
 }
 
+func winEnsureSuspendTimer(ctx: WinGuiCtx, hwnd: Ptr) -> nil {
+    if len(ctx.app.suspended) > 0 && !hwnd.isNull() {
+        wSetTimer(hwnd, 4, 250, c.null())
+    }
+}
+
 @c.callback
 func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
     gPtr = c.getGlobal(1)
@@ -1968,8 +1974,15 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         return 0
     }
 
-    # WM_TIMER = 275 (timer 2 = 520ms focus-aware cursor blink; timer 3 = 8ms one-shot frame coalesce)
+    # WM_TIMER = 275 (timer 2 = 520ms focus-aware cursor blink; timer 3 = 8ms one-shot frame coalesce; timer 4 = 250ms suspend grace sweep)
     if msg == 275 {
+        if wp == 4 {
+            ctx.app.sweepExpiredSuspended(time.nowMs())
+            if len(ctx.app.suspended) == 0 {
+                wKillTimer(hwnd, 4)
+            }
+            return 0
+        }
         if wp == 3 {
             wKillTimer(hwnd, 3)
             win.frameTimerActive = false
@@ -1980,6 +1993,10 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             return 0
         }
         if wp == 2 {
+            if len(ctx.app.suspended) > 0 {
+                ctx.app.sweepExpiredSuspended(time.nowMs())
+                if len(ctx.app.suspended) == 0 { wKillTimer(hwnd, 4) }
+            }
             if wIsIconic(hwnd) != 0 || wGetForegroundWindow().addr() != hwnd.addr() {
                 return 0
             }
@@ -2288,20 +2305,8 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         }
         if z >= 2000 && z < 2000 + len(win.tabs) {
             ci = z - 2000
-            if len(win.tabs) > 1 {
-                tb = win.tabs[ci]
-                for pi in range(len(tb.panes)) {
-                    pp = tb.panes[pi]
-                    if !pp.readerCtl.isNull() { pp.readerCtl.writeI32(0, 1) }
-                    if pp.sid > 0 { ctx.app.pty.close(pp.sid); pp.sid = -1 }
-                    if !pp.readerCtl.isNull() {
-                        if pp.readerThreadId != 0 { c.joinThread(pp.readerThreadId); pp.readerThreadId = 0 }
-                        c.free(pp.readerCtl)
-                        pp.readerCtl = c.null()
-                    }
-                }
-                win.tabs.remove(ci)
-                if win.activeTab >= len(win.tabs) { win.activeTab = len(win.tabs) - 1 }
+            if ctx.app.closeTabInWindow(win, ci) {
+                winEnsureSuspendTimer(ctx, hwnd)
                 winLayoutWindow(ctx, win)
                 wInvalidateRect(hwnd, c.null(), 0)
             } else {
@@ -2321,16 +2326,15 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
                     win.renameInput.setText(win.tabs[tidx].title)
                 } else if act == 1 {
                     ctx.app.closeOtherTabs(win, tidx)
+                    winEnsureSuspendTimer(ctx, hwnd)
                     winLayoutWindow(ctx, win)
                 } else if act == 2 {
                     ctx.app.closeTabsRight(win, tidx)
+                    winEnsureSuspendTimer(ctx, hwnd)
                     winLayoutWindow(ctx, win)
                 } else if act == 3 && tidx >= 0 && tidx < len(win.tabs) {
-                    if len(win.tabs) > 1 {
-                        tb = win.tabs[tidx]
-                        for pi in range(len(tb.panes)) { ctx.app.teardownPane(tb.panes[pi]) }
-                        win.tabs.remove(tidx)
-                        if win.activeTab >= len(win.tabs) { win.activeTab = len(win.tabs) - 1 }
+                    if ctx.app.closeTabInWindow(win, tidx) {
+                        winEnsureSuspendTimer(ctx, hwnd)
                         winLayoutWindow(ctx, win)
                     } else {
                         wDestroyWindow(hwnd)
@@ -2517,14 +2521,20 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             }
             return 0
         }
+        if ctrl && shift && vk == 84 {
+            win.swallowNextCtrlChar = true
+            if ctx.app.reopenLastClosed(win) {
+                winLayoutWindow(ctx, win)
+                winEnsurePaneReaders(ctx, win)
+                wPostMessageW(hwnd, 32769, 0, 0)
+                wInvalidateRect(hwnd, c.null(), 0)
+            }
+            return 0
+        }
         if ctrl && shift && vk == 87 {
             win.swallowNextCtrlChar = true
             if ctx.app.closeActivePaneInWindow(win) {
-                winLayoutWindow(ctx, win)
-                wInvalidateRect(hwnd, c.null(), 0)
-            } else if len(win.tabs) > 1 {
-                win.tabs.remove(win.activeTab)
-                if win.activeTab >= len(win.tabs) { win.activeTab = len(win.tabs) - 1 }
+                winEnsureSuspendTimer(ctx, hwnd)
                 winLayoutWindow(ctx, win)
                 wInvalidateRect(hwnd, c.null(), 0)
             } else {
@@ -2777,6 +2787,8 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
     if msg == 2 {
         wKillTimer(hwnd, 2)
         wKillTimer(hwnd, 3)
+        wKillTimer(hwnd, 4)
+        ctx.app.purgeAllSuspended()
         c.setGlobal(201, c.null())
         winFreeBackbuffer(win)
         wPostQuitMessage(0)
