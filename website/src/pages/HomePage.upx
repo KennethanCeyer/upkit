@@ -220,7 +220,7 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
                         <div className="term-mockup-body">
                             <div className="term-pane">
                                 <div><span className="term-prompt">$</span> ./scripts/build_single.sh examples/notes_app.up dist/notes-app -O3</div>
-                                <div className="term-muted">built single-binary executable -&gt; dist/notes-app</div>
+                                <div className="term-muted">{"built single-binary executable -> dist/notes-app"}</div>
                                 <div style={{ marginTop: "10px" }}><span className="term-prompt">$</span> ls -lh dist/notes-app</div>
                                 <div className="tnum">-rwxr-xr-x 1 dev 405K dist/notes-app</div>
                             </div>
