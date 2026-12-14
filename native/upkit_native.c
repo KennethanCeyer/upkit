@@ -85,7 +85,7 @@ UPKIT_EXPORT const char* upkit_native_platform(void) {
  * 1. Cross-Platform Native PTY Manager (POSIX forkpty / Windows ConPTY)
  * ========================================================================= */
 
-#define UPKIT_MAX_PTYS 64
+#define UPKIT_MAX_PTYS 512
 
 typedef struct {
     int in_use;
@@ -676,3 +676,8 @@ UPKIT_EXPORT int64_t upkit_app_capture_e2e(const char* out_dir) {
     return -1;
 #endif
 }
+
+/* =========================================================================
+ * 4. Native Desktop App Window, Window Icon, and System Tray Host
+ * ========================================================================= */
+#include "upkit_desktop_host.h"

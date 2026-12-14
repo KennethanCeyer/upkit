@@ -63,6 +63,14 @@ class NativeHost {
     symAppRun: int
     symAppSmoke: int
     symAppCapture: int
+    symWinSetIcon: int
+    symTrayCreate: int
+    symTrayTooltip: int
+    symTrayDestroy: int
+    symDeskReset: int
+    symDeskAddItem: int
+    symDeskRun: int
+    symDeskBench: int
 
     func init(searchHint: str) {
         this.libPath = nativeLocateLibrary(searchHint)
@@ -91,6 +99,14 @@ class NativeHost {
         this.symAppRun = 0
         this.symAppSmoke = 0
         this.symAppCapture = 0
+        this.symWinSetIcon = 0
+        this.symTrayCreate = 0
+        this.symTrayTooltip = 0
+        this.symTrayDestroy = 0
+        this.symDeskReset = 0
+        this.symDeskAddItem = 0
+        this.symDeskRun = 0
+        this.symDeskBench = 0
 
         if this.libPath == "" {
             this.libPath = platformNativeLibFilename()
@@ -121,6 +137,14 @@ class NativeHost {
                 this.symAppRun = dl.sym("upkit_app_run")
                 this.symAppSmoke = dl.sym("upkit_app_smoke_test")
                 this.symAppCapture = dl.sym("upkit_app_capture_e2e")
+                this.symWinSetIcon = dl.sym("upkit_win_set_icon_file")
+                this.symTrayCreate = dl.sym("upkit_tray_create")
+                this.symTrayTooltip = dl.sym("upkit_tray_set_tooltip")
+                this.symTrayDestroy = dl.sym("upkit_tray_destroy")
+                this.symDeskReset = dl.sym("upkit_desktop_reset")
+                this.symDeskAddItem = dl.sym("upkit_desktop_add_item")
+                this.symDeskRun = dl.sym("upkit_desktop_run")
+                this.symDeskBench = dl.sym("upkit_desktop_bench")
                 this.lib = dl
                 this.loaded = this.symAbi != 0
             }
@@ -265,6 +289,62 @@ class NativeHost {
         if !this.loaded || isNil(this.lib) || this.symAppCapture == 0 { return -1 }
         dl = expect(this.lib, "native lib")
         return dl.callStr1(this.symAppCapture, outDir)
+    }
+
+    func setWindowIcon(iconPath: str) -> int {
+        if !this.loaded || isNil(this.lib) || this.symWinSetIcon == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.callStr1(this.symWinSetIcon, iconPath)
+    }
+
+    func trayCreate(id: str, iconPath: str, tooltip: str) -> int {
+        if !this.loaded || isNil(this.lib) || this.symTrayCreate == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.callStr2(this.symTrayCreate, id, iconPath + "|" + tooltip)
+    }
+
+    func traySetTooltip(handle: int, tooltip: str) -> int {
+        if !this.loaded || isNil(this.lib) || this.symTrayTooltip == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.callI64Str1(this.symTrayTooltip, handle, tooltip)
+    }
+
+    func trayDestroy(handle: int) -> int {
+        if !this.loaded || isNil(this.lib) || this.symTrayDestroy == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.call1(this.symTrayDestroy, handle)
+    }
+
+    func desktopReset() -> int {
+        if !this.loaded || isNil(this.lib) || this.symDeskReset == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.call0(this.symDeskReset)
+    }
+
+    func desktopAddItem(title: str, meta: str, body: str) -> int {
+        if !this.loaded || isNil(this.lib) || this.symDeskAddItem == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.callStr2(this.symDeskAddItem, title + "|" + meta, body)
+    }
+
+    func desktopRun(title: str, subtitle: str, mode: str, width: int, height: int, activeIdx: int, statusRight: str) -> int {
+        if !this.loaded || isNil(this.lib) || this.symDeskRun == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        spec = title + "|" + subtitle + "|" + mode + "|" + str(width) + "|" + str(height) + "|" + str(activeIdx) + "|" + statusRight
+        return dl.callStr2(this.symDeskRun, spec, "")
+    }
+
+    func desktopCapture(title: str, subtitle: str, mode: str, width: int, height: int, activeIdx: int, statusRight: str, outPng: str) -> int {
+        if !this.loaded || isNil(this.lib) || this.symDeskRun == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        spec = title + "|" + subtitle + "|" + mode + "|" + str(width) + "|" + str(height) + "|" + str(activeIdx) + "|" + statusRight
+        return dl.callStr2(this.symDeskRun, spec, outPng)
+    }
+
+    func desktopBench(frames: int) -> int {
+        if !this.loaded || isNil(this.lib) || this.symDeskBench == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.call1(this.symDeskBench, frames)
     }
 }
 

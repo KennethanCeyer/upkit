@@ -1,130 +1,85 @@
-# Build Your First Sample App
+# Build Your First Native Sample App
 
-This tutorial walks through building a flat Light and Dark task workspace in [`up`](https://github.com/KennethanCeyer/up) using `upkit`. The complete runnable source lives in [examples/task_app.up](../../examples/task_app.up).
+This tutorial walks through building a real native desktop Notes application in [`up`](https://github.com/KennethanCeyer/up) using `upkit`. It includes a native OS window titlebar (`GtkHeaderBar` on Linux, Win32 DWM on Windows), a custom window icon, a system tray icon, a split sidebar and monospace editor, and Light/Dark themes. The complete runnable file is at [examples/notes_app.up](../../examples/notes_app.up).
 
 <p align="center">
-  <img src="../assets/sample_app_dark.png#gh-dark-mode-only" width="820" alt="upkit sample task app in dark mode" />
-  <img src="../assets/sample_app_light.png#gh-light-mode-only" width="820" alt="upkit sample task app in light mode" />
+  <img src="../assets/sample_app_dark.png#gh-dark-mode-only" width="820" alt="upkit native desktop Notes sample app in dark mode" />
+  <img src="../assets/sample_app_light.png#gh-light-mode-only" width="820" alt="upkit native desktop Notes sample app in light mode" />
 </p>
 
 ## Prerequisites
 
-Make sure [`up`](https://github.com/KennethanCeyer/up), [Zig](https://github.com/ziglang/zig), and `git` are installed, then install the `upkit` native bridge once:
+Install [`up`](https://github.com/KennethanCeyer/up), [Zig](https://github.com/ziglang/zig), and `git`, then build and install the `upkit` native bridge once:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upkit/main/install.sh | sh
 ```
 
-## Step 1: Set Up Your Project
+## Step 1: Create Your Project Manifest
 
-Create a project directory beside `upkit` and declare `upkit` as a dependency in `upkg.toml`:
+Create a folder beside `upkit` and declare the dependency in `upkg.toml`:
 
 ```toml
 [package]
-name = "my-tasks"
+name = "notes-app"
 version = "0.1.0"
 
 [dependencies]
 upkit = "../upkit"
 ```
 
-With the manifest in place, you can import `upkit` widgets, state, and drivers from any `.up` file.
+## Step 2: Set the Window Icon and System Tray
 
-## Step 2: Compose the Screen
-
-Every screen in `upkit` is a tree of `UiNode` widgets. Start with a `buildScreen` function that combines a top tab bar (`uiTabBar`) and a horizontal split view (`uiSplitView`) containing a task list on the left and a detail panel on the right.
+Load `NativeHost`, attach your `.png` or `.ico` application icon with `setWindowIcon`, and register a tray icon with `trayCreate`. See the [App Icons and System Tray Guide](./icons_and_tray.md) for OS packaging formats and tooltip updates.
 
 ```up
-import UiNode from upkit.core.node
-import StateStore from upkit.core.reactive
-import TabSpec, uiColumn, uiRow, uiHeading, uiText, uiButton, uiTextInput, uiToggle, uiTabBar, uiSplitView from upkit.widgets.widgets
-
-func buildScreen(store: StateStore, darkMode: bool) -> UiNode {
-    tabs = [
-        TabSpec("tasks", "Tasks", "ri-checkbox-multiple-line", false),
-        TabSpec("done", "Done", "ri-archive-line", false)
-    ]
-
-    left = uiColumn("leftPane", 12)
-    left.addChild(uiHeading("title", 2, "My Tasks"))
-    left.addChild(
-        uiRow("inputRow", 8)
-            .addChild(uiTextInput("taskInput", store.get("draft", ""), "Add a new task...", "task:draft"))
-            .addChild(uiButton("addBtn", "Add", "primary", "task:add"))
-    )
-
-    right = uiColumn("rightPane", 12)
-    right.addChild(uiHeading("detailTitle", 3, "Verify Light and Dark theme tokens"))
-    right.addChild(uiText("detailDesc", "Audit contrast and spacing across themes.", "secondary"))
-    right.addChild(uiToggle("darkToggle", "Use Dark Theme (mono-dark)", darkMode, "theme:toggle"))
-    right.addChild(uiButton("completeBtn", "Mark Complete", "primary", "task:complete"))
-
-    root = uiColumn("appRoot", 0)
-    root.addChild(uiTabBar("topTabs", tabs, store.get("tab", "tasks"), "tab:select", "tab:close"))
-    root.addChild(uiSplitView("split", "horizontal", 0.54, left, right))
-    return root
-}
-```
-
-Every icon name starting with `ri-` maps to [Remix Icons](https://github.com/Remix-Design/RemixIcon), and invalid icon names fall back safely instead of breaking the layout.
-
-## Step 3: Mount, Switch Themes, and Handle Events
-
-Connect your screen to `StateStore` and `HeadlessDriver` in `main()`. Mounting the tree computes minimal diffs, lets you trigger button clicks and keyboard shortcuts, switches between `mono-dark` and `mono-light`, and checks rendered CSS with `auditDesignCompliance()`.
-
-```up
-import HeadlessDriver from upkit.platform.headless
+import NativeHost from upkit.platform.native_host
 
 func main() {
-    store = StateStore()
-    store.set("tab", "tasks")
-    store.set("draft", "Write sample app guide")
+    host = NativeHost("native")
+    if !host.loaded {
+        print("err  libupkit_native not found; run ./native/build_native.sh first")
+        return
+    }
 
-    drv = HeadlessDriver("linux")
-    drv.shortcuts.register("Mod+N", "task:new", "New Task", "global")
+    host.setWindowIcon("docs/assets/app_icon.png")
+    tray = host.trayCreate("notes-app", "docs/assets/app_icon.png", "Notes — Active")
 
-    drv.setTheme("mono-dark")
-    drv.mount(buildScreen(store, true))
-    darkHtml = drv.renderHtml("upkit Tasks")
+    host.desktopReset()
+    host.desktopAddItem("release-notes.md", "docs/   1.4 KB", "# upkit 0.1 Release Notes\n\nNative desktop app in up.\n")
+    host.desktopAddItem("upkg.toml", "root/   112 B", "[dependencies]\nupkit = \"../upkit\"\n")
 
-    clickAct = drv.click("addBtn")
-    keyAct = drv.pressKey("appRoot", "n", true, false, false, false, "global")
-
-    drv.setTheme("mono-light")
-    drv.mount(buildScreen(store, false))
-    lightHtml = drv.renderHtml("upkit Tasks")
-
-    issues = drv.auditDesignCompliance()
-    print("dark:", len(darkHtml), "B | light:", len(lightHtml), "B | click:", clickAct, "| key:", keyAct, "| issues:", len(issues))
+    host.desktopRun("Notes — upkit", "~/workspace/upkit", "dark", 920, 560, 0, "GTK3 Native   Tray Ready")
+    if tray > 0 { host.trayDestroy(tray) }
 }
 ```
 
-## Step 4: Run the Sample App
+## Step 3: Run the Native Desktop Window
 
-Run the bundled full version directly from the `upkit` repository:
-
-```bash
-up run examples/task_app.up
-```
-
-Expected output:
-
-```text
-upkit task_app | dark: 12379 B | light: 12360 B | click: task:add | key: task:new | design issues: 0
-```
-
-You can also run the media showcase example (`examples/showcase_app.up`) or export the rendered HTML from `task_app.up` to preview it in any browser:
+Run the bundled example directly from the `upkit` repository to open the live native desktop window:
 
 ```bash
-up build -O2 -o /tmp/task_app examples/task_app.up
-/tmp/task_app --dump-html /tmp/task_dark.html /tmp/task_light.html
+up run examples/notes_app.up
 ```
+
+To launch in Light mode instead of Dark mode, pass `UPKIT_THEME_MODE=light`:
+
+```bash
+UPKIT_THEME_MODE=light up run examples/notes_app.up
+```
+
+To capture real native Dark and Light screenshots from the actual GTK3 window in CI or release scripts:
+
+```bash
+UPKIT_CAPTURE_DARK=out_dark.png UPKIT_CAPTURE_LIGHT=out_light.png up run examples/notes_app.up
+```
+
+## Step 4: Add Declarative Widgets and Headless Tests
+
+When building custom screens or testing interactions without a display server, combine `upkit.widgets.widgets` with `HeadlessDriver`. See [examples/task_app.up](../../examples/task_app.up) and [examples/showcase_app.up](../../examples/showcase_app.up) for runnable widget-tree examples.
 
 ## Next Steps
 
-Once your first sample app is running, explore the topic guides for deeper features:
-
-- [Developer Guide](../GUIDE.md) for reactive batching, undo/redo history, routing, and localization.
-- [Layout and Widgets](./layout_and_widgets.md) for Flexbox, grids, recursive split panes, virtual scrolling, and fuzzy command palettes.
-- [Theming and Media](./theming_and_media.md) for the 88 built-in palettes, `.colortheme` files, and inline media lightboxes.
-- [Native Host and Testing](./native_and_testing.md) for OS pseudo-terminals, embedded JavaScript plugins, and automated E2E tests.
+- [App Icons and System Tray](./icons_and_tray.md) for custom window icons, system tray icons, `.ico`/`.png`/`.icns` packaging, and Remix Icons.
+- [Developer Guide](../GUIDE.md) for reactive state batching, undo/redo history, layouts, shortcuts, and routing.
+- [GUI Toolkit Benchmarks](../../benchmarks/README.md) for startup time, memory, and binary footprint comparisons with full source code.

@@ -1,17 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 118" width="380" height="118" role="img" aria-label="upkit logo">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 449 132" width="449" height="132" role="img" aria-label="upkit logo">
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&amp;display=swap');
-    .a { font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; font-weight: 400; white-space: pre; }
-    .w { font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 34px; font-weight: 700; letter-spacing: -0.6px; }
+    @import url('https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500&amp;display=swap');
+    .m { font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 16px; font-weight: 400; white-space: pre; }
   </style>
-  <rect x="0.75" y="0.75" width="378.5" height="116.5" rx="18" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
-  <text x="67.95" y="49.45" class="a" fill="#737373" xml:space="preserve">      ─────</text>
-  <text x="67.95" y="64.45" class="a" fill="#737373" xml:space="preserve">     ───┬───</text>
-  <text x="67.95" y="79.45" class="a" fill="#737373" xml:space="preserve">        │</text>
-  <text x="67.95" y="34.45" class="a" fill="#0a0a0a" xml:space="preserve">┏━━━┳━━━━━━━┓</text>
-  <text x="67.95" y="49.45" class="a" fill="#0a0a0a" xml:space="preserve">┃ ▸ ┃       ┃</text>
-  <text x="67.95" y="64.45" class="a" fill="#0a0a0a" xml:space="preserve">┣━━━╉       ┨</text>
-  <text x="67.95" y="79.45" class="a" fill="#0a0a0a" xml:space="preserve">┃ ▫ ┃       ┃</text>
-  <text x="67.95" y="94.45" class="a" fill="#0a0a0a" xml:space="preserve">┗━━━┻━━━┷━━━┛</text>
-  <text x="210.95" y="68.45" class="w" fill="#0a0a0a">upkit</text>
+  <rect x="0.75" y="0.75" width="447.5" height="130.5" rx="18" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
+  <text x="41.60" y="39.48" class="m" xml:space="preserve"><tspan fill="#0a0a0a">╔═╗ ╔═╗  ╔════╗ </tspan><tspan fill="#52525b"> ╔═╗ ╔═╗  ╔═╗  ╔═════╗</tspan></text>
+  <text x="41.60" y="55.48" class="m" xml:space="preserve"><tspan fill="#0a0a0a">║ ║ ║ ║  ║ ╔╗ ║ </tspan><tspan fill="#52525b"> ║ ║╔╝╔╝  ║ ║  ╚═╗ ╔═╝</tspan></text>
+  <text x="41.60" y="71.48" class="m" xml:space="preserve"><tspan fill="#0a0a0a">║ ║ ║ ║  ║ ╚╝ ║ </tspan><tspan fill="#52525b"> ║ ╚╝╔╝   ║ ║    ║ ║</tspan></text>
+  <text x="41.60" y="87.48" class="m" xml:space="preserve"><tspan fill="#0a0a0a">║ ╚═╝ ║  ║ ╔══╝ </tspan><tspan fill="#52525b"> ║ ╔╗╚╗   ║ ║    ║ ║</tspan></text>
+  <text x="41.60" y="103.48" class="m" xml:space="preserve"><tspan fill="#0a0a0a">╚═════╝  ╚═╝    </tspan><tspan fill="#52525b"> ╚═╝╚═╝   ╚═╝    ╚═╝</tspan></text>
 </svg>

@@ -1,0 +1,67 @@
+{
+  "meta": {
+    "os": "Linux-5.15.167.4-microsoft-standard-WSL2-x86_64-with-glibc2.31",
+    "cpu": "x86_64",
+    "python": "3.13.5",
+    "frames": 60,
+    "viewport": "800x520"
+  },
+  "toolkits": {
+    "upkit": {
+      "label": "upkit",
+      "arch": "up (-O3) + native GTK3/Cairo",
+      "cold_start_ms": 329.8,
+      "redraw_60f_ms": 330.0,
+      "peak_rss_mb": 47.0,
+      "footprint_mb": 0.63
+    },
+    "gtk3_c": {
+      "label": "GTK3 (C)",
+      "arch": "gcc (-O3) + GTK3/Cairo",
+      "cold_start_ms": 344.5,
+      "redraw_60f_ms": 287.6,
+      "peak_rss_mb": 39.1,
+      "footprint_mb": 0.02
+    },
+    "sdl2_c": {
+      "label": "SDL2 (C)",
+      "arch": "gcc (-O3) + SDL2",
+      "cold_start_ms": 524.9,
+      "redraw_60f_ms": 569.5,
+      "peak_rss_mb": 119.5,
+      "footprint_mb": 0.02
+    },
+    "webkit2gtk_c": {
+      "label": "WebKit2GTK",
+      "arch": "Tauri/Wails-class WebView (C)",
+      "cold_start_ms": 718.0,
+      "redraw_60f_ms": 966.3,
+      "peak_rss_mb": 221.3,
+      "footprint_mb": 63.1
+    },
+    "tkinter_py": {
+      "label": "Tkinter",
+      "arch": "Python 3.13 + Tk/Tcl",
+      "cold_start_ms": 316.9,
+      "redraw_60f_ms": 334.4,
+      "peak_rss_mb": 39.1,
+      "footprint_mb": 35.71
+    },
+    "pygame_py": {
+      "label": "Pygame",
+      "arch": "Python 3.13 + SDL2",
+      "cold_start_ms": 589.9,
+      "redraw_60f_ms": 633.8,
+      "peak_rss_mb": 44.0,
+      "footprint_mb": 47.84
+    },
+    "chromium_node": {
+      "label": "Chromium",
+      "arch": "Electron-class Node + Chromium",
+      "cold_start_ms": 880.6,
+      "redraw_60f_ms": 1833.7,
+      "peak_rss_mb": 522.1,
+      "footprint_mb": 538.88
+    }
+  }
+}

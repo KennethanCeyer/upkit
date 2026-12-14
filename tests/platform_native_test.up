@@ -149,3 +149,18 @@ test "headless E2E driver, HTML/CSS rendering, media lightbox, and design compli
     patchCount = drv.mount(root2)
     assertTrue(patchCount > 0)
 }
+
+test "native window icon, system tray lifecycle, and desktop workspace queue" {
+    host = NativeHost("native")
+    assertTrue(host.loaded)
+    assertEq(host.setWindowIcon("docs/assets/app_icon.png"), 0)
+
+    tray = host.trayCreate("upkit-test-tray", "docs/assets/app_icon.png", "upkit test")
+    assertTrue(tray > 0)
+    assertEq(host.traySetTooltip(tray, "upkit updated"), 0)
+    assertEq(host.trayDestroy(tray), 0)
+
+    assertEq(host.desktopReset(), 0)
+    assertEq(host.desktopAddItem("notes.md", "docs/  1 KB", "# Notes\nHello\n"), 1)
+    assertEq(host.desktopReset(), 0)
+}
