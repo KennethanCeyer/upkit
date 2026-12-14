@@ -1,0 +1,478 @@
+##! Pure-up desktop GUI framework benchmark runner for upkit comparing 7 frameworks (upkit, GTK3 C, Tkinter, PyQt6, Avalonia, WebKit2GTK, Electron) across cold start, 60-frame render, peak process-tree RSS, and disk footprint.
+
+import os
+import io
+import file
+import time
+import process
+
+## Holds the measured wall-clock time (ms) and peak RSS (MB) from a single benchmark run.
+class BenchSample {
+    wallMs: float = 0.0
+    rssMb: float = 0.0
+}
+
+## Checks whether a string consists solely of ASCII decimal digits.
+## @param s Candidate string.
+## @returns True if non-empty and all bytes are ASCII `0`..`9`.
+func isAllDigits(s: str) -> bool {
+    n = len(s)
+    if n == 0 { return false }
+    sp = s.readN(0, n)
+    for i in range(n) {
+        b = sp.byteAt(i)
+        if b < 48 || b > 57 { return false }
+    }
+    return true
+}
+
+## Computes total VmRSS in KiB across `rootPid` and all descendant processes via `/proc`.
+## @param rootPid Root process ID.
+## @returns Combined VmRSS in KiB across the entire process tree.
+func treeRssKb(rootPid: int) -> int {
+    if rootPid <= 0 { return 0 }
+    entries = file.listDir("/proc")
+    ppidOf = Map<int, int>()
+    rssOf = Map<int, int>()
+    pids = list<int>()
+
+    for i in range(len(entries)) {
+        nm = entries[i]
+        if !isAllDigits(nm) { continue }
+        pid = nm.toInt()
+        raw = file.tryReadAll("/proc/" + nm + "/status")
+        if raw == "" { continue }
+        lines = raw.split("\n")
+        ppid = 0
+        rssKb = 0
+        for li in range(len(lines)) {
+            ln = lines[li]
+            if ln.startsWith("PPid:") {
+                ppid = ln.readN(5, len(ln) - 5).toStr().trim().toInt()
+            } else if ln.startsWith("VmRSS:") {
+                rest = ln.readN(6, len(ln) - 6).toStr().trim()
+                spIdx = rest.indexOf(" ")
+                if spIdx > 0 {
+                    rssKb = rest.readN(0, spIdx).toStr().trim().toInt()
+                } else {
+                    rssKb = rest.toInt()
+                }
+            }
+        }
+        pids.push(pid)
+        ppidOf[pid] = ppid
+        rssOf[pid] = rssKb
+    }
+
+    inTree = Map<int, int>()
+    inTree[rootPid] = 1
+    changed = true
+    while changed {
+        changed = false
+        for i in range(len(pids)) {
+            p = pids[i]
+            if !inTree.has(p) && ppidOf.has(p) && inTree.has(ppidOf[p]) {
+                inTree[p] = 1
+                changed = true
+            }
+        }
+    }
+
+    total = 0
+    for i in range(len(pids)) {
+        p = pids[i]
+        if inTree.has(p) && rssOf.has(p) {
+            total += rssOf[p]
+        }
+    }
+    return total
+}
+
+## Computes the median of a non-empty list of floating-point values using insertion sort.
+## @param vals Input list of floats.
+## @returns Median value.
+func medianFloat(vals: list<float>) -> float {
+    n = len(vals)
+    if n == 0 { return 0.0 }
+    arr = list<float>()
+    for i in range(n) { arr.push(vals[i]) }
+    for i in range(1, n) {
+        key = arr[i]
+        j = i - 1
+        while j >= 0 && arr[j] > key {
+            arr[j + 1] = arr[j]
+            j -= 1
+        }
+        arr[j + 1] = key
+    }
+    mid = n / 2
+    if (n % 2) == 1 { return arr[mid] }
+    return (arr[mid - 1] + arr[mid]) / 2.0
+}
+
+## Computes the maximum value in a list of floats.
+## @param vals Input list of floats.
+## @returns Largest element, or `0.0` if empty.
+func maxFloat(vals: list<float>) -> float {
+    if len(vals) == 0 { return 0.0 }
+    mx = vals[0]
+    for i in range(1, len(vals)) {
+        if vals[i] > mx { mx = vals[i] }
+    }
+    return mx
+}
+
+## Returns the size of a single file in MiB, or `0.0` if missing.
+## @param p File path.
+## @returns Size in MiB.
+func fileSizeMb(p: str) -> float {
+    if p == "" || !file.exists(p) { return 0.0 }
+    sz = file.size(p)
+    if sz <= 0 { return 0.0 }
+    return float(sz) / (1024.0 * 1024.0)
+}
+
+## Returns the total size in MiB of all non-symlink regular files under directory `p`.
+## @param p Directory path.
+## @returns Total apparent size in MiB.
+func dirSizeMb(p: str) -> float {
+    if p == "" || !file.exists(p) { return 0.0 }
+    raw = process.capture("find '" + p + "' -type f -printf '%s\\n' 2>/dev/null").trim()
+    if raw == "" { return 0.0 }
+    lines = raw.split("\n")
+    total = 0
+    for i in range(len(lines)) {
+        ln = lines[i].trim()
+        if ln != "" && isAllDigits(ln) {
+            total += ln.toInt()
+        }
+    }
+    return float(total) / (1024.0 * 1024.0)
+}
+
+## Executes a command in the background while sampling process-tree VmRSS every 5 ms until completion.
+## @param cmd Shell command with environment prefix.
+## @param cwd Working directory.
+## @param expectedToken Substring required in stdout to validate completion.
+## @param stageDir Scratch directory for temporary stdout/stderr/exit files.
+## @returns Measured wall time (ms) and peak process-tree RSS (MB).
+func runMeasured(cmd: str, cwd: str, expectedToken: str, stageDir: str) -> BenchSample {
+    outPath = stageDir + "/run_stdout.txt"
+    errPath = stageDir + "/run_stderr.txt"
+    rcPath = stageDir + "/run_rc.txt"
+    if file.exists(outPath) { _ = file.remove(outPath) }
+    if file.exists(errPath) { _ = file.remove(errPath) }
+    if file.exists(rcPath) { _ = file.remove(rcPath) }
+
+    fullCmd = "GDK_BACKEND=${GDK_BACKEND:-x11} " + cmd + " > '" + outPath + "' 2> '" + errPath + "'; echo $? > '" + rcPath + "'"
+    t0 = time.nowNs()
+    pid = process.spawnBg(fullCmd, cwd)
+    if pid <= 0 {
+        print("ERROR: failed to spawn: " + cmd)
+        os.exit(1)
+    }
+
+    peakKb = 0
+    deadlineMs = time.nowMs() + 60000
+    while !file.exists(rcPath) && time.nowMs() < deadlineMs {
+        kb = treeRssKb(pid)
+        if kb > peakKb { peakKb = kb }
+        time.sleepMs(5)
+    }
+    wallMs = float(time.nowNs() - t0) / 1000000.0
+    _ = process.killGroup(pid)
+
+    rcStr = file.tryReadAll(rcPath).trim()
+    out = file.tryReadAll(outPath)
+    err = file.tryReadAll(errPath)
+    if rcStr != "0" || !out.contains(expectedToken) {
+        print("ERROR: Command failed: " + cmd)
+        print("rc=" + rcStr)
+        print("stdout=" + out)
+        print("stderr=" + err)
+        os.exit(1)
+    }
+
+    res = BenchSample()
+    res.wallMs = wallMs
+    res.rssMb = float(peakKb) / 1024.0
+    return res
+}
+
+## Measures single-process wall time and kernel `wait4` `ru_maxrss` via `/usr/bin/time -f "%M"`.
+## @param cmd Shell command with environment prefix.
+## @param cwd Working directory.
+## @param expectedToken Substring required in stdout to validate completion.
+## @param stageDir Scratch directory for temporary output files.
+## @returns Measured wall time (ms) and peak RSS (MB).
+func measureRuMaxRss(cmd: str, cwd: str, expectedToken: str, stageDir: str) -> BenchSample {
+    outPath = stageDir + "/single_stdout.txt"
+    errPath = stageDir + "/single_stderr.txt"
+    rssPath = stageDir + "/single_rss.txt"
+    if file.exists(outPath) { _ = file.remove(outPath) }
+    if file.exists(errPath) { _ = file.remove(errPath) }
+    if file.exists(rssPath) { _ = file.remove(rssPath) }
+
+    fullCmd = "cd '" + cwd + "' && GDK_BACKEND=${GDK_BACKEND:-x11} /usr/bin/time -f '%M' -o '" + rssPath + "' env " + cmd + " > '" + outPath + "' 2> '" + errPath + "'"
+    t0 = time.nowNs()
+    rc = process.exec(fullCmd)
+    wallMs = float(time.nowNs() - t0) / 1000000.0
+
+    out = file.tryReadAll(outPath)
+    err = file.tryReadAll(errPath)
+    rssKbStr = file.tryReadAll(rssPath).trim()
+    if rc != 0 || !out.contains(expectedToken) {
+        print("ERROR: Command failed: " + cmd)
+        print("rc=" + str(rc))
+        print("stdout=" + out)
+        print("stderr=" + err)
+        os.exit(1)
+    }
+
+    rssKb = 0
+    if rssKbStr != "" && isAllDigits(rssKbStr) {
+        rssKb = rssKbStr.toInt()
+    }
+    res = BenchSample()
+    res.wallMs = wallMs
+    res.rssMb = float(rssKb) / 1024.0
+    return res
+}
+
+## Runs a build command and exits immediately on non-zero status.
+## @param cmd Shell command to execute.
+func mustExec(cmd: str) -> nil {
+    rc = process.exec(cmd)
+    if rc != 0 {
+        print("ERROR: build command failed (rc=" + str(rc) + "): " + cmd)
+        os.exit(1)
+    }
+}
+
+## Escapes double quotes and backslashes for safe JSON string serialization.
+## @param s Raw string.
+## @returns JSON-escaped string body.
+func jsonEsc(s: str) -> str {
+    return s.replace("\\", "\\\\").replace("\"", "\\\"")
+}
+
+## Builds the shell command string for a given toolkit key and target frame count.
+## @param key Toolkit identifier.
+## @param frames Frame count (`1` for cold start, `60` for sustained redraw).
+## @param upkitBin Path to compiled upkit binary.
+## @param gtk3Bin Path to compiled GTK3 C binary.
+## @param wkBin Path to compiled WebKit2GTK C binary.
+## @param pyBin Path to Python 3 executable.
+## @param pyStage Path to staged Python scripts directory.
+## @param dotnetBin Path to dotnet executable.
+## @param dotnetRoot DOTNET_ROOT path.
+## @param avaloniaOut Path to Release Avalonia build directory.
+## @param electronBin Path to staged Electron binary.
+## @param electronApp Path to staged Electron app directory.
+## @returns Executable command string suitable for `env` / shell execution.
+func buildToolkitCmd(
+    key: str,
+    frames: int,
+    upkitBin: str,
+    gtk3Bin: str,
+    wkBin: str,
+    pyBin: str,
+    pyStage: str,
+    dotnetBin: str,
+    dotnetRoot: str,
+    avaloniaOut: str,
+    electronBin: str,
+    electronApp: str
+) -> str {
+    f = str(frames)
+    if key == "upkit" { return "'" + upkitBin + "' " + f }
+    if key == "gtk3_c" { return "'" + gtk3Bin + "' " + f }
+    if key == "tkinter_py" { return "'" + pyBin + "' '" + pyStage + "/tkinter_main.py' " + f }
+    if key == "pyqt6_py" { return "QT_QPA_PLATFORM=xcb '" + pyBin + "' '" + pyStage + "/pyqt6_main.py' " + f }
+    if key == "avalonia_cs" { return "DOTNET_ROOT='" + dotnetRoot + "' '" + dotnetBin + "' '" + avaloniaOut + "/AvaloniaBench.dll' " + f }
+    if key == "webkit2gtk_c" { return "'" + wkBin + "' " + f }
+    if key == "electron" { return "BENCH_FRAMES=" + f + " ELECTRON_DISABLE_SANDBOX=1 DBUS_SESSION_BUS_ADDRESS=/dev/null '" + electronBin + "' '" + electronApp + "'" }
+    return ""
+}
+
+func main() {
+    cwd = os.cwd()
+    repoDir = cwd
+    if !file.exists(repoDir + "/benchmarks/apps/upkit/main.up") && file.exists(cwd + "/apps/upkit/main.up") {
+        repoDir = cwd + "/.."
+    }
+    benchDir = repoDir + "/benchmarks"
+    stageDir = "/tmp/upkit-bench-stage"
+    buildDir = stageDir + "/build"
+    depsDir = benchDir + "/.deps"
+    resultsPath = benchDir + "/results.json"
+
+    file.mkdirAll(buildDir)
+    home = os.env("HOME")
+    dotnetRoot = home + "/.dotnet"
+    dotnetBin = process.capture("which dotnet 2>/dev/null").trim()
+    if dotnetBin == "" { dotnetBin = dotnetRoot + "/dotnet" }
+
+    print("1. Compiling native and managed benchmark apps...")
+    io.flush()
+
+    upkitBin = buildDir + "/bench_upkit_single"
+    mustExec("cd '" + repoDir + "' && bash '" + repoDir + "/scripts/build_single.sh' '" + benchDir + "/apps/upkit/main.up' '" + upkitBin + "' -O3")
+
+    gtk3Bin = buildDir + "/bench_gtk3_c"
+    mustExec("gcc -O3 -s '" + benchDir + "/apps/gtk3_c/main.c' -o '" + gtk3Bin + "' -ldl")
+
+    wkBin = buildDir + "/bench_webkit2gtk_c"
+    mustExec("gcc -O3 -s '" + benchDir + "/apps/webkit2gtk_c/main.c' -o '" + wkBin + "' -ldl")
+
+    avaloniaOut = buildDir + "/avalonia_cs"
+    mustExec("cd '" + repoDir + "' && '" + dotnetBin + "' build -c Release -o '" + avaloniaOut + "' '" + benchDir + "/apps/avalonia_cs/AvaloniaBench.csproj'")
+
+    pyBin = process.capture("readlink -f $(which python3)").trim()
+    if pyBin == "" { pyBin = "/usr/bin/python3" }
+    pyqtPkg = process.capture("'" + pyBin + "' -c 'import PyQt6, os; print(os.path.dirname(os.path.realpath(PyQt6.__file__)))' 2>/dev/null").trim()
+    wkLib = "/lib/x86_64-linux-gnu/libwebkit2gtk-4.0.so.37"
+
+    electronStage = stageDir + "/electron"
+    electronAppStage = stageDir + "/electron_app"
+    if !file.exists(electronStage + "/electron") {
+        mustExec("mkdir -p '" + electronStage + "' && cp -a '" + depsDir + "/electron/node_modules/electron/dist/.' '" + electronStage + "/'")
+    }
+    mustExec("mkdir -p '" + electronAppStage + "' && cp -a '" + benchDir + "/apps/electron/.' '" + electronAppStage + "/'")
+    electronBin = electronStage + "/electron"
+
+    pyStage = stageDir + "/py_apps"
+    file.mkdirAll(pyStage)
+    mustExec("cp -f '" + benchDir + "/apps/tkinter_py/main.py' '" + pyStage + "/tkinter_main.py'")
+    mustExec("cp -f '" + benchDir + "/apps/pyqt6_py/main.py' '" + pyStage + "/pyqt6_main.py'")
+
+    keys = ["upkit", "gtk3_c", "tkinter_py", "pyqt6_py", "avalonia_cs", "webkit2gtk_c", "electron"]
+    labels = ["upkit", "GTK3 (C)", "Tkinter", "PyQt6", "Avalonia", "WebKit2GTK", "Electron"]
+    arches = [
+        "up (-O3) single native binary (GTK3/Cairo)",
+        "gcc (-O3) native GTK3/Cairo baseline",
+        "Python 3.13 + Tk/Tcl",
+        "Python 3.13 + Qt 6.4 (XCB)",
+        ".NET 8 + Avalonia 11 (WPF/XAML family)",
+        "Tauri/Wails-class WebView (C)",
+        "Electron 32.3 (Chromium + Node.js)"
+    ]
+    tokens = [
+        "UPKIT_BENCH_OK",
+        "GTK3_C_BENCH_OK",
+        "TKINTER_PY_BENCH_OK",
+        "PYQT6_BENCH_OK",
+        "AVALONIA_CS_BENCH_OK",
+        "WEBKIT2GTK_BENCH_OK",
+        "ELECTRON_BENCH_OK"
+    ]
+    footprints = [
+        fileSizeMb(upkitBin),
+        fileSizeMb(gtk3Bin),
+        fileSizeMb(pyBin) + 4.5,
+        fileSizeMb(pyBin) + dirSizeMb(pyqtPkg),
+        dirSizeMb(avaloniaOut),
+        fileSizeMb(wkBin) + fileSizeMb(wkLib),
+        dirSizeMb(electronStage)
+    ]
+    isMulti = [false, false, false, false, false, true, true]
+
+    osInfo = process.capture("uname -srm").trim()
+    if osInfo == "" { osInfo = "Linux x86_64" }
+    cpuInfo = process.capture("uname -m").trim()
+    if cpuInfo == "" { cpuInfo = "x86_64" }
+
+    entriesJson = Map<str, str>()
+    print("\n2. Running fair desktop GUI benchmarks (warmup + median of 5 cold starts + median of 3 x 60-frame runs)...")
+    io.flush()
+
+    for ti in range(len(keys)) {
+        key = keys[ti]
+        lbl = labels[ti]
+        arch = arches[ti]
+        tok = tokens[ti]
+        fpMb = footprints[ti]
+        multi = isMulti[ti]
+
+        print("  -> " + lbl + " (" + arch + ")...")
+        io.flush()
+
+        cmd1 = buildToolkitCmd(key, 1, upkitBin, gtk3Bin, wkBin, pyBin, pyStage, dotnetBin, dotnetRoot, avaloniaOut, electronBin, electronAppStage)
+        _ = runMeasured(cmd1, repoDir, tok, stageDir)
+
+        coldTimes = list<float>()
+        rssSamples = list<float>()
+        for runI in range(5) {
+            if multi {
+                sTree = runMeasured(cmd1, repoDir, tok, stageDir)
+                sPar = measureRuMaxRss(cmd1, repoDir, tok, stageDir)
+                bestRss = sTree.rssMb
+                if sPar.rssMb > bestRss { bestRss = sPar.rssMb }
+                coldTimes.push(sTree.wallMs)
+                rssSamples.push(bestRss)
+            } else {
+                sSingle = measureRuMaxRss(cmd1, repoDir, tok, stageDir)
+                coldTimes.push(sSingle.wallMs)
+                rssSamples.push(sSingle.rssMb)
+            }
+        }
+
+        cmd60 = buildToolkitCmd(key, 60, upkitBin, gtk3Bin, wkBin, pyBin, pyStage, dotnetBin, dotnetRoot, avaloniaOut, electronBin, electronAppStage)
+        redrawTimes = list<float>()
+        for runI in range(3) {
+            if multi {
+                s60 = runMeasured(cmd60, repoDir, tok, stageDir)
+                redrawTimes.push(s60.wallMs)
+                rssSamples.push(s60.rssMb)
+            } else {
+                s60 = measureRuMaxRss(cmd60, repoDir, tok, stageDir)
+                redrawTimes.push(s60.wallMs)
+                rssSamples.push(s60.rssMb)
+            }
+        }
+
+        coldMed = medianFloat(coldTimes)
+        redrawMed = medianFloat(redrawTimes)
+        peakRss = maxFloat(rssSamples)
+
+        entryTmpl = """    "__KEY__": {
+      "label": "__LBL__",
+      "arch": "__ARCH__",
+      "cold_start_ms": __COLD__,
+      "redraw_60f_ms": __REDRAW__,
+      "peak_rss_mb": __RSS__,
+      "footprint_mb": __FP__
+    }"""
+        entriesJson[key] = entryTmpl.replace("__KEY__", key)
+            .replace("__LBL__", jsonEsc(lbl))
+            .replace("__ARCH__", jsonEsc(arch))
+            .replace("__COLD__", coldMed.toFloat(1))
+            .replace("__REDRAW__", redrawMed.toFloat(1))
+            .replace("__RSS__", peakRss.toFloat(1))
+            .replace("__FP__", fpMb.toFloat(2))
+
+        print("     cold=" + coldMed.toFloat(1) + " ms | 60f=" + redrawMed.toFloat(1) + " ms | rss=" + peakRss.toFloat(1) + " MB | size=" + fpMb.toFloat(2) + " MB")
+        io.flush()
+    }
+
+    metaTmpl = """{
+  "meta": {
+    "os": "__OS__",
+    "cpu": "__CPU__",
+    "driver": "pure-up",
+    "frames": 60,
+    "viewport": "800x520"
+  },
+  "toolkits": {
+"""
+    sb = StrBuf()
+    sb.append(metaTmpl.replace("__OS__", jsonEsc(osInfo)).replace("__CPU__", jsonEsc(cpuInfo)))
+    for ki in range(len(keys)) {
+        if ki > 0 { sb.append(",\n") }
+        sb.append(entriesJson[keys[ki]])
+    }
+    sb.append("\n  }\n}\n")
+
+    file.writeAll(resultsPath, sb.str())
+    print("\nSaved " + resultsPath)
+}

@@ -1,0 +1,272 @@
+##! Pure-up SVG benchmark chart generator producing up-style 960x520 2x2 log-scale Light and Dark charts from `benchmarks/results.json`.
+
+import os
+import file
+import json
+
+## Computes base-10 logarithm of a positive float via power-of-10 range reduction and atanh series.
+## @param x Positive input value.
+## @returns Approximate `log10(x)` accurate to 1e-10.
+func calcLog10(x: float) -> float {
+    if x <= 0.0 { return 0.0 }
+    v = x
+    exp10 = 0.0
+    while v >= 10.0 {
+        v = v / 10.0
+        exp10 += 1.0
+    }
+    while v < 1.0 {
+        v = v * 10.0
+        exp10 -= 1.0
+    }
+    exp2 = 0.0
+    while v > 1.41421356237 {
+        v = v / 2.0
+        exp2 += 1.0
+    }
+    while v < 0.70710678118 {
+        v = v * 2.0
+        exp2 -= 1.0
+    }
+    t = (v - 1.0) / (v + 1.0)
+    t2 = t * t
+    term = t
+    sum = t
+    for k in range(1, 12) {
+        term = term * t2
+        sum += term / float(2 * k + 1)
+    }
+    lnV = 2.0 * sum
+    ln10 = 2.302585092994046
+    log10Of2 = 0.3010299956639812
+    return exp10 + exp2 * log10Of2 + (lnV / ln10)
+}
+
+## Computes the largest integer less than or equal to `x`.
+## @param x Input floating-point value.
+## @returns Floor integer value.
+func floorInt(x: float) -> int {
+    i = int(x)
+    if float(i) > x { return i - 1 }
+    return i
+}
+
+## Computes the smallest integer greater than or equal to `x`.
+## @param x Input floating-point value.
+## @returns Ceiling integer value.
+func ceilInt(x: float) -> int {
+    i = int(x)
+    if float(i) < x { return i + 1 }
+    return i
+}
+
+## Formats a decade tick exponent (`10^e`) concisely (`0.01`, `0.1`, `1`, `10`, `100`, `1k`, `10k`).
+## @param e Integer decade exponent.
+## @returns Compact tick label.
+func formatTick(e: int) -> str {
+    if e == -2 { return "0.01" }
+    if e == -1 { return "0.1" }
+    if e == 0 { return "1" }
+    if e == 1 { return "10" }
+    if e == 2 { return "100" }
+    if e == 3 { return "1k" }
+    if e == 4 { return "10k" }
+    return "1e" + str(e)
+}
+
+## Formats a numeric bar value compactly with automatic unit scaling.
+## @param val Metric value in base units.
+## @param unit Display unit (`ms` or `MB`).
+## @returns Compact value label matching up chart conventions.
+func formatVal(val: float, unit: str) -> str {
+    if unit == "ms" {
+        if val >= 1000.0 { return (val / 1000.0).toFloat(2) + " s" }
+        return val.toFloat(1) + " ms"
+    }
+    if val < 10.0 { return val.toFloat(2) + " MB" }
+    return val.toFloat(1) + " MB"
+}
+
+## Renders a single up-style 960x520 rounded-card 2x2 log-scale bar chart SVG for `theme`.
+## @param rawJson Raw `benchmarks/results.json` text content.
+## @param theme Visual theme (`dark` or `light`).
+## @returns Complete standalone SVG markup string.
+func renderSvg(rawJson: str, theme: str) -> str {
+    root = json.parse(rawJson)
+    toolkits = root.get("toolkits")
+    isDark = (theme == "dark")
+
+    cardBg = "#ffffff"
+    cardStroke = "#e5e7eb"
+    textMain = "#111111"
+    textMuted = "#6b7280"
+    gridColor = "#f3f4f6"
+    axisColor = "#111111"
+    upFill = "#111111"
+    upStroke = "#111111"
+    barA = "#ffffff"
+    barB = "#f7f7f8"
+    barStroke = "#1f2937"
+
+    if isDark {
+        cardBg = "#0d1117"
+        cardStroke = "#30363d"
+        textMain = "#f3f4f6"
+        textMuted = "#8b949e"
+        gridColor = "#161b22"
+        axisColor = "#e5e7eb"
+        upFill = "#f3f4f6"
+        upStroke = "#f3f4f6"
+        barA = "#161b22"
+        barB = "#1c2128"
+        barStroke = "#d1d5db"
+    }
+
+    headerTmpl = """<svg xmlns="http://www.w3.org/2000/svg" width="960" height="520" viewBox="0 0 960 520" role="img" aria-label="GUI Toolkit Benchmarks">
+  <defs>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&amp;display=swap');
+      text { font-family: 'Plus Jakarta Sans', 'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif; fill: __MAIN__; }
+      .title { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
+      .unit { font-size: 12px; font-weight: 700; fill: __MUTED__; }
+      .panel { font-size: 13px; font-weight: 700; }
+      .lbl { font-size: 11px; font-weight: 400; fill: __MUTED__; }
+      .lbl-up { font-size: 11px; font-weight: 700; fill: __MAIN__; }
+      .val { font-size: 10.5px; font-weight: 400; fill: __MUTED__; }
+      .val-up { font-size: 10.5px; font-weight: 700; fill: __MAIN__; }
+      .tick { font-size: 10px; font-weight: 400; fill: __MUTED__; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="958" height="518" rx="20" ry="20" fill="__BG__" stroke="__STROKE__" stroke-width="2"/>
+  <text x="36" y="46" class="title">GUI Toolkit Benchmarks</text>
+  <text x="924" y="44" text-anchor="end" class="unit">lower is better (log scale)</text>
+"""
+    hdr = headerTmpl.replace("__MAIN__", textMain)
+        .replace("__MUTED__", textMuted)
+        .replace("__BG__", cardBg)
+        .replace("__STROKE__", cardStroke)
+
+    sb = StrBuf()
+    sb.append(hdr)
+
+    order = ["upkit", "gtk3_c", "tkinter_py", "pyqt6_py", "avalonia_cs", "webkit2gtk_c", "electron"]
+    metrics = ["cold_start_ms", "redraw_60f_ms", "peak_rss_mb", "footprint_mb"]
+    panelTitles = ["cold start (1f)", "render 60 frames", "peak memory", "app + runtime size"]
+    panelUnits = ["ms", "ms", "MB", "MB"]
+    offsetsX = [36, 496, 36, 496]
+    offsetsY = [74, 74, 298, 298]
+
+    axisX = 82.0
+    plotRight = 356.0
+    plotW = plotRight - axisX
+
+    for idx in range(len(metrics)) {
+        metric = metrics[idx]
+        panelTitle = panelTitles[idx]
+        unit = panelUnits[idx]
+        ox = offsetsX[idx]
+        oy = offsetsY[idx]
+
+        minV = 1000000000.0
+        maxV = 0.0
+        for oi in range(len(order)) {
+            k = order[oi]
+            if !toolkits.has(k) { continue }
+            obj = toolkits.get(k)
+            if !obj.has(metric) { continue }
+            v = obj.get(metric).asFloat()
+            if v > 0.0 {
+                if v < minV { minV = v }
+                if v > maxV { maxV = v }
+            }
+        }
+        if maxV <= 0.0 {
+            minV = 1.0
+            maxV = 100.0
+        }
+
+        minExp = floorInt(calcLog10(minV) + 0.000000001)
+        maxExp = ceilInt(calcLog10(maxV) - 0.000000001)
+        if maxExp - minExp < 2 { maxExp = minExp + 2 }
+        spanExp = float(maxExp - minExp)
+
+        sb.append("  <g transform=\"translate(" + str(ox) + "," + str(oy) + ")\">\n")
+        sb.append("    <text x=\"0\" y=\"14\" class=\"panel\">" + panelTitle + "</text>\n")
+
+        for e in range(minExp, maxExp + 1) {
+            frac = float(e - minExp) / spanExp
+            gx = axisX + frac * plotW
+            sb.append("    <line x1=\"" + gx.toFloat(1) + "\" y1=\"26\" x2=\"" + gx.toFloat(1) + "\" y2=\"178.0\" stroke=\"" + gridColor + "\" stroke-width=\"2\"/>\n")
+            sb.append("    <text x=\"" + gx.toFloat(1) + "\" y=\"194.0\" text-anchor=\"middle\" class=\"tick\">" + formatTick(e) + "</text>\n")
+        }
+
+        sb.append("    <line x1=\"82\" y1=\"26\" x2=\"82\" y2=\"178.0\" stroke=\"" + axisColor + "\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n")
+
+        for rowI in range(len(order)) {
+            key = order[rowI]
+            if !toolkits.has(key) { continue }
+            item = toolkits.get(key)
+            val = item.get(metric).asFloat()
+            yBar = 30.0 + float(rowI) * 21.0
+            yTxt = 40.5 + float(rowI) * 21.0
+
+            safeVal = val
+            if safeVal < 0.000001 { safeVal = 0.000001 }
+            ratio = (calcLog10(safeVal) - float(minExp)) / spanExp
+            if ratio < 0.03 { ratio = 0.03 }
+            if ratio > 0.96 { ratio = 0.96 }
+            bw = ratio * plotW
+
+            isUp = (key == "upkit")
+            lblCls = "lbl"
+            valCls = "val"
+            bFill = barB
+            if (rowI % 2) == 0 { bFill = barA }
+            bStroke = barStroke
+            if isUp {
+                lblCls = "lbl-up"
+                valCls = "val-up"
+                bFill = upFill
+                bStroke = upStroke
+            }
+
+            labelText = item.get("label").asStr()
+            valX = axisX + bw + 8.0
+            sb.append("    <text x=\"72\" y=\"" + yTxt.toFloat(1) + "\" text-anchor=\"end\" class=\"" + lblCls + "\">" + labelText + "</text>\n")
+            sb.append("    <rect x=\"82\" y=\"" + yBar.toFloat(1) + "\" width=\"" + bw.toFloat(1) + "\" height=\"14.0\" rx=\"4.5\" ry=\"4.5\" fill=\"" + bFill + "\" stroke=\"" + bStroke + "\" stroke-width=\"2\"/>\n")
+            sb.append("    <text x=\"" + valX.toFloat(1) + "\" y=\"" + yTxt.toFloat(1) + "\" class=\"" + valCls + "\">" + formatVal(val, unit) + "</text>\n")
+        }
+
+        sb.append("  </g>\n")
+    }
+
+    sb.append("</svg>\n")
+    return sb.str()
+}
+
+func main() {
+    cwd = os.cwd()
+    repoDir = cwd
+    if !file.exists(repoDir + "/benchmarks/results.json") && file.exists(cwd + "/results.json") {
+        repoDir = cwd + "/.."
+    }
+    resPath = repoDir + "/benchmarks/results.json"
+    outDir = repoDir + "/docs/assets"
+    file.mkdirAll(outDir)
+
+    rawJson = file.readAll(resPath)
+    root = json.parse(rawJson)
+    if !root.isValid() {
+        print("Error: invalid results.json at " + resPath)
+        os.exit(1)
+    }
+
+    themes = ["dark", "light"]
+    for ti in range(len(themes)) {
+        th = themes[ti]
+        svg = renderSvg(rawJson, th)
+        outPath = outDir + "/bench_gui_" + th + ".svg"
+        file.writeAll(outPath, svg)
+        print("Wrote " + outPath + " (" + str(len(svg)) + " bytes)")
+    }
+}

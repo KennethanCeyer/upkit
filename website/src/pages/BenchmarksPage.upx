@@ -54,7 +54,7 @@ export func BenchmarksPage() {
                     lang="bash"
                     code={`git clone https://github.com/KennethanCeyer/upkit.git
 cd upkit
-python3 benchmarks/run_benchmarks.py`}
+up run benchmarks/run_benchmarks.up`}
                 />
             </div>
         </div>

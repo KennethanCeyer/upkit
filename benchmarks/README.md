@@ -14,15 +14,15 @@ benchmarks/
     avalonia_cs/             Avalonia 11 (.NET 8, cross-platform WPF/XAML family)
     webkit2gtk_c/main.c      WebKit2GTK (Tauri/Wails-class native system WebView)
     electron/                Electron 32.3 (Chromium + Node.js desktop app)
-  run_benchmarks.py          Reproducible build, ext4 staging, verification, timing, and tree-RSS runner
-  generate_charts.py         up-style 960x520 Light and Dark 2x2 log-scale SVG chart generator
+  run_benchmarks.up          Reproducible pure-up build, ext4 staging, verification, timing, and tree-RSS runner
+  generate_charts.up         Pure-up 960x520 Light and Dark 2x2 log-scale SVG chart generator
   results.json               Latest raw measured results
 ```
 
 ## Fairness Rules
 
 1. **Identical desktop window workload:** Every framework opens a real `800x520` split-pane desktop window containing a `220px` left sidebar with 12 document rows and a right document editor pane, renders `N` full frames (`1` for cold start, `60` for sustained redraw), prints a verified completion token to stdout, and exits cleanly.
-2. **Equal filesystem footing (ext4 staging):** On WSL2, `run_benchmarks.py` stages all compiled binaries, Python scripts, and the Electron runtime onto native Linux ext4 (`/tmp/upkit-bench-stage`) before timing so cross-OS `/mnt/c` DrvFs I/O does not penalize larger runtimes like Electron or Avalonia.
+2. **Equal filesystem footing (ext4 staging):** On WSL2, `run_benchmarks.up` stages all compiled binaries, Python scripts, and the Electron runtime onto native Linux ext4 (`/tmp/upkit-bench-stage`) before timing so cross-OS `/mnt/c` DrvFs I/O does not penalize larger runtimes like Electron or Avalonia.
 3. **Honest multi-process memory accounting:** For single-process toolkits (`upkit`, `GTK3 (C)`, `Tkinter`, `PyQt6`, `Avalonia`), peak RSS is captured via kernel `wait4` (`ru_maxrss`). For multi-process browser/WebView frameworks (`WebKit2GTK`, `Electron`), peak RSS is sampled every `5 ms` across the entire `/proc` process tree (including WebKitWebProcess, Chromium Renderer, and GPU helper processes) so browser memory is never undercounted.
 4. **Standard release flags:**
    - `upkit`: `./scripts/build_single.sh ... -O3` (single stripped native executable, zero external `.so`)
@@ -43,10 +43,10 @@ mkdir -p benchmarks/.deps/electron && (cd benchmarks/.deps/electron && npm init 
 
 ```bash
 # Compile, stage on native ext4, run all 7 frameworks, and save benchmarks/results.json
-python3 benchmarks/run_benchmarks.py
+up run benchmarks/run_benchmarks.up
 
 # Regenerate Light and Dark SVG charts in docs/assets/
-python3 benchmarks/generate_charts.py
+up run benchmarks/generate_charts.up
 ```
 
 ## Latest Measured Results
