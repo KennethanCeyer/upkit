@@ -13,7 +13,7 @@ This reference lists all public modules, enums, classes, and functions exported 
 ## 2. Theme (`src/theme/tokens.up`)
 
 - `ThemeMode` (`Light`, `Dark`, `System`)
-- `ThemeSpec` and `ThemeRegistry` (45 built-in themes including `sungmin-dark`, `sungmin-light`, `brogrammer`, `dracula`, `tokyo-night`, `one-dark`, `catppuccin-mocha`, `kanagawa`, `rose-pine`, `vesper`, plus `.loadFromJson`, `.loadColorThemeContent`, `.loadColorThemeFile`, `.exportColorTheme`)
+- `ThemeSpec` and `ThemeRegistry` (88 built-in themes including `mono-dark`, `mono-light`, `brogrammer`, `dracula`, `tokyo-night`, `one-dark`, `catppuccin-mocha`, `kanagawa`, `rose-pine`, `vesper`, `oxocarbon-dark`, `flexoki-dark`, `campbell`, plus `.loadFromJson`, `.loadColorThemeContent`, `.loadColorThemeFile`, `.exportColorTheme`)
 - `themeEmitCssVariables`, `designHasEmoji`, `designIsValidRemixIcon`, `designAuditCss`
 
 ## 3. Widgets (`src/widgets/widgets.up`)
