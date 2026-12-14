@@ -13,6 +13,12 @@
 #include <stdio.h>
 #include <ctype.h>
 #include <time.h>
+#if !defined(UPKIT_WINDOWS)
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <sys/time.h>
+#endif
 
 /* Forward declarations of PTY primitives implemented in upkit_native.c */
 extern int64_t upkit_pty_spawn(const char* shell_cmd, const char* cwd);
@@ -144,6 +150,7 @@ typedef struct {
     char inline_at_buf[256];
     int inline_at_len;
     int inline_at_sel;
+    int swallow_next_cr;
     /* Ctrl+hover URL / file path highlight */
     int hover_link_row;
     int hover_link_c0;
@@ -243,6 +250,23 @@ typedef struct {
     void* os_view;
 } UpWindow;
 
+#define UP_AGENT_MODEL_COUNT 5
+
+typedef struct {
+    const char* id;
+    const char* name;
+    const char* size;
+    const char* note;
+} UpAgentModel;
+
+static const UpAgentModel g_agent_models[UP_AGENT_MODEL_COUNT] = {
+    { "gemma3:1b",   "Gemma 3 1B",   "815 MB", "Google open-weight, fastest CLI response (Recommended)" },
+    { "gemma3:4b",   "Gemma 3 4B",   "3.3 GB", "Google open-weight, stronger multi-step reasoning" },
+    { "llama3.2:1b", "Llama 3.2 1B", "1.3 GB", "Meta lightweight local shell assistant" },
+    { "llama3.2:3b", "Llama 3.2 3B", "2.0 GB", "Meta balanced scripting and diagnostics" },
+    { "phi4-mini",   "Phi-4 Mini",   "2.5 GB", "Microsoft 3.8B structured command generation" }
+};
+
 typedef struct {
     UpTheme themes[UP_MAX_THEMES];
     int theme_count;
@@ -287,16 +311,39 @@ typedef struct {
     int fzf_sel;
     char last_opened_link[512];
 
-    /* Local LLM agent + ephemeral 5s session context */
+    /* Local LLM agent + interactive consent + guardrail config + live streaming HUD + 5s session context */
     int agent_ready;
     int agent_operating;
+    int agent_streaming;
+    int agent_cancel_req;
+    int agent_ollama_connected;
     int agent_pulse_phase;
     int agent_aura_ticks;
+    int agent_consent_open;
+    int agent_model_sel;
+    int agent_terms_accepted;
+    int agent_config_open;
+    int guard_block_force;
+    int guard_block_drop;
+    int guard_block_network;
+    int guard_allow_exec;
+    char agent_model_id[64];
+    int agent_hud_open;
+    char agent_hud_title[128];
+    char agent_hud_text[4096];
+    size_t agent_hud_len;
     char pending_question[512];
     char session_mem[UP_MEM_CAP];
     size_t session_mem_len;
     int64_t session_start_ms;
     int last_time_bucket;
+#if defined(UPKIT_WINDOWS)
+    CRITICAL_SECTION agent_lock;
+    int agent_lock_init;
+#else
+    pthread_mutex_t agent_lock;
+    int agent_lock_init;
+#endif
 
     /* Global cross-window tab / split-pane drag & docking state */
     UpDragState drag;
@@ -758,6 +805,17 @@ static int up_guardrail_check(const char* cmd, char* reason, size_t rcap) {
     const char* p = low;
     while (*p == ' ') p++;
 
+    /* Network egress guardrail when enabled in Agent Config */
+    if (g_app.guard_block_network) {
+        if (strncmp(p, "curl ", 5) == 0 || strncmp(p, "wget ", 5) == 0 ||
+            strncmp(p, "ssh ", 4) == 0 || strncmp(p, "scp ", 4) == 0 ||
+            strncmp(p, "nc ", 3) == 0 || strncmp(p, "iwr ", 4) == 0 ||
+            strstr(p, "invoke-webrequest") != NULL || strstr(p, "invoke-restmethod") != NULL) {
+            snprintf(reason, rcap, "blocked external network access by Agent Config rule");
+            return 0;
+        }
+    }
+
     /* Safe -f contexts: follow stream or file argument */
     if (strncmp(p, "tail ", 5) == 0 || strncmp(p, "journalctl ", 11) == 0 ||
         strncmp(p, "docker logs", 11) == 0 || strncmp(p, "kubectl logs", 12) == 0) {
@@ -770,17 +828,82 @@ static int up_guardrail_check(const char* cmd, char* reason, size_t rcap) {
         snprintf(reason, rcap, "file-argument (-f means file)");
         return 1;
     }
-    /* Destructive force/recursive/drop patterns */
-    if ((strncmp(p, "rm ", 3) == 0 && (strstr(p, " -f") || strstr(p, " -rf") || strstr(p, " -fr") || strstr(p, "--force") || strstr(p, " -r"))) ||
-        (strncmp(p, "git ", 4) == 0 && (strstr(p, "push -f") || strstr(p, "--force") || strstr(p, "reset --hard") || strstr(p, "clean -f"))) ||
-        strstr(p, "drop table") || strstr(p, "drop database") ||
-        (strstr(p, "remove-item") && (strstr(p, "-force") || strstr(p, "-recurse")))) {
-        snprintf(reason, rcap, "blocked destructive force/drop command");
-        return 0;
+    /* Destructive force/recursive patterns */
+    if (g_app.guard_block_force) {
+        if ((strncmp(p, "rm ", 3) == 0 && (strstr(p, " -f") || strstr(p, " -rf") || strstr(p, " -fr") || strstr(p, "--force") || strstr(p, " -r"))) ||
+            (strncmp(p, "git ", 4) == 0 && (strstr(p, "push -f") || strstr(p, "--force") || strstr(p, "reset --hard") || strstr(p, "clean -f"))) ||
+            (strstr(p, "remove-item") && (strstr(p, "-force") || strstr(p, "-recurse")))) {
+            snprintf(reason, rcap, "blocked destructive force/recursive command");
+            return 0;
+        }
+    }
+    /* Database drop patterns */
+    if (g_app.guard_block_drop) {
+        if (strstr(p, "drop table") || strstr(p, "drop database") || strstr(p, "truncate table")) {
+            snprintf(reason, rcap, "blocked destructive database drop command");
+            return 0;
+        }
     }
     snprintf(reason, rcap, "safe");
     return 1;
 }
+
+static void up_agent_lock_ensure(void) {
+    if (g_app.agent_lock_init) return;
+#if defined(UPKIT_WINDOWS)
+    InitializeCriticalSection(&g_app.agent_lock);
+#else
+    pthread_mutex_init(&g_app.agent_lock, NULL);
+#endif
+    g_app.agent_lock_init = 1;
+}
+
+static void up_hud_set(const char* title, const char* body) {
+    up_agent_lock_ensure();
+#if defined(UPKIT_WINDOWS)
+    EnterCriticalSection(&g_app.agent_lock);
+#else
+    pthread_mutex_lock(&g_app.agent_lock);
+#endif
+    snprintf(g_app.agent_hud_title, sizeof(g_app.agent_hud_title), "%s", title ? title : "upterm");
+    snprintf(g_app.agent_hud_text, sizeof(g_app.agent_hud_text), "%s", body ? body : "");
+    g_app.agent_hud_len = strlen(g_app.agent_hud_text);
+    g_app.agent_hud_open = 1;
+#if defined(UPKIT_WINDOWS)
+    LeaveCriticalSection(&g_app.agent_lock);
+#else
+    pthread_mutex_unlock(&g_app.agent_lock);
+#endif
+    if (g_app.on_notify) g_app.on_notify(g_app.notify_userdata);
+}
+
+static void up_hud_append(const char* chunk) {
+    if (!chunk || !chunk[0]) return;
+    up_agent_lock_ensure();
+#if defined(UPKIT_WINDOWS)
+    EnterCriticalSection(&g_app.agent_lock);
+#else
+    pthread_mutex_lock(&g_app.agent_lock);
+#endif
+    size_t cl = strlen(chunk);
+    size_t avail = sizeof(g_app.agent_hud_text) - 1 - g_app.agent_hud_len;
+    if (cl > avail) cl = avail;
+    if (cl > 0) {
+        memcpy(g_app.agent_hud_text + g_app.agent_hud_len, chunk, cl);
+        g_app.agent_hud_len += cl;
+        g_app.agent_hud_text[g_app.agent_hud_len] = '\0';
+    }
+    g_app.agent_hud_open = 1;
+#if defined(UPKIT_WINDOWS)
+    LeaveCriticalSection(&g_app.agent_lock);
+#else
+    pthread_mutex_unlock(&g_app.agent_lock);
+#endif
+    if (g_app.on_notify) g_app.on_notify(g_app.notify_userdata);
+}
+
+static void up_agent_start_stream(const char* question);
+static void up_agent_activate_selected(int run_pending);
 
 /* --- Direct PTY reader thread (zero HTTP, zero polling) --- */
 #if defined(UPKIT_WINDOWS)
@@ -1094,6 +1217,7 @@ static void up_handle_at_command(const char* raw, int cols, int rows) {
     if (*raw != '@') return;
     const char* rest = raw + 1;
 
+    /* @ is an overlay layer ABOVE the shell: NEVER mutate p->vt lines unless executing a real shell command! */
     if (strncmp(rest, "config", 6) == 0 && (rest[6] == '\0' || rest[6] == ' ')) {
         UpWindow* aw = up_active_win();
         if (aw) aw->settings_open = !aw->settings_open;
@@ -1104,17 +1228,17 @@ static void up_handle_at_command(const char* raw, int cols, int rows) {
         while (*arg == ' ') arg++;
         int ok = up_select_theme_by_id(arg);
         char msg[160];
-        snprintf(msg, sizeof(msg), ok ? "[upterm] Theme applied: %s" : "[upterm] Unknown theme: %s", arg);
-        up_vt_print_local(&p->vt, msg);
+        snprintf(msg, sizeof(msg), ok ? "Applied color theme: %s" : "Unknown color theme: %s", arg);
+        up_hud_set("@theme", msg);
         return;
     }
     if (strncmp(rest, "themes", 6) == 0 && (rest[6] == '\0' || rest[6] == ' ')) {
-        char buf[1024] = "[upterm] Themes: ";
+        char buf[1024] = "";
         for (int i = 0; i < g_app.theme_count && strlen(buf) < 920; i++) {
             if (i > 0) strcat(buf, ", ");
             strcat(buf, g_app.themes[i].id);
         }
-        up_vt_print_local(&p->vt, buf);
+        up_hud_set("@themes (45 built-in)", buf);
         return;
     }
     if (strncmp(rest, "split", 5) == 0) {
@@ -1126,69 +1250,57 @@ static void up_handle_at_command(const char* raw, int cols, int rows) {
         up_create_tab(g_app.default_shell, cols, rows);
         return;
     }
-    if (strncmp(rest, "agent ", 6) == 0) {
-        const char* sub = rest + 6;
+    if (strncmp(rest, "agent", 5) == 0 && (rest[5] == '\0' || rest[5] == ' ')) {
+        const char* sub = rest + 5;
         while (*sub == ' ') sub++;
+        if (strcmp(sub, "config") == 0) {
+            g_app.agent_config_open = !g_app.agent_config_open;
+            g_app.agent_consent_open = 0;
+            return;
+        }
         if (strcmp(sub, "approve") == 0) {
-            g_app.agent_ready = 1;
-            g_app.session_start_ms = up_now_ms();
-            g_app.last_time_bucket = -1;
-            up_vt_print_local(&p->vt, "[agent] Local lightweight LLM (gemma3:1b) enabled with 5s in-memory context.");
-            if (g_app.pending_question[0]) {
-                char q[512];
-                snprintf(q, sizeof(q), "@ %s", g_app.pending_question);
-                g_app.pending_question[0] = '\0';
-                up_handle_at_command(q, cols, rows);
-            }
+            up_agent_activate_selected(1);
             return;
         }
         if (strcmp(sub, "decline") == 0) {
             g_app.pending_question[0] = '\0';
+            g_app.agent_consent_open = 0;
             g_app.agent_operating = 0;
-            up_vt_print_local(&p->vt, "[agent] Cancelled.");
+            g_app.agent_cancel_req = 1;
+            up_hud_set("@agent", "Local LLM agent activation cancelled.");
             return;
         }
         if (strcmp(sub, "stop") == 0) {
+            g_app.agent_cancel_req = 1;
             g_app.agent_operating = 0;
-            up_vt_print_local(&p->vt, "[agent] Stopped.");
+            g_app.agent_streaming = 0;
+            up_hud_set("@agent", "Stopped active agent stream.");
             return;
         }
+        /* Bare "@agent" or "@agent <question>" when not yet activated -> open Interactive Consent & Model Selector! */
+        if (!g_app.agent_ready) {
+            if (sub[0]) snprintf(g_app.pending_question, sizeof(g_app.pending_question), "%s", sub);
+            g_app.agent_consent_open = 1;
+            g_app.agent_terms_accepted = 0;
+            return;
+        }
+        if (!sub[0]) {
+            g_app.agent_config_open = 1;
+            return;
+        }
+        up_agent_start_stream(sub);
+        return;
     }
 
-    /* @ <question> -> Local lightweight LLM agent flow */
+    /* @ <question> -> If agent not activated yet, open Interactive Consent & Model Selector first! */
     while (*rest == ' ') rest++;
     if (!g_app.agent_ready) {
         snprintf(g_app.pending_question, sizeof(g_app.pending_question), "%s", rest);
-        up_vt_print_local(&p->vt, "[agent] Local lightweight LLM (gemma3:1b) is not installed. Run @agent approve to enable, or @agent decline to cancel.");
+        g_app.agent_consent_open = 1;
+        g_app.agent_terms_accepted = 0;
         return;
     }
-    g_app.agent_operating = 1;
-    g_app.agent_aura_ticks = 45;
-    if (strncmp(rest, "run ", 4) == 0) {
-        const char* cmd = rest + 4;
-        char reason[128];
-        if (!up_guardrail_check(cmd, reason, sizeof(reason))) {
-            char msg[256];
-            snprintf(msg, sizeof(msg), "[GUARDRAIL BLOCKED] %s: %s", reason, cmd);
-            up_vt_print_local(&p->vt, msg);
-            return;
-        }
-        char line[600];
-        snprintf(line, sizeof(line), "%s\r", cmd);
-        upkit_pty_write(p->sid, line);
-    } else if (strncmp(rest, "cd ", 3) == 0) {
-        char line[600];
-        snprintf(line, sizeof(line), "%s\r", rest);
-        upkit_pty_write(p->sid, line);
-    } else if (strstr(rest, "split")) {
-        up_split_active_tab(0, cols / 2, rows);
-    } else if (strstr(rest, "history")) {
-        up_vt_print_local(&p->vt, g_app.session_mem_len ? g_app.session_mem : "[agent] No recorded events yet.");
-    } else {
-        char msg[256];
-        snprintf(msg, sizeof(msg), "[agent:gemma3:1b] Context (%zu bytes): ready for %s", g_app.session_mem_len, rest);
-        up_vt_print_local(&p->vt, msg);
-    }
+    up_agent_start_stream(rest);
 }
 
 static void up_win_destroy_tabs(UpWindow* w) {

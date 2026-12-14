@@ -1353,6 +1353,241 @@ static void up_win_paint_drag_overlay(HDC hdc, UpWindow* win, int w, int h) {
     }
 }
 
+static void up_win_paint_agent_hud(HDC hdc, UpWindow* win, int w, int h) {
+    if (!win || !g_app.agent_hud_open) return;
+    const UpTheme* t = up_cur_theme();
+    int hw = 540;
+    if (hw > w - 28) hw = w - 28;
+    int hh = 172;
+    int hx = w - hw - (win->settings_open ? UP_DRAWER_W + 14 : 16);
+    int hy = h - hh - 16;
+    if (hx < 12) hx = 12;
+    if (hy < UP_TITLEBAR_H + 12) hy = UP_TITLEBAR_H + 12;
+
+    COLORREF bg = up_rgb_to_cref(t->bg_subtle);
+    COLORREF hdr_bg = up_rgb_to_cref(t->bg_elevated);
+    COLORREF fg1 = up_rgb_to_cref(t->text_primary);
+    COLORREF fg2 = up_rgb_to_cref(t->text_secondary);
+    COLORREF border = g_app.agent_streaming ? RGB(59, 130, 246) : (t->is_dark ? RGB(64, 64, 72) : RGB(200, 200, 208));
+
+    up_win_fill_rect(hdc, hx, hy, hw, hh, bg);
+    up_win_fill_rect(hdc, hx, hy, hw, 28, hdr_bg);
+    HPEN pen = CreatePen(PS_SOLID, 1, border);
+    HGDIOBJ op = SelectObject(hdc, pen);
+    HGDIOBJ ob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    Rectangle(hdc, hx, hy, hx + hw, hy + hh);
+    SelectObject(hdc, ob); SelectObject(hdc, op); DeleteObject(pen);
+    up_win_draw_line(hdc, hx, hy + 28, hx + hw, hy + 28, border, 1);
+
+    /* Status dot */
+    up_win_fill_rect(hdc, hx + 10, hy + 10, 7, 7, g_app.agent_streaming ? RGB(96, 165, 250) : RGB(34, 197, 94));
+
+    char title_copy[128], body_copy[4096];
+    up_agent_lock_ensure();
+    EnterCriticalSection(&g_app.agent_lock);
+    snprintf(title_copy, sizeof(title_copy), "%s", g_app.agent_hud_title);
+    snprintf(body_copy, sizeof(body_copy), "%s%s", g_app.agent_hud_text, g_app.agent_streaming ? " |" : "");
+    LeaveCriticalSection(&g_app.agent_lock);
+
+    SetBkMode(hdc, TRANSPARENT);
+    wchar_t wt[160];
+    MultiByteToWideChar(CP_UTF8, 0, title_copy, -1, wt, 160);
+    SelectObject(hdc, g_font_ui_sm);
+    SetTextColor(hdc, fg1);
+    RECT tr = { hx + 24, hy, hx + hw - 88, hy + 28 };
+    DrawTextW(hdc, wt, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+    /* [Config] and [x] buttons in HUD header */
+    up_win_fill_rect(hdc, hx + hw - 82, hy + 4, 52, 20, bg);
+    SetTextColor(hdc, fg2);
+    RECT cr = { hx + hw - 82, hy + 4, hx + hw - 30, hy + 24 };
+    DrawTextW(hdc, L"Config", -1, &cr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    int cx = hx + hw - 14, cy = hy + 14;
+    up_win_draw_line(hdc, cx - 3, cy - 3, cx + 4, cy + 4, fg2, 1);
+    up_win_draw_line(hdc, cx + 3, cy - 3, cx - 4, cy + 4, fg2, 1);
+
+    /* Wrapped streaming output body */
+    wchar_t wb[2048];
+    MultiByteToWideChar(CP_UTF8, 0, body_copy, -1, wb, 2048);
+    SelectObject(hdc, g_font_mono);
+    SetTextColor(hdc, fg1);
+    RECT br = { hx + 12, hy + 36, hx + hw - 12, hy + hh - 10 };
+    DrawTextW(hdc, wb, -1, &br, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
+}
+
+static void up_win_paint_agent_consent(HDC hdc, int w, int h) {
+    if (!g_app.agent_consent_open) return;
+    const UpTheme* t = up_cur_theme();
+    int mw = 620, mh = 474;
+    if (mw > w - 32) mw = w - 32;
+    if (mh > h - UP_TITLEBAR_H - 24) mh = h - UP_TITLEBAR_H - 24;
+    int mx = (w - mw) / 2;
+    int my = UP_TITLEBAR_H + (h - UP_TITLEBAR_H - mh) / 2;
+
+    up_win_alpha_fill(hdc, 0, UP_TITLEBAR_H, w, h - UP_TITLEBAR_H, 0, 0, 0, 140);
+    COLORREF bg = up_rgb_to_cref(t->bg_subtle);
+    COLORREF elev = up_rgb_to_cref(t->bg_elevated);
+    COLORREF fg1 = up_rgb_to_cref(t->text_primary);
+    COLORREF fg2 = up_rgb_to_cref(t->text_secondary);
+    COLORREF border = t->is_dark ? RGB(64, 64, 72) : RGB(200, 200, 208);
+
+    up_win_fill_rect(hdc, mx, my, mw, mh, bg);
+    HPEN pen = CreatePen(PS_SOLID, 1, border);
+    HGDIOBJ op = SelectObject(hdc, pen);
+    HGDIOBJ ob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    Rectangle(hdc, mx, my, mx + mw, my + mh);
+    SelectObject(hdc, ob); SelectObject(hdc, op); DeleteObject(pen);
+
+    SetBkMode(hdc, TRANSPARENT);
+    int y = my + 16;
+    SelectObject(hdc, g_font_mono_b);
+    SetTextColor(hdc, fg1);
+    TextOutW(hdc, mx + 20, y, L"Activate Local LLM Agent", 24);
+    y += 22;
+    SelectObject(hdc, g_font_ui_sm);
+    SetTextColor(hdc, fg2);
+    TextOutW(hdc, mx + 20, y, L"Choose a lightweight open-weight local model and accept the terms before enabling.", 82);
+    y += 24;
+
+    /* Selectable lightweight model list */
+    for (int i = 0; i < UP_AGENT_MODEL_COUNT; i++) {
+        int is_sel = (i == g_app.agent_model_sel);
+        up_win_fill_rect(hdc, mx + 20, y, mw - 40, 32, is_sel ? up_rgb_to_cref(t->bg_active) : elev);
+        if (is_sel) {
+            HPEN sp = CreatePen(PS_SOLID, 1, RGB(59, 130, 246));
+            HGDIOBJ sop = SelectObject(hdc, sp);
+            HGDIOBJ sob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+            Rectangle(hdc, mx + 20, y, mx + mw - 20, y + 32);
+            SelectObject(hdc, sob); SelectObject(hdc, sop); DeleteObject(sp);
+        }
+        up_win_fill_rect(hdc, mx + 30, y + 12, 8, 8, is_sel ? RGB(96, 165, 250) : border);
+        char mline[96];
+        snprintf(mline, sizeof(mline), "%s  (%s)", g_agent_models[i].name, g_agent_models[i].size);
+        wchar_t wm[96], wn[128];
+        MultiByteToWideChar(CP_UTF8, 0, mline, -1, wm, 96);
+        MultiByteToWideChar(CP_UTF8, 0, g_agent_models[i].note, -1, wn, 128);
+        SelectObject(hdc, g_font_ui);
+        SetTextColor(hdc, is_sel ? fg1 : fg2);
+        RECT mr = { mx + 46, y, mx + 240, y + 32 };
+        DrawTextW(hdc, wm, -1, &mr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(hdc, g_font_ui_sm);
+        SetTextColor(hdc, fg2);
+        RECT nr = { mx + 242, y, mx + mw - 28, y + 32 };
+        DrawTextW(hdc, wn, -1, &nr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        y += 36;
+    }
+    y += 8;
+
+    /* Terms & Responsibility Notice box */
+    up_win_fill_rect(hdc, mx + 20, y, mw - 40, 134, elev);
+    HPEN tp = CreatePen(PS_SOLID, 1, border);
+    HGDIOBJ top = SelectObject(hdc, tp);
+    HGDIOBJ tob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    Rectangle(hdc, mx + 20, y, mx + mw - 20, y + 134);
+    SelectObject(hdc, tob); SelectObject(hdc, top); DeleteObject(tp);
+
+    SelectObject(hdc, g_font_ui_sm);
+    SetTextColor(hdc, fg1);
+    TextOutW(hdc, mx + 30, y + 8, L"Terms of Use & Guardrail Notice", 31);
+    SetTextColor(hdc, fg2);
+    const wchar_t* terms =
+        L"1. Model Accuracy & Liability: Local LLMs can make mistakes and propose unintended commands. "
+        L"upterm and the model authors cannot accept liability for executed actions; you remain responsible.\r\n"
+        L"2. Local-Only Data Processing: Terminal screen output and 5s in-memory session context are used "
+        L"exclusively by the local model on this machine and are cleared when the terminal closes.\r\n"
+        L"3. Network Access & Guardrails: Commands run by the local model (curl, wget, ssh, git) may reach "
+        L"external networks. Define explicit allow/block rules in @agent config before automating tasks.";
+    RECT tr = { mx + 30, y + 26, mx + mw - 30, y + 130 };
+    DrawTextW(hdc, terms, -1, &tr, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
+    y += 146;
+
+    /* Interactive consent checkbox */
+    int cbx = mx + 20, cby = y;
+    up_win_fill_rect(hdc, cbx, cby + 2, 16, 16, g_app.agent_terms_accepted ? RGB(59, 130, 246) : elev);
+    HPEN cp = CreatePen(PS_SOLID, 1, g_app.agent_terms_accepted ? RGB(96, 165, 250) : fg2);
+    HGDIOBJ cop = SelectObject(hdc, cp);
+    HGDIOBJ cob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    Rectangle(hdc, cbx, cby + 2, cbx + 16, cby + 18);
+    SelectObject(hdc, cob); SelectObject(hdc, cop); DeleteObject(cp);
+    if (g_app.agent_terms_accepted) {
+        up_win_draw_line(hdc, cbx + 3, cby + 10, cbx + 7, cby + 14, RGB(255, 255, 255), 2);
+        up_win_draw_line(hdc, cbx + 7, cby + 14, cbx + 13, cby + 6, RGB(255, 255, 255), 2);
+    }
+    SelectObject(hdc, g_font_ui_sm);
+    SetTextColor(hdc, fg1);
+    TextOutW(hdc, cbx + 24, cby + 3, L"[Space] I have read the terms and accept responsibility for local agent actions.", 80);
+    y += 30;
+
+    /* Cancel & Activate buttons */
+    up_win_fill_rect(hdc, mx + mw - 270, y, 100, 30, elev);
+    SetTextColor(hdc, fg2);
+    RECT br1 = { mx + mw - 270, y, mx + mw - 170, y + 30 };
+    DrawTextW(hdc, L"Cancel (Esc)", -1, &br1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    up_win_fill_rect(hdc, mx + mw - 160, y, 140, 30, g_app.agent_terms_accepted ? RGB(37, 99, 235) : elev);
+    SetTextColor(hdc, g_app.agent_terms_accepted ? RGB(255, 255, 255) : fg2);
+    RECT br2 = { mx + mw - 160, y, mx + mw - 20, y + 30 };
+    DrawTextW(hdc, L"Activate (Enter)", -1, &br2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+}
+
+static void up_win_paint_agent_config(HDC hdc, int w, int h) {
+    if (!g_app.agent_config_open) return;
+    const UpTheme* t = up_cur_theme();
+    int mw = 540, mh = 276;
+    if (mw > w - 32) mw = w - 32;
+    int mx = (w - mw) / 2;
+    int my = UP_TITLEBAR_H + (h - UP_TITLEBAR_H - mh) / 2;
+
+    up_win_alpha_fill(hdc, 0, UP_TITLEBAR_H, w, h - UP_TITLEBAR_H, 0, 0, 0, 120);
+    COLORREF bg = up_rgb_to_cref(t->bg_subtle);
+    COLORREF elev = up_rgb_to_cref(t->bg_elevated);
+    COLORREF fg1 = up_rgb_to_cref(t->text_primary);
+    COLORREF fg2 = up_rgb_to_cref(t->text_secondary);
+    COLORREF border = t->is_dark ? RGB(64, 64, 72) : RGB(200, 200, 208);
+
+    up_win_fill_rect(hdc, mx, my, mw, mh, bg);
+    HPEN pen = CreatePen(PS_SOLID, 1, border);
+    HGDIOBJ op = SelectObject(hdc, pen);
+    HGDIOBJ ob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    Rectangle(hdc, mx, my, mx + mw, my + mh);
+    SelectObject(hdc, ob); SelectObject(hdc, op); DeleteObject(pen);
+
+    SetBkMode(hdc, TRANSPARENT);
+    int y = my + 16;
+    SelectObject(hdc, g_font_mono_b);
+    SetTextColor(hdc, fg1);
+    TextOutW(hdc, mx + 20, y, L"Agent Guardrail Config (@agent config)", 38);
+    y += 28;
+
+    const wchar_t* labels[4] = {
+        L"Block destructive force / recursive commands (rm -rf, git push -f)",
+        L"Block destructive database drop / truncate statements",
+        L"Block external network access (curl, wget, ssh, scp, nc, iwr)",
+        L"Allow direct terminal execution & cd (uncheck for dry-run only)"
+    };
+    int vals[4] = { g_app.guard_block_force, g_app.guard_block_drop, g_app.guard_block_network, g_app.guard_allow_exec };
+    SelectObject(hdc, g_font_ui_sm);
+    for (int i = 0; i < 4; i++) {
+        up_win_fill_rect(hdc, mx + 20, y, mw - 40, 34, elev);
+        up_win_fill_rect(hdc, mx + 30, y + 9, 16, 16, vals[i] ? RGB(59, 130, 246) : bg);
+        HPEN bp = CreatePen(PS_SOLID, 1, vals[i] ? RGB(96, 165, 250) : fg2);
+        HGDIOBJ bop = SelectObject(hdc, bp);
+        HGDIOBJ bob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+        Rectangle(hdc, mx + 30, y + 9, mx + 46, y + 25);
+        SelectObject(hdc, bob); SelectObject(hdc, bop); DeleteObject(bp);
+        SetTextColor(hdc, fg1);
+        RECT lr = { mx + 54, y, mx + mw - 28, y + 34 };
+        DrawTextW(hdc, labels[i], -1, &lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        y += 40;
+    }
+
+    y += 8;
+    up_win_fill_rect(hdc, mx + mw - 120, y, 100, 28, elev);
+    SetTextColor(hdc, fg1);
+    RECT cr = { mx + mw - 120, y, mx + mw - 20, y + 28 };
+    DrawTextW(hdc, L"Done (Esc)", -1, &cr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+}
+
 static void up_win_render_frame(HDC mem, UpWindow* win, int w, int h) {
     if (!win) return;
     win->win_w = w;
@@ -1378,7 +1613,10 @@ static void up_win_render_frame(HDC mem, UpWindow* win, int w, int h) {
     up_win_paint_clip_history(mem, win, w);
     up_win_paint_fzf_overlay(mem, win, w);
     up_win_paint_at_bar(mem, win, w);
+    up_win_paint_agent_hud(mem, win, w, h);
     up_win_paint_lightbox(mem, win, w, h);
+    up_win_paint_agent_consent(mem, w, h);
+    up_win_paint_agent_config(mem, w, h);
     up_win_paint_drag_overlay(mem, win, w, h);
     up_win_draw_agent_aura(mem, w, h);
 }
@@ -1946,6 +2184,85 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
         case WM_LBUTTONDOWN: {
             if (!win) return 0;
             int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
+            /* Interactive Local LLM Agent Consent Modal clicks */
+            if (g_app.agent_consent_open) {
+                int mw = 620, mh = 474;
+                if (mw > win->win_w - 32) mw = win->win_w - 32;
+                if (mh > win->win_h - UP_TITLEBAR_H - 24) mh = win->win_h - UP_TITLEBAR_H - 24;
+                int mx = (win->win_w - mw) / 2;
+                int my = UP_TITLEBAR_H + (win->win_h - UP_TITLEBAR_H - mh) / 2;
+                int list_y = my + 62;
+                for (int i = 0; i < UP_AGENT_MODEL_COUNT; i++) {
+                    int ry = list_y + i * 36;
+                    if (x >= mx + 20 && x < mx + mw - 20 && y >= ry && y < ry + 32) {
+                        g_app.agent_model_sel = i;
+                        InvalidateRect(hwnd, NULL, FALSE);
+                        return 0;
+                    }
+                }
+                int cb_y = list_y + UP_AGENT_MODEL_COUNT * 36 + 154;
+                if (x >= mx + 20 && x < mx + mw - 20 && y >= cb_y - 4 && y < cb_y + 24) {
+                    g_app.agent_terms_accepted = !g_app.agent_terms_accepted;
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    return 0;
+                }
+                int btn_y = cb_y + 30;
+                if (y >= btn_y && y < btn_y + 30) {
+                    if (x >= mx + mw - 270 && x < mx + mw - 170) {
+                        g_app.agent_consent_open = 0;
+                        g_app.pending_question[0] = '\0';
+                        InvalidateRect(hwnd, NULL, FALSE);
+                        return 0;
+                    }
+                    if (x >= mx + mw - 160 && x < mx + mw - 20 && g_app.agent_terms_accepted) {
+                        up_agent_activate_selected(1);
+                        up_win_invalidate_all();
+                        return 0;
+                    }
+                }
+                return 0;
+            }
+            /* Agent Guardrail Config Modal clicks */
+            if (g_app.agent_config_open) {
+                int mw = 540, mh = 276;
+                if (mw > win->win_w - 32) mw = win->win_w - 32;
+                int mx = (win->win_w - mw) / 2;
+                int my = UP_TITLEBAR_H + (win->win_h - UP_TITLEBAR_H - mh) / 2;
+                int ry0 = my + 44;
+                for (int i = 0; i < 4; i++) {
+                    int ry = ry0 + i * 40;
+                    if (x >= mx + 20 && x < mx + mw - 20 && y >= ry && y < ry + 34) {
+                        if (i == 0) g_app.guard_block_force = !g_app.guard_block_force;
+                        else if (i == 1) g_app.guard_block_drop = !g_app.guard_block_drop;
+                        else if (i == 2) g_app.guard_block_network = !g_app.guard_block_network;
+                        else if (i == 3) g_app.guard_allow_exec = !g_app.guard_allow_exec;
+                        InvalidateRect(hwnd, NULL, FALSE);
+                        return 0;
+                    }
+                }
+                if (x >= mx + mw - 120 && x < mx + mw - 20 && y >= ry0 + 168 && y < ry0 + 196) {
+                    g_app.agent_config_open = 0;
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    return 0;
+                }
+                if (x < mx || x >= mx + mw || y < my || y >= my + mh) {
+                    g_app.agent_config_open = 0;
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
+                return 0;
+            }
+            /* Click [Config] or [x] on Floating Streaming Agent HUD */
+            if (g_app.agent_hud_open) {
+                int hw = 540; if (hw > win->win_w - 28) hw = win->win_w - 28;
+                int hh = 172;
+                int hx = win->win_w - hw - (win->settings_open ? UP_DRAWER_W + 14 : 16);
+                int hy = win->win_h - hh - 16;
+                if (hx < 12) hx = 12;
+                if (x >= hx && x < hx + hw && y >= hy && y < hy + 28) {
+                    if (x >= hx + hw - 28) { g_app.agent_hud_open = 0; g_app.agent_cancel_req = 1; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                    if (x >= hx + hw - 84) { g_app.agent_config_open = 1; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                }
+            }
             if (win->clip_open) {
                 int mw = 460; if (mw > win->win_w - 32) mw = win->win_w - 32;
                 int mx = (win->win_w - mw) / 2, my = UP_TITLEBAR_H + 18;
@@ -2256,7 +2573,10 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             UpPane* curp = up_win_active_pane(win);
             if (wParam == VK_ESCAPE) {
                 if (g_app.drag.pending) { ReleaseCapture(); up_drag_cancel(); up_win_invalidate_all(); return 0; }
-                if (curp && curp->inline_at_active) { curp->inline_at_active = 0; curp->inline_at_len = 0; curp->inline_at_buf[0] = '\0'; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                if (g_app.agent_consent_open) { g_app.agent_consent_open = 0; g_app.pending_question[0] = '\0'; if (curp) curp->swallow_next_cr = 1; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                if (g_app.agent_config_open) { g_app.agent_config_open = 0; if (curp) curp->swallow_next_cr = 1; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                if (curp && curp->inline_at_active) { curp->inline_at_active = 0; curp->inline_at_len = 0; curp->inline_at_buf[0] = '\0'; curp->swallow_next_cr = 1; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                if (g_app.agent_hud_open) { g_app.agent_hud_open = 0; g_app.agent_cancel_req = 1; InvalidateRect(hwnd, NULL, FALSE); return 0; }
                 if (win->theme_dd_open) { win->theme_dd_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
                 if (win->clip_open) { win->clip_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
                 if (win->fzf_open) { win->fzf_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
@@ -2264,6 +2584,22 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 if (win->shell_menu_open) { win->shell_menu_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
                 if (win->lightbox_open) { win->lightbox_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
                 if (win->settings_open) { win->settings_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+            }
+            /* Keyboard controls for Interactive Local LLM Agent Consent Modal */
+            if (g_app.agent_consent_open) {
+                if (wParam == VK_UP) { g_app.agent_model_sel = (g_app.agent_model_sel - 1 + UP_AGENT_MODEL_COUNT) % UP_AGENT_MODEL_COUNT; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                if (wParam == VK_DOWN) { g_app.agent_model_sel = (g_app.agent_model_sel + 1) % UP_AGENT_MODEL_COUNT; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                if (wParam == VK_SPACE) { g_app.agent_terms_accepted = !g_app.agent_terms_accepted; if (curp) curp->swallow_next_cr = 1; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                if (wParam == VK_RETURN) {
+                    if (curp) curp->swallow_next_cr = 1;
+                    if (g_app.agent_terms_accepted) { up_agent_activate_selected(1); up_win_invalidate_all(); }
+                    return 0;
+                }
+                return 0;
+            }
+            if (g_app.agent_config_open) {
+                if (wParam == VK_RETURN) { g_app.agent_config_open = 0; if (curp) curp->swallow_next_cr = 1; InvalidateRect(hwnd, NULL, FALSE); }
+                return 0;
             }
             if (alt && !shift && wParam >= '1' && wParam <= '9') {
                 int idx = (int)(wParam - '1');
@@ -2368,6 +2704,7 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                     if (curp->inline_at_len > 0) curp->inline_at_buf[--curp->inline_at_len] = '\0';
                     if (curp->inline_at_len <= 0) curp->inline_at_active = 0;
                     curp->inline_at_sel = 0;
+                    curp->swallow_next_cr = 1;
                     InvalidateRect(hwnd, NULL, FALSE);
                     return 0;
                 }
@@ -2377,6 +2714,8 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                     curp->inline_at_active = 0;
                     curp->inline_at_len = 0;
                     curp->inline_at_buf[0] = '\0';
+                    /* Swallow the paired WM_CHAR('\r') from TranslateMessage so underlying shell NEVER advances a line! */
+                    curp->swallow_next_cr = 1;
                     up_handle_at_command(cmd, curp->vt.cols, curp->vt.rows);
                     up_win_sync_dwm(hwnd);
                     up_win_invalidate_all();
@@ -2517,9 +2856,15 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 return 0;
             }
             /* Skip shortcut control chars already handled in WM_KEYDOWN */
+            if (g_app.agent_consent_open || g_app.agent_config_open) return 0;
             if (wc == 20 || wc == 23 || wc == 4 || wc == 11 || wc == 12 || wc == 22 || wc == 6) return 0;
             UpPane* p = up_win_active_pane(win);
             if (!p || p->sid <= 0) return 0;
+            /* Swallow paired WM_CHAR after @ Enter / Backspace / Esc so underlying shell line is untouched */
+            if (p->swallow_next_cr) {
+                p->swallow_next_cr = 0;
+                if (wc == L'\r' || wc == L'\n' || wc == 8 || wc == 27 || wc == L' ') return 0;
+            }
             /* Inline @ command directly at cursor when first non-whitespace char is '@' */
             if (p->inline_at_active) {
                 if (wc >= 32 && p->inline_at_len < (int)sizeof(p->inline_at_buf) - 4) {
@@ -2861,14 +3206,25 @@ static int64_t upkit_win32_capture_e2e(const char* out_dir) {
     snprintf(pbuf, sizeof(pbuf), "%s/win_05_light_theme.png", out_dir);
     if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
 
-    /* 6. Inline @ directly at cursor + Ghost Auto-Suggestion + Cursor-Anchored IntelliSense + Agent Guardrail + Blue Aura */
+    /* 6. Inline @ directly at cursor + Ghost Auto-Suggestion + Cursor-Anchored IntelliSense + Streaming Guardrail HUD + Blue Aura */
     SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(win->more_x + 14, 20));
     SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(win->more_x + 14, 20));
     up_select_theme_by_id("sungmin-dark");
     up_win_sync_dwm(hwnd);
     up_win_close_active_pane(win);
-    up_handle_at_command("@agent approve", 110, 30);
+    /* First verify Interactive Agent Consent Screen when @agent runs before activation */
+    g_app.agent_ready = 0;
+    up_handle_at_command("@agent", 110, 30);
+    g_app.agent_terms_accepted = 1;
+    up_win_pump_ms(100);
+    snprintf(pbuf, sizeof(pbuf), "%s/win_16_agent_consent_modal.png", out_dir);
+    if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
+
+    /* Activate selected model -> run guarded streaming command -> capture live HUD + blue pulsing aura + inline @th IntelliSense */
+    up_agent_activate_selected(0);
     up_handle_at_command("@ run rm -rf /tmp/danger", 110, 30);
+    for (int i = 0; i < 40 && g_app.agent_streaming; i++) up_win_pump_ms(40);
+    up_win_pump_ms(60);
     UpPane* pat = up_win_active_pane(win);
     if (pat) {
         pat->inline_at_active = 1;
@@ -2879,12 +3235,22 @@ static int64_t upkit_win32_capture_e2e(const char* out_dir) {
     g_app.agent_operating = 1;
     g_app.agent_pulse_phase = 7;
     g_app.agent_aura_ticks = 90;
-    up_win_pump_ms(120);
+    up_win_pump_ms(80);
     snprintf(pbuf, sizeof(pbuf), "%s/win_06_agent_aura_guardrail.png", out_dir);
     if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
 
-    /* 7. Cursor-anchored rounded-box cropped multi-images + WYSIWYG Backspace/Delete + Auto-Suggestion */
+    /* 17. Live Streaming Agent HUD executing safe command & showing real-time context without mutating @ line */
     if (pat) { pat->inline_at_active = 0; pat->inline_at_len = 0; pat->inline_at_buf[0] = '\0'; }
+    up_handle_at_command("@ pwd", 110, 30);
+    for (int i = 0; i < 40 && g_app.agent_streaming; i++) up_win_pump_ms(40);
+    up_win_pump_ms(220);
+    g_app.agent_operating = 1;
+    g_app.agent_pulse_phase = 7;
+    snprintf(pbuf, sizeof(pbuf), "%s/win_17_agent_streaming_hud.png", out_dir);
+    if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
+
+    /* 7. Cursor-anchored rounded-box cropped multi-images + WYSIWYG Backspace/Delete + Auto-Suggestion */
+    g_app.agent_hud_open = 0;
     g_app.agent_operating = 0;
     UpPane* pm = up_win_active_pane(win);
     if (pm) {

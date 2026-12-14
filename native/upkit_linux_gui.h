@@ -19,6 +19,10 @@
 #define UP_LX_DRAWER_W   308
 
 typedef struct {
+    double x_bearing, y_bearing, width, height, x_advance, y_advance;
+} UpCairoTextExtents;
+
+typedef struct {
     void* gtk;
     void* cairo;
     int (*gtk_init_check)(int*, char***);
@@ -77,6 +81,7 @@ typedef struct {
     void (*cairo_select_font_face)(void*, const char*, int, int);
     void (*cairo_set_font_size)(void*, double);
     void (*cairo_show_text)(void*, const char*);
+    void (*cairo_text_extents)(void*, const char*, UpCairoTextExtents*);
 } UpLxApi;
 
 typedef struct {
@@ -207,6 +212,7 @@ static int up_lx_load_api(void) {
     g_lx.cairo_select_font_face = dlsym(g_lx.cairo, "cairo_select_font_face");
     g_lx.cairo_set_font_size = dlsym(g_lx.cairo, "cairo_set_font_size");
     g_lx.cairo_show_text = dlsym(g_lx.cairo, "cairo_show_text");
+    g_lx.cairo_text_extents = dlsym(g_lx.cairo, "cairo_text_extents");
     return g_lx.gtk_init_check && g_lx.cairo_create && g_lx.cairo_surface_write_to_png;
 }
 
@@ -297,7 +303,16 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
     uint32_t focus_border = t->is_dark ? 0x46464Fu : 0xB4B4BCu;
 
     int fs = g_app.font_size > 8 ? g_app.font_size : 13;
-    int cell_w = (int)(fs * 0.62 + 0.5);
+    double cell_w_f = fs * 0.60;
+    if (g_lx.cairo_text_extents) {
+        g_lx.cairo_select_font_face(cr, "DejaVu Sans Mono", 0, 0);
+        g_lx.cairo_set_font_size(cr, (double)fs);
+        UpCairoTextExtents ext;
+        memset(&ext, 0, sizeof(ext));
+        g_lx.cairo_text_extents(cr, "MMMMMMMMMM", &ext);
+        if (ext.x_advance > 30.0) cell_w_f = ext.x_advance / 10.0;
+    }
+    int cell_w = (int)(cell_w_f + 0.5);
     if (cell_w < 7) cell_w = 7;
     int cell_h = fs + 5;
 
@@ -498,10 +513,10 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
                         c++;
                     }
                     run[rlen] = '\0';
-                    int rx = pad_x + start_c * cell_w;
+                    int rx = pad_x + (int)(start_c * cell_w_f + 0.5);
                     if (bg != t->term_bg) {
                         up_lx_set_rgb(cr, bg);
-                        g_lx.cairo_rectangle(cr, rx, y, rlen * cell_w, cell_h);
+                        g_lx.cairo_rectangle(cr, rx, y, (int)(rlen * cell_w_f + 0.5), cell_h);
                         g_lx.cairo_fill(cr);
                     }
                     /* Selection & Search highlights per cell */
@@ -509,9 +524,10 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
                         int cc = start_c + k;
                         int sm = up_cell_search_match(win->search_open, r, cc);
                         int sel = up_cell_in_selection(p, r, cc);
-                        if (sm == 2) { up_lx_set_rgb(cr, 0xEAB308u); g_lx.cairo_rectangle(cr, pad_x + cc * cell_w, y, cell_w, cell_h); g_lx.cairo_fill(cr); }
-                        else if (sm == 1) { up_lx_set_rgb(cr, t->is_dark ? 0x5C4A18u : 0xFEF08Au); g_lx.cairo_rectangle(cr, pad_x + cc * cell_w, y, cell_w, cell_h); g_lx.cairo_fill(cr); }
-                        else if (sel) { up_lx_set_rgb(cr, t->is_dark ? 0x264F78u : 0xBFDBFEu); g_lx.cairo_rectangle(cr, pad_x + cc * cell_w, y, cell_w, cell_h); g_lx.cairo_fill(cr); }
+                        int cx_c = pad_x + (int)(cc * cell_w_f + 0.5);
+                        if (sm == 2) { up_lx_set_rgb(cr, 0xEAB308u); g_lx.cairo_rectangle(cr, cx_c, y, cell_w_f + 0.5, cell_h); g_lx.cairo_fill(cr); }
+                        else if (sm == 1) { up_lx_set_rgb(cr, t->is_dark ? 0x5C4A18u : 0xFEF08Au); g_lx.cairo_rectangle(cr, cx_c, y, cell_w_f + 0.5, cell_h); g_lx.cairo_fill(cr); }
+                        else if (sel) { up_lx_set_rgb(cr, t->is_dark ? 0x264F78u : 0xBFDBFEu); g_lx.cairo_rectangle(cr, cx_c, y, cell_w_f + 0.5, cell_h); g_lx.cairo_fill(cr); }
                     }
                     int has_ink = 0;
                     for (int k = 0; k < rlen; k++) if (run[k] != ' ') { has_ink = 1; break; }
@@ -535,7 +551,7 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
             }
             /* Inline @ command text + ghost Auto-Suggestion directly at cursor (no modal panel!) */
             if (pi == tab->active_pane_idx && p->inline_at_active) {
-                int gx = pad_x + p->vt.cur_col * cell_w;
+                int gx = pad_x + (int)(p->vt.cur_col * cell_w_f + 0.5);
                 int gy = pad_y + p->vt.cur_row * cell_h;
                 if (p->inline_at_len > 0) {
                     g_lx.cairo_select_font_face(cr, "DejaVu Sans Mono", 0, 1);
@@ -543,7 +559,7 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
                     up_lx_set_rgb(cr, t->is_dark ? 0x60A5FAu : 0x2563EBu);
                     g_lx.cairo_move_to(cr, gx, gy + fs);
                     g_lx.cairo_show_text(cr, p->inline_at_buf);
-                    gx += p->inline_at_len * cell_w;
+                    gx += (int)(p->inline_at_len * cell_w_f + 0.5);
                 }
                 up_lx_set_rgb(cr, 0x60A5FAu);
                 g_lx.cairo_rectangle(cr, gx, gy + 1, 2, cell_h - 2);
@@ -563,14 +579,14 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
                     g_lx.cairo_select_font_face(cr, "DejaVu Sans Mono", 0, 0);
                     g_lx.cairo_set_font_size(cr, (double)fs);
                     up_lx_set_rgb(cr, t->is_dark ? 0x6A6A74u : 0xA1A1AAu);
-                    g_lx.cairo_move_to(cr, pad_x + p->vt.cur_col * cell_w, pad_y + p->vt.cur_row * cell_h + fs);
+                    g_lx.cairo_move_to(cr, pad_x + (int)(p->vt.cur_col * cell_w_f + 0.5), pad_y + p->vt.cur_row * cell_h + fs);
                     g_lx.cairo_show_text(cr, ghost);
                 }
             }
             /* Crisp vertical bar cursor */
             if (pi == tab->active_pane_idx && p->vt.show_cursor && !p->inline_at_active) {
                 up_lx_set_rgb(cr, t->term_fg);
-                g_lx.cairo_rectangle(cr, pad_x + p->vt.cur_col * cell_w, pad_y + p->vt.cur_row * cell_h + 1, 2, cell_h - 2);
+                g_lx.cairo_rectangle(cr, pad_x + (int)(p->vt.cur_col * cell_w_f + 0.5), pad_y + p->vt.cur_row * cell_h + 1, 2, cell_h - 2);
                 g_lx.cairo_fill(cr);
             }
             /* Cursor-anchored WYSIWYG rounded-box cropped inline multi-images */
@@ -929,6 +945,226 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
         }
     }
 
+    /* Non-Destructive Floating Streaming Agent / @ Command HUD (NEVER mutates p->vt lines!) */
+    if (g_app.agent_hud_open) {
+        int hw = 540; if (hw > w - 28) hw = w - 28;
+        int hh = 172;
+        int hx = w - hw - (win->settings_open ? UP_LX_DRAWER_W + 14 : 16);
+        int hy = h - hh - 16;
+        if (hx < 12) hx = 12;
+        if (hy < UP_LX_TITLEBAR_H + 12) hy = UP_LX_TITLEBAR_H + 12;
+        uint32_t hb = g_app.agent_streaming ? 0x3B82F6u : border;
+        up_lx_set_rgb(cr, t->bg_subtle);
+        g_lx.cairo_rectangle(cr, hx, hy, hw, hh); g_lx.cairo_fill(cr);
+        up_lx_set_rgb(cr, t->bg_elevated);
+        g_lx.cairo_rectangle(cr, hx, hy, hw, 28); g_lx.cairo_fill(cr);
+        up_lx_set_rgb(cr, hb);
+        g_lx.cairo_set_line_width(cr, 1.0);
+        g_lx.cairo_rectangle(cr, hx + 0.5, hy + 0.5, hw - 1, hh - 1); g_lx.cairo_stroke(cr);
+        g_lx.cairo_rectangle(cr, hx, hy + 28, hw, 1); g_lx.cairo_fill(cr);
+        up_lx_set_rgb(cr, g_app.agent_streaming ? 0x60A5FAu : 0x22C55Eu);
+        g_lx.cairo_rectangle(cr, hx + 10, hy + 10, 7, 7); g_lx.cairo_fill(cr);
+
+        char tcopy[128], bcopy[4096];
+        up_agent_lock_ensure();
+        pthread_mutex_lock(&g_app.agent_lock);
+        snprintf(tcopy, sizeof(tcopy), "%s", g_app.agent_hud_title);
+        snprintf(bcopy, sizeof(bcopy), "%s%s", g_app.agent_hud_text, g_app.agent_streaming ? " |" : "");
+        pthread_mutex_unlock(&g_app.agent_lock);
+
+        g_lx.cairo_select_font_face(cr, "sans-serif", 0, 1);
+        g_lx.cairo_set_font_size(cr, 11.0);
+        up_lx_set_rgb(cr, t->text_primary);
+        g_lx.cairo_move_to(cr, hx + 24, hy + 18); g_lx.cairo_show_text(cr, tcopy);
+
+        up_lx_set_rgb(cr, t->bg_subtle);
+        g_lx.cairo_rectangle(cr, hx + hw - 82, hy + 4, 52, 20); g_lx.cairo_fill(cr);
+        g_lx.cairo_select_font_face(cr, "sans-serif", 0, 0);
+        g_lx.cairo_set_font_size(cr, 10.5);
+        up_lx_set_rgb(cr, t->text_secondary);
+        g_lx.cairo_move_to(cr, hx + hw - 72, hy + 17); g_lx.cairo_show_text(cr, "Config");
+        int cx = hx + hw - 14, cy = hy + 14;
+        if (g_lx.cairo_new_path) g_lx.cairo_new_path(cr);
+        g_lx.cairo_set_line_width(cr, 1.1);
+        g_lx.cairo_move_to(cr, cx - 3, cy - 3); g_lx.cairo_line_to(cr, cx + 3, cy + 3); g_lx.cairo_stroke(cr);
+        g_lx.cairo_move_to(cr, cx + 3, cy - 3); g_lx.cairo_line_to(cr, cx - 3, cy + 3); g_lx.cairo_stroke(cr);
+
+        /* Clean multi-line wrapped monospace body */
+        g_lx.cairo_select_font_face(cr, "DejaVu Sans Mono", 0, 0);
+        g_lx.cairo_set_font_size(cr, 11.0);
+        up_lx_set_rgb(cr, t->text_primary);
+        int max_chars = (hw - 24) / 7;
+        if (max_chars < 20) max_chars = 20;
+        const char* sp = bcopy;
+        int ly = hy + 46;
+        while (*sp && ly < hy + hh - 8) {
+            char line[160];
+            int k = 0;
+            while (*sp && *sp != '\n' && k < max_chars && k < 150) {
+                if (*sp != '\r') line[k++] = *sp;
+                sp++;
+            }
+            if (*sp == '\n') sp++;
+            line[k] = '\0';
+            g_lx.cairo_move_to(cr, hx + 12, ly);
+            g_lx.cairo_show_text(cr, line);
+            ly += 16;
+        }
+    }
+
+    /* Interactive Local LLM Agent Activation & Consent Screen (Model Picker + Terms + Guardrail Notice) */
+    if (g_app.agent_consent_open) {
+        int mw = 620, mh = 474;
+        if (mw > w - 32) mw = w - 32;
+        if (mh > h - UP_LX_TITLEBAR_H - 24) mh = h - UP_LX_TITLEBAR_H - 24;
+        int mx0 = (w - mw) / 2, my0 = UP_LX_TITLEBAR_H + (h - UP_LX_TITLEBAR_H - mh) / 2;
+        g_lx.cairo_set_source_rgba(cr, 0, 0, 0, 0.55);
+        g_lx.cairo_rectangle(cr, 0, UP_LX_TITLEBAR_H, w, h - UP_LX_TITLEBAR_H); g_lx.cairo_fill(cr);
+
+        up_lx_set_rgb(cr, t->bg_subtle);
+        g_lx.cairo_rectangle(cr, mx0, my0, mw, mh); g_lx.cairo_fill(cr);
+        up_lx_set_rgb(cr, border);
+        g_lx.cairo_set_line_width(cr, 1.0);
+        g_lx.cairo_rectangle(cr, mx0 + 0.5, my0 + 0.5, mw - 1, mh - 1); g_lx.cairo_stroke(cr);
+
+        int y = my0 + 28;
+        g_lx.cairo_select_font_face(cr, "sans-serif", 0, 1);
+        g_lx.cairo_set_font_size(cr, 14.0);
+        up_lx_set_rgb(cr, t->text_primary);
+        g_lx.cairo_move_to(cr, mx0 + 20, y); g_lx.cairo_show_text(cr, "Activate Local LLM Agent");
+        y += 18;
+        g_lx.cairo_select_font_face(cr, "sans-serif", 0, 0);
+        g_lx.cairo_set_font_size(cr, 11.0);
+        up_lx_set_rgb(cr, t->text_secondary);
+        g_lx.cairo_move_to(cr, mx0 + 20, y); g_lx.cairo_show_text(cr, "Choose a lightweight open-weight local model and accept the terms before enabling.");
+        y += 16;
+
+        for (int i = 0; i < UP_AGENT_MODEL_COUNT; i++) {
+            int is_sel = (i == g_app.agent_model_sel);
+            up_lx_set_rgb(cr, is_sel ? t->bg_active : t->bg_elevated);
+            g_lx.cairo_rectangle(cr, mx0 + 20, y, mw - 40, 32); g_lx.cairo_fill(cr);
+            if (is_sel) {
+                up_lx_set_rgb(cr, 0x3B82F6u);
+                g_lx.cairo_set_line_width(cr, 1.0);
+                g_lx.cairo_rectangle(cr, mx0 + 20.5, y + 0.5, mw - 41, 31); g_lx.cairo_stroke(cr);
+            }
+            up_lx_set_rgb(cr, is_sel ? 0x60A5FAu : border);
+            g_lx.cairo_rectangle(cr, mx0 + 30, y + 12, 8, 8); g_lx.cairo_fill(cr);
+            char mline[96];
+            snprintf(mline, sizeof(mline), "%s  (%s)", g_agent_models[i].name, g_agent_models[i].size);
+            g_lx.cairo_select_font_face(cr, "sans-serif", 0, is_sel ? 1 : 0);
+            g_lx.cairo_set_font_size(cr, 12.0);
+            up_lx_set_rgb(cr, is_sel ? t->text_primary : t->text_secondary);
+            g_lx.cairo_move_to(cr, mx0 + 46, y + 20); g_lx.cairo_show_text(cr, mline);
+            g_lx.cairo_select_font_face(cr, "sans-serif", 0, 0);
+            g_lx.cairo_set_font_size(cr, 10.5);
+            up_lx_set_rgb(cr, t->text_secondary);
+            g_lx.cairo_move_to(cr, mx0 + 242, y + 20); g_lx.cairo_show_text(cr, g_agent_models[i].note);
+            y += 36;
+        }
+        y += 8;
+
+        up_lx_set_rgb(cr, t->bg_elevated);
+        g_lx.cairo_rectangle(cr, mx0 + 20, y, mw - 40, 134); g_lx.cairo_fill(cr);
+        up_lx_set_rgb(cr, border);
+        g_lx.cairo_set_line_width(cr, 1.0);
+        g_lx.cairo_rectangle(cr, mx0 + 20.5, y + 0.5, mw - 41, 133); g_lx.cairo_stroke(cr);
+        g_lx.cairo_select_font_face(cr, "sans-serif", 0, 1);
+        g_lx.cairo_set_font_size(cr, 11.0);
+        up_lx_set_rgb(cr, t->text_primary);
+        g_lx.cairo_move_to(cr, mx0 + 30, y + 18); g_lx.cairo_show_text(cr, "Terms of Use & Guardrail Notice");
+        g_lx.cairo_select_font_face(cr, "sans-serif", 0, 0);
+        g_lx.cairo_set_font_size(cr, 10.5);
+        up_lx_set_rgb(cr, t->text_secondary);
+        const char* tlines[6] = {
+            "1. Model Accuracy & Liability: Local LLMs can make mistakes and propose unintended commands.",
+            "   upterm and model authors are not liable for executed actions; you remain responsible.",
+            "2. Local-Only Data: Terminal output and 5s in-memory session context are processed strictly",
+            "   by the local model on this device and cleared when the terminal closes.",
+            "3. Network & Guardrails: Commands (curl, wget, ssh, git) can access external networks.",
+            "   Configure explicit allow/block rules in @agent config before automating tasks."
+        };
+        for (int i = 0; i < 6; i++) {
+            g_lx.cairo_move_to(cr, mx0 + 30, y + 38 + i * 16);
+            g_lx.cairo_show_text(cr, tlines[i]);
+        }
+        y += 146;
+
+        int cbx = mx0 + 20, cby = y;
+        up_lx_set_rgb(cr, g_app.agent_terms_accepted ? 0x3B82F6u : t->bg_elevated);
+        g_lx.cairo_rectangle(cr, cbx, cby + 2, 16, 16); g_lx.cairo_fill(cr);
+        up_lx_set_rgb(cr, g_app.agent_terms_accepted ? 0x60A5FAu : t->text_secondary);
+        g_lx.cairo_set_line_width(cr, 1.0);
+        g_lx.cairo_rectangle(cr, cbx + 0.5, cby + 2.5, 15, 15); g_lx.cairo_stroke(cr);
+        if (g_app.agent_terms_accepted) {
+            if (g_lx.cairo_new_path) g_lx.cairo_new_path(cr);
+            up_lx_set_rgb(cr, 0xFFFFFFu);
+            g_lx.cairo_set_line_width(cr, 1.8);
+            g_lx.cairo_move_to(cr, cbx + 3, cby + 10); g_lx.cairo_line_to(cr, cbx + 7, cby + 14); g_lx.cairo_line_to(cr, cbx + 13, cby + 6);
+            g_lx.cairo_stroke(cr);
+        }
+        g_lx.cairo_select_font_face(cr, "sans-serif", 0, 0);
+        g_lx.cairo_set_font_size(cr, 11.0);
+        up_lx_set_rgb(cr, t->text_primary);
+        g_lx.cairo_move_to(cr, cbx + 24, cby + 14);
+        g_lx.cairo_show_text(cr, "[Space] I have read the terms and accept responsibility for local agent actions.");
+        y += 30;
+
+        up_lx_set_rgb(cr, t->bg_elevated);
+        g_lx.cairo_rectangle(cr, mx0 + mw - 270, y, 100, 30); g_lx.cairo_fill(cr);
+        up_lx_set_rgb(cr, t->text_secondary);
+        g_lx.cairo_move_to(cr, mx0 + mw - 254, y + 19); g_lx.cairo_show_text(cr, "Cancel (Esc)");
+
+        up_lx_set_rgb(cr, g_app.agent_terms_accepted ? 0x2563EBu : t->bg_elevated);
+        g_lx.cairo_rectangle(cr, mx0 + mw - 160, y, 140, 30); g_lx.cairo_fill(cr);
+        up_lx_set_rgb(cr, g_app.agent_terms_accepted ? 0xFFFFFFu : t->text_secondary);
+        g_lx.cairo_move_to(cr, mx0 + mw - 134, y + 19); g_lx.cairo_show_text(cr, "Activate (Enter)");
+    }
+
+    /* Agent Guardrail Config Modal (@agent config) */
+    if (g_app.agent_config_open) {
+        int mw = 540, mh = 276;
+        if (mw > w - 32) mw = w - 32;
+        int mx0 = (w - mw) / 2, my0 = UP_LX_TITLEBAR_H + (h - UP_LX_TITLEBAR_H - mh) / 2;
+        g_lx.cairo_set_source_rgba(cr, 0, 0, 0, 0.48);
+        g_lx.cairo_rectangle(cr, 0, UP_LX_TITLEBAR_H, w, h - UP_LX_TITLEBAR_H); g_lx.cairo_fill(cr);
+        up_lx_set_rgb(cr, t->bg_subtle);
+        g_lx.cairo_rectangle(cr, mx0, my0, mw, mh); g_lx.cairo_fill(cr);
+        up_lx_set_rgb(cr, border);
+        g_lx.cairo_set_line_width(cr, 1.0);
+        g_lx.cairo_rectangle(cr, mx0 + 0.5, my0 + 0.5, mw - 1, mh - 1); g_lx.cairo_stroke(cr);
+
+        int y = my0 + 28;
+        g_lx.cairo_select_font_face(cr, "sans-serif", 0, 1);
+        g_lx.cairo_set_font_size(cr, 13.0);
+        up_lx_set_rgb(cr, t->text_primary);
+        g_lx.cairo_move_to(cr, mx0 + 20, y); g_lx.cairo_show_text(cr, "Agent Guardrail Config (@agent config)");
+        y += 16;
+        const char* labels[4] = {
+            "Block destructive force / recursive commands (rm -rf, git push -f)",
+            "Block destructive database drop / truncate statements",
+            "Block external network access (curl, wget, ssh, scp, nc, iwr)",
+            "Allow direct terminal execution & cd (uncheck for dry-run only)"
+        };
+        int vals[4] = { g_app.guard_block_force, g_app.guard_block_drop, g_app.guard_block_network, g_app.guard_allow_exec };
+        g_lx.cairo_select_font_face(cr, "sans-serif", 0, 0);
+        g_lx.cairo_set_font_size(cr, 11.0);
+        for (int i = 0; i < 4; i++) {
+            up_lx_set_rgb(cr, t->bg_elevated);
+            g_lx.cairo_rectangle(cr, mx0 + 20, y, mw - 40, 34); g_lx.cairo_fill(cr);
+            up_lx_set_rgb(cr, vals[i] ? 0x3B82F6u : t->bg_subtle);
+            g_lx.cairo_rectangle(cr, mx0 + 30, y + 9, 16, 16); g_lx.cairo_fill(cr);
+            up_lx_set_rgb(cr, t->text_primary);
+            g_lx.cairo_move_to(cr, mx0 + 54, y + 21); g_lx.cairo_show_text(cr, labels[i]);
+            y += 40;
+        }
+        y += 8;
+        up_lx_set_rgb(cr, t->bg_elevated);
+        g_lx.cairo_rectangle(cr, mx0 + mw - 120, y, 100, 28); g_lx.cairo_fill(cr);
+        up_lx_set_rgb(cr, t->text_primary);
+        g_lx.cairo_move_to(cr, mx0 + mw - 98, y + 18); g_lx.cairo_show_text(cr, "Done (Esc)");
+    }
+
     /* Native Zoomable Media Lightbox */
     if (win->lightbox_open) {
         UpPane* p = up_win_active_pane(win);
@@ -1110,6 +1346,60 @@ static int up_lx_on_button(void* widget, UpGdkEventButton* ev, void* data) {
     if (!win) return 0;
     g_app.active_win_idx = widx;
     int x = (int)ev->x, y = (int)ev->y;
+    if (g_app.agent_consent_open) {
+        int mw = 620, mh = 474;
+        if (mw > win->win_w - 32) mw = win->win_w - 32;
+        if (mh > win->win_h - UP_LX_TITLEBAR_H - 24) mh = win->win_h - UP_LX_TITLEBAR_H - 24;
+        int mx0 = (win->win_w - mw) / 2, my0 = UP_LX_TITLEBAR_H + (win->win_h - UP_LX_TITLEBAR_H - mh) / 2;
+        int list_y = my0 + 62;
+        for (int i = 0; i < UP_AGENT_MODEL_COUNT; i++) {
+            int ry = list_y + i * 36;
+            if (x >= mx0 + 20 && x < mx0 + mw - 20 && y >= ry && y < ry + 32) {
+                g_app.agent_model_sel = i; up_lx_redraw_all(); return 1;
+            }
+        }
+        int cb_y = list_y + UP_AGENT_MODEL_COUNT * 36 + 154;
+        if (x >= mx0 + 20 && x < mx0 + mw - 20 && y >= cb_y - 4 && y < cb_y + 24) {
+            g_app.agent_terms_accepted = !g_app.agent_terms_accepted; up_lx_redraw_all(); return 1;
+        }
+        int btn_y = cb_y + 30;
+        if (y >= btn_y && y < btn_y + 30) {
+            if (x >= mx0 + mw - 270 && x < mx0 + mw - 170) { g_app.agent_consent_open = 0; g_app.pending_question[0] = '\0'; up_lx_redraw_all(); return 1; }
+            if (x >= mx0 + mw - 160 && x < mx0 + mw - 20 && g_app.agent_terms_accepted) { up_agent_activate_selected(1); up_lx_redraw_all(); return 1; }
+        }
+        return 1;
+    }
+    if (g_app.agent_config_open) {
+        int mw = 540, mh = 276; if (mw > win->win_w - 32) mw = win->win_w - 32;
+        int mx0 = (win->win_w - mw) / 2, my0 = UP_LX_TITLEBAR_H + (win->win_h - UP_LX_TITLEBAR_H - mh) / 2;
+        int ry0 = my0 + 44;
+        for (int i = 0; i < 4; i++) {
+            int ry = ry0 + i * 40;
+            if (x >= mx0 + 20 && x < mx0 + mw - 20 && y >= ry && y < ry + 34) {
+                if (i == 0) g_app.guard_block_force = !g_app.guard_block_force;
+                else if (i == 1) g_app.guard_block_drop = !g_app.guard_block_drop;
+                else if (i == 2) g_app.guard_block_network = !g_app.guard_block_network;
+                else if (i == 3) g_app.guard_allow_exec = !g_app.guard_allow_exec;
+                up_lx_redraw_all(); return 1;
+            }
+        }
+        if ((x >= mx0 + mw - 120 && x < mx0 + mw - 20 && y >= ry0 + 168 && y < ry0 + 196) ||
+            x < mx0 || x >= mx0 + mw || y < my0 || y >= my0 + mh) {
+            g_app.agent_config_open = 0; up_lx_redraw_all();
+        }
+        return 1;
+    }
+    if (g_app.agent_hud_open) {
+        int hw = 540; if (hw > win->win_w - 28) hw = win->win_w - 28;
+        int hh = 172;
+        int hx = win->win_w - hw - (win->settings_open ? UP_LX_DRAWER_W + 14 : 16);
+        int hy = win->win_h - hh - 16;
+        if (hx < 12) hx = 12;
+        if (x >= hx && x < hx + hw && y >= hy && y < hy + 28) {
+            if (x >= hx + hw - 28) { g_app.agent_hud_open = 0; g_app.agent_cancel_req = 1; up_lx_redraw_all(); return 1; }
+            if (x >= hx + hw - 84) { g_app.agent_config_open = 1; up_lx_redraw_all(); return 1; }
+        }
+    }
     if (win->shell_menu_open) {
         int mw = 236, hdr_h = 26, mh = hdr_h + g_app.shell_count * 32 + 8;
         int mx0 = win->shell_menu_x > 8 ? win->shell_menu_x : win->shell_btn_x;
@@ -1325,10 +1615,24 @@ static int up_lx_on_key(void* widget, UpGdkEventKey* ev, void* data) {
     }
     if (kv == 0xFF1B) {
         if (g_app.drag.pending) { up_drag_cancel(); up_lx_redraw_all(); return 1; }
-        if (curp && curp->inline_at_active) { curp->inline_at_active = 0; curp->inline_at_len = 0; curp->inline_at_buf[0] = '\0'; }
+        if (g_app.agent_consent_open) { g_app.agent_consent_open = 0; g_app.pending_question[0] = '\0'; up_lx_redraw_all(); return 1; }
+        if (g_app.agent_config_open) { g_app.agent_config_open = 0; up_lx_redraw_all(); return 1; }
+        if (curp && curp->inline_at_active) { curp->inline_at_active = 0; curp->inline_at_len = 0; curp->inline_at_buf[0] = '\0'; up_lx_redraw_all(); return 1; }
+        if (g_app.agent_hud_open) { g_app.agent_hud_open = 0; g_app.agent_cancel_req = 1; up_lx_redraw_all(); return 1; }
         win->theme_dd_open = 0; win->clip_open = 0; win->fzf_open = 0; win->search_open = 0;
         win->shell_menu_open = 0; win->lightbox_open = 0; win->settings_open = 0;
         up_lx_redraw_all();
+        return 1;
+    }
+    if (g_app.agent_consent_open) {
+        if (kv == 0xFF52) { g_app.agent_model_sel = (g_app.agent_model_sel - 1 + UP_AGENT_MODEL_COUNT) % UP_AGENT_MODEL_COUNT; up_lx_redraw_all(); return 1; }
+        if (kv == 0xFF54) { g_app.agent_model_sel = (g_app.agent_model_sel + 1) % UP_AGENT_MODEL_COUNT; up_lx_redraw_all(); return 1; }
+        if (kv == ' ') { g_app.agent_terms_accepted = !g_app.agent_terms_accepted; up_lx_redraw_all(); return 1; }
+        if (kv == 0xFF0D && g_app.agent_terms_accepted) { up_agent_activate_selected(1); up_lx_redraw_all(); return 1; }
+        return 1;
+    }
+    if (g_app.agent_config_open) {
+        if (kv == 0xFF0D) { g_app.agent_config_open = 0; up_lx_redraw_all(); }
         return 1;
     }
     if (alt && !shift && kv >= '1' && kv <= '9') {
@@ -1715,12 +2019,20 @@ static int64_t upkit_linux_capture_e2e(const char* out_dir) {
     snprintf(pbuf, sizeof(pbuf), "%s/linux_05_light_theme.png", out_dir);
     if (up_lx_capture_png(win, pbuf, 1120, 720) != 0) fails++;
 
-    /* 6. Inline @ directly at cursor + Ghost Auto-Suggestion + Cursor-Anchored IntelliSense + Guardrail + Blue Aura */
+    /* 6. Interactive Consent Modal -> Live Streaming Guardrail HUD + Inline @th IntelliSense + Blue Aura */
     win->settings_open = 0;
     up_select_theme_by_id("sungmin-dark");
     up_win_close_active_pane(win);
-    up_handle_at_command("@agent approve", 118, 32);
+    g_app.agent_ready = 0;
+    up_handle_at_command("@agent", 118, 32);
+    g_app.agent_terms_accepted = 1;
+    up_lx_pump_ms(has_gtk, 80);
+    snprintf(pbuf, sizeof(pbuf), "%s/linux_16_agent_consent_modal.png", out_dir);
+    if (up_lx_capture_png(win, pbuf, 1120, 720) != 0) fails++;
+
+    up_agent_activate_selected(0);
     up_handle_at_command("@ run rm -rf /tmp/danger", 118, 32);
+    up_lx_pump_ms(has_gtk, 350);
     UpPane* pat = up_win_active_pane(win);
     if (pat) {
         pat->inline_at_active = 1;
@@ -1735,8 +2047,17 @@ static int64_t upkit_linux_capture_e2e(const char* out_dir) {
     snprintf(pbuf, sizeof(pbuf), "%s/linux_06_agent_aura_guardrail.png", out_dir);
     if (up_lx_capture_png(win, pbuf, 1120, 720) != 0) fails++;
 
-    /* 7. Cursor-anchored rounded-box cropped multi-images + WYSIWYG Backspace/Delete + Auto-Suggestion */
+    /* 17. Real-Time Streaming Agent HUD operating on live terminal without advancing @ line */
     if (pat) { pat->inline_at_active = 0; pat->inline_at_len = 0; pat->inline_at_buf[0] = '\0'; }
+    up_handle_at_command("@ pwd", 118, 32);
+    up_lx_pump_ms(has_gtk, 500);
+    g_app.agent_operating = 1;
+    g_app.agent_pulse_phase = 7;
+    snprintf(pbuf, sizeof(pbuf), "%s/linux_17_agent_streaming_hud.png", out_dir);
+    if (up_lx_capture_png(win, pbuf, 1120, 720) != 0) fails++;
+
+    /* 7. Cursor-anchored rounded-box cropped multi-images + WYSIWYG Backspace/Delete + Auto-Suggestion */
+    g_app.agent_hud_open = 0;
     g_app.agent_operating = 0;
     UpPane* pm = up_win_active_pane(win);
     if (pm) {

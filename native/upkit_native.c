@@ -553,6 +553,11 @@ UPKIT_EXPORT int64_t upkit_app_reset(void) {
     g_app.font_size = 13;
     g_app.last_time_bucket = -1;
     g_app.session_start_ms = up_now_ms();
+    g_app.guard_block_force = 1;
+    g_app.guard_block_drop = 1;
+    g_app.guard_block_network = 0;
+    g_app.guard_allow_exec = 1;
+    snprintf(g_app.agent_model_id, sizeof(g_app.agent_model_id), "%s", g_agent_models[0].id);
     return 0;
 }
 

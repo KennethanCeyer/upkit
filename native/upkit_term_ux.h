@@ -442,9 +442,26 @@ static void up_fzf_recompute(void) {
     if (g_app.fzf_sel >= g_app.fzf_match_count) g_app.fzf_sel = 0;
 }
 
-/* Built-in live Auto-Suggestion: returns ghost suffix for the user's current typed prefix */
+/* Built-in live Auto-Suggestion: returns ghost suffix ONLY when cursor is at clean end-of-line
+ * (suppresses duplicate ghost when zsh-autosuggestions/fish already rendered text after cursor!) */
 static const char* up_pane_autosuggest(const UpPane* p) {
-    if (!p || p->cur_input_len <= 0) return "";
+    if (!p || p->cur_input_len <= 0 || !p->vt.cells) return "";
+    int r = p->vt.cur_row;
+    int c = p->vt.cur_col;
+    if (r < 0 || r >= p->vt.rows || c < p->cur_input_len || c >= p->vt.cols) return "";
+
+    /* 1. If shell (e.g. zsh-autosuggestions) or mid-line text already occupies cells at/after cursor, DO NOT overlap! */
+    for (int k = 0; k < 3 && (c + k) < p->vt.cols; k++) {
+        uint32_t ch = p->vt.cells[r * UP_VT_MAX_COLS + c + k].ch;
+        if (ch > ' ') return "";
+    }
+
+    /* 2. Verify cells directly before cursor actually match p->cur_input (prevents stale ghost after Tab/Up-arrow) */
+    for (int k = 0; k < p->cur_input_len; k++) {
+        uint32_t ch = p->vt.cells[r * UP_VT_MAX_COLS + (c - p->cur_input_len + k)].ch;
+        if ((unsigned char)p->cur_input[k] != ch) return "";
+    }
+
     up_cmd_history_seed_if_empty();
     for (int i = 0; i < g_app.cmd_hist_count; i++) {
         const char* h = g_app.cmd_history[i];
@@ -532,16 +549,16 @@ static int up_at_build_completions(const char* typed, UpAtCompletion* out, int m
     }
 
     static const UpAtCompletion builtins[] = {
+        { "@agent",           "Activate local LLM agent (model picker & terms)" },
+        { "@agent config",    "Configure agent guardrail & network block rules" },
         { "@config",          "Open Settings drawer (themes, app icon, font)" },
         { "@theme brogrammer","Apply color theme (45 built-in + .colortheme)" },
         { "@themes",          "List all installed color themes" },
         { "@split h",         "Split active pane right (horizontal)" },
         { "@split v",         "Split active pane down (vertical)" },
         { "@tab",             "Open a new terminal tab" },
-        { "@agent approve",   "Enable local LLM agent (gemma3:1b + 5s memory)" },
-        { "@ ",               "Ask local LLM agent (guardrail + blue aura)" },
-        { "@agent decline",   "Decline local LLM agent installation" },
-        { "@agent stop",      "Stop active agent operation" }
+        { "@ ",               "Ask local LLM agent (live stream + terminal control)" },
+        { "@agent stop",      "Stop active streaming agent" }
     };
     int nb = (int)(sizeof(builtins) / sizeof(builtins[0]));
     size_t plen = strlen(p);
@@ -955,6 +972,471 @@ static int up_drag_finish(void) {
         }
     }
     return 0;
+}
+
+/* --- Real-Time Streaming Local LLM Agent (Ollama NDJSON Stream + Smart Local Fallback) --- */
+static void up_sleep_ms(int ms) {
+#if defined(UPKIT_WINDOWS)
+    Sleep((DWORD)ms);
+#else
+    usleep((useconds_t)(ms * 1000));
+#endif
+}
+
+static void up_json_escape(const char* src, char* dst, size_t cap) {
+    size_t j = 0;
+    for (size_t i = 0; src && src[i] && j + 6 < cap; i++) {
+        unsigned char c = (unsigned char)src[i];
+        if (c == '"' || c == '\\') { dst[j++] = '\\'; dst[j++] = (char)c; }
+        else if (c == '\n') { dst[j++] = '\\'; dst[j++] = 'n'; }
+        else if (c == '\r') { dst[j++] = '\\'; dst[j++] = 'r'; }
+        else if (c == '\t') { dst[j++] = '\\'; dst[j++] = 't'; }
+        else if (c >= 32) { dst[j++] = (char)c; }
+    }
+    dst[j] = '\0';
+}
+
+/* Extract JSON string field "response":"..." from a single Ollama NDJSON line */
+static int up_extract_json_response(const char* line, char* out, size_t cap) {
+    const char* p = strstr(line, "\"response\":\"");
+    if (!p) return 0;
+    p += 12;
+    size_t j = 0;
+    while (*p && *p != '"' && j + 2 < cap) {
+        if (*p == '\\' && p[1]) {
+            p++;
+            if (*p == 'n') out[j++] = '\n';
+            else if (*p == 'r') out[j++] = '\r';
+            else if (*p == 't') out[j++] = '\t';
+            else out[j++] = *p;
+            p++;
+        } else {
+            out[j++] = *p++;
+        }
+    }
+    out[j] = '\0';
+    return j > 0;
+}
+
+/* Stream live tokens from local Ollama (127.0.0.1:11434/api/generate) when running */
+static int up_agent_try_ollama_stream(const char* model, const char* prompt, char* full_out, size_t full_cap) {
+    full_out[0] = '\0';
+    char esc_prompt[3072];
+    up_json_escape(prompt, esc_prompt, sizeof(esc_prompt));
+    char body[4096];
+    int blen = snprintf(body, sizeof(body),
+        "{\"model\":\"%s\",\"prompt\":\"%s\",\"stream\":true}", model, esc_prompt);
+    if (blen <= 0) return 0;
+
+#if !defined(UPKIT_WINDOWS)
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return 0;
+    struct timeval tv;
+    tv.tv_sec = 0; tv.tv_usec = 350000;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(11434);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(fd, (struct sockaddr*)&addr, sizeof(addr)) != 0) {
+        close(fd);
+        return 0;
+    }
+    /* Connected to local Ollama! Raise read timeout for live generation */
+    tv.tv_sec = 15; tv.tv_usec = 0;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+
+    char req[4608];
+    int rlen = snprintf(req, sizeof(req),
+        "POST /api/generate HTTP/1.1\r\n"
+        "Host: 127.0.0.1:11434\r\n"
+        "Content-Type: application/json\r\n"
+        "Content-Length: %d\r\n"
+        "Connection: close\r\n\r\n%s", blen, body);
+    if (send(fd, req, (size_t)rlen, 0) <= 0) { close(fd); return 0; }
+
+    char rbuf[1024], line[2048];
+    size_t llen = 0, flen = 0;
+    int got_any = 0, in_body = 0;
+    ssize_t n;
+    while (!g_app.agent_cancel_req && (n = recv(fd, rbuf, sizeof(rbuf) - 1, 0)) > 0) {
+        for (ssize_t i = 0; i < n; i++) {
+            char ch = rbuf[i];
+            if (ch == '\n') {
+                line[llen] = '\0';
+                if (!in_body) {
+                    if (llen == 0 || (llen == 1 && line[0] == '\r')) in_body = 1;
+                } else {
+                    char tok[512];
+                    if (up_extract_json_response(line, tok, sizeof(tok))) {
+                        got_any = 1;
+                        up_hud_append(tok);
+                        size_t tl = strlen(tok);
+                        if (flen + tl < full_cap - 1) {
+                            memcpy(full_out + flen, tok, tl);
+                            flen += tl;
+                            full_out[flen] = '\0';
+                        }
+                    }
+                    if (strstr(line, "\"done\":true")) { close(fd); return got_any; }
+                }
+                llen = 0;
+            } else if (llen + 1 < sizeof(line)) {
+                line[llen++] = ch;
+            }
+        }
+    }
+    close(fd);
+    return got_any;
+#else
+    /* Fast 120ms non-blocking loopback check on 127.0.0.1:11434 so offline failover is instant (<50ms) */
+    {
+        HMODULE ws = LoadLibraryA("ws2_32.dll");
+        int alive = 0;
+        if (ws) {
+            typedef int (WINAPI *fn_WsaStart)(WORD, void*);
+            typedef uintptr_t (WINAPI *fn_Sock)(int, int, int);
+            typedef int (WINAPI *fn_Ioctl)(uintptr_t, long, unsigned long*);
+            typedef int (WINAPI *fn_Conn)(uintptr_t, const void*, int);
+            typedef int (WINAPI *fn_Sel)(int, void*, void*, void*, const void*);
+            typedef int (WINAPI *fn_CloseS)(uintptr_t);
+            typedef int (WINAPI *fn_GetOpt)(uintptr_t, int, int, char*, int*);
+            fn_WsaStart pStart = (fn_WsaStart)GetProcAddress(ws, "WSAStartup");
+            fn_Sock pSock = (fn_Sock)GetProcAddress(ws, "socket");
+            fn_Ioctl pIoctl = (fn_Ioctl)GetProcAddress(ws, "ioctlsocket");
+            fn_Conn pConnS = (fn_Conn)GetProcAddress(ws, "connect");
+            fn_Sel pSel = (fn_Sel)GetProcAddress(ws, "select");
+            fn_CloseS pCloseS = (fn_CloseS)GetProcAddress(ws, "closesocket");
+            fn_GetOpt pOpt = (fn_GetOpt)GetProcAddress(ws, "getsockopt");
+            if (pStart && pSock && pIoctl && pConnS && pSel && pCloseS) {
+                char wsa_buf[512];
+                pStart(0x0202, wsa_buf);
+                uintptr_t s = pSock(2 /* AF_INET */, 1 /* SOCK_STREAM */, 6 /* IPPROTO_TCP */);
+                if (s != (uintptr_t)-1) {
+                    unsigned long nb = 1;
+                    pIoctl(s, (long)0x8004667Eu /* FIONBIO */, &nb);
+                    uint8_t sa[16] = { 2, 0, (uint8_t)(11434 >> 8), (uint8_t)(11434 & 0xFF), 127, 0, 0, 1 };
+                    pConnS(s, sa, 16);
+                    struct { unsigned int count; uintptr_t arr[64]; } wfds, efds;
+                    wfds.count = 1; wfds.arr[0] = s;
+                    efds.count = 1; efds.arr[0] = s;
+                    struct { long tv_sec; long tv_usec; } tv = { 0, 120000 };
+                    int sr = pSel(0, NULL, &wfds, &efds, &tv);
+                    if (sr > 0 && wfds.count > 0 && efds.count == 0) {
+                        int err = 0, elen = sizeof(err);
+                        if (!pOpt || (pOpt(s, 0xFFFF /* SOL_SOCKET */, 0x1007 /* SO_ERROR */, (char*)&err, &elen) == 0 && err == 0)) {
+                            alive = 1;
+                        }
+                    }
+                    pCloseS(s);
+                }
+            }
+            FreeLibrary(ws);
+        }
+        if (!alive) return 0;
+    }
+    /* Dynamic WinHTTP loopback stream to local Ollama 127.0.0.1:11434 (zero extra link libs) */
+    HMODULE wh = LoadLibraryA("winhttp.dll");
+    if (!wh) return 0;
+    typedef void* (WINAPI *fn_Open)(const wchar_t*, DWORD, const wchar_t*, const wchar_t*, DWORD);
+    typedef void* (WINAPI *fn_Connect)(void*, const wchar_t*, unsigned short, DWORD);
+    typedef void* (WINAPI *fn_OpenReq)(void*, const wchar_t*, const wchar_t*, const wchar_t*, const wchar_t*, const wchar_t**, DWORD);
+    typedef BOOL  (WINAPI *fn_SetTimeouts)(void*, int, int, int, int);
+    typedef BOOL  (WINAPI *fn_SendReq)(void*, const wchar_t*, DWORD, void*, DWORD, DWORD, DWORD_PTR);
+    typedef BOOL  (WINAPI *fn_RecvResp)(void*, void*);
+    typedef BOOL  (WINAPI *fn_ReadData)(void*, void*, DWORD, DWORD*);
+    typedef BOOL  (WINAPI *fn_Close)(void*);
+    fn_Open pOpen = (fn_Open)GetProcAddress(wh, "WinHttpOpen");
+    fn_Connect pConn = (fn_Connect)GetProcAddress(wh, "WinHttpConnect");
+    fn_OpenReq pReq = (fn_OpenReq)GetProcAddress(wh, "WinHttpOpenRequest");
+    fn_SetTimeouts pTo = (fn_SetTimeouts)GetProcAddress(wh, "WinHttpSetTimeouts");
+    fn_SendReq pSend = (fn_SendReq)GetProcAddress(wh, "WinHttpSendRequest");
+    fn_RecvResp pRecv = (fn_RecvResp)GetProcAddress(wh, "WinHttpReceiveResponse");
+    fn_ReadData pRead = (fn_ReadData)GetProcAddress(wh, "WinHttpReadData");
+    fn_Close pClose = (fn_Close)GetProcAddress(wh, "WinHttpCloseHandle");
+    if (!pOpen || !pConn || !pReq || !pSend || !pRecv || !pRead || !pClose) { FreeLibrary(wh); return 0; }
+
+    void* hs = pOpen(L"upterm-agent/1.0", 1 /* NO_PROXY */, NULL, NULL, 0);
+    if (!hs) { FreeLibrary(wh); return 0; }
+    if (pTo) pTo(hs, 250, 350, 5000, 15000);
+    void* hc = pConn(hs, L"127.0.0.1", 11434, 0);
+    void* hr = hc ? pReq(hc, L"POST", L"/api/generate", NULL, NULL, NULL, 0) : NULL;
+    int got_any = 0;
+    if (hr && pSend(hr, L"Content-Type: application/json\r\n", (DWORD)-1, body, (DWORD)blen, (DWORD)blen, 0) && pRecv(hr, NULL)) {
+        char rbuf[1024], line[2048];
+        size_t llen = 0, flen = 0;
+        DWORD nread = 0;
+        while (!g_app.agent_cancel_req && pRead(hr, rbuf, sizeof(rbuf) - 1, &nread) && nread > 0) {
+            for (DWORD i = 0; i < nread; i++) {
+                char ch = rbuf[i];
+                if (ch == '\n') {
+                    line[llen] = '\0';
+                    char tok[512];
+                    if (up_extract_json_response(line, tok, sizeof(tok))) {
+                        got_any = 1;
+                        up_hud_append(tok);
+                        size_t tl = strlen(tok);
+                        if (flen + tl < full_cap - 1) {
+                            memcpy(full_out + flen, tok, tl);
+                            flen += tl;
+                            full_out[flen] = '\0';
+                        }
+                    }
+                    llen = 0;
+                } else if (llen + 1 < sizeof(line)) {
+                    line[llen++] = ch;
+                }
+            }
+        }
+    }
+    if (hr) pClose(hr);
+    if (hc) pClose(hc);
+    pClose(hs);
+    FreeLibrary(wh);
+    return got_any;
+#endif
+}
+
+static void up_agent_stream_text_paced(const char* text) {
+    if (!text) return;
+    size_t len = strlen(text);
+    size_t pos = 0;
+    while (pos < len && !g_app.agent_cancel_req) {
+        size_t step = 6;
+        if (pos + step > len) step = len - pos;
+        char chunk[16];
+        memcpy(chunk, text + pos, step);
+        chunk[step] = '\0';
+        up_hud_append(chunk);
+        pos += step;
+        up_sleep_ms(14);
+    }
+}
+
+typedef struct {
+    char question[512];
+    char screen_snap[2048];
+    int64_t target_sid;
+    int is_windows;
+} UpAgentJob;
+
+static void up_agent_exec_guarded(UpAgentJob* job, const char* cmd) {
+    if (!cmd || !cmd[0]) return;
+    while (*cmd == ' ') cmd++;
+    char reason[128];
+    if (!up_guardrail_check(cmd, reason, sizeof(reason))) {
+        char blk[320];
+        snprintf(blk, sizeof(blk), "\n[GUARDRAIL BLOCKED] %s: %s\n(Adjust rules in @agent config)", reason, cmd);
+        up_agent_stream_text_paced(blk);
+        return;
+    }
+    if (!g_app.guard_allow_exec) {
+        char dry[320];
+        snprintf(dry, sizeof(dry), "\n[DRY-RUN] Suggested command: %s\n(Enable execution in @agent config)", cmd);
+        up_agent_stream_text_paced(dry);
+        return;
+    }
+    if (job->target_sid > 0) {
+        char line[600];
+        snprintf(line, sizeof(line), "%s\r", cmd);
+        upkit_pty_write(job->target_sid, line);
+        char done[320];
+        snprintf(done, sizeof(done), "\n[EXECUTED] %s\n", cmd);
+        up_agent_stream_text_paced(done);
+    }
+}
+
+static void up_agent_run_job(UpAgentJob* job) {
+    const char* model = g_app.agent_model_id[0] ? g_app.agent_model_id : g_agent_models[0].id;
+    char hdr[128];
+    snprintf(hdr, sizeof(hdr), "Agent (%s)  Streaming...", model);
+    up_hud_set(hdr, "");
+
+    /* 1. Build rich prompt with live terminal screen & 5s in-memory session context */
+    char prompt[3584];
+    snprintf(prompt, sizeof(prompt),
+        "You are upterm's local terminal agent running on %s. "
+        "Keep answers concise (2-4 lines). If a shell command should run in the user's active terminal, "
+        "output it wrapped in <<RUN>>command<<END>>.\n"
+        "Active terminal screen:\n%.900s\n"
+        "Recent 5s session memory:\n%.500s\n"
+        "User request: %s\n",
+        job->is_windows ? "Windows PowerShell/WSL" : "Linux Shell",
+        job->screen_snap, g_app.session_mem, job->question);
+
+    char ollama_full[2048];
+    int used_ollama = up_agent_try_ollama_stream(model, prompt, ollama_full, sizeof(ollama_full));
+    g_app.agent_ollama_connected = used_ollama;
+
+    if (used_ollama) {
+        /* If Ollama emitted <<RUN>>cmd<<END>>, verify via guardrail and execute live in PTY */
+        const char* s = strstr(ollama_full, "<<RUN>>");
+        if (s) {
+            s += 7;
+            const char* e = strstr(s, "<<END>>");
+            if (e && e > s && (size_t)(e - s) < 500) {
+                char cmd[512];
+                size_t cl = (size_t)(e - s);
+                memcpy(cmd, s, cl); cmd[cl] = '\0';
+                up_agent_exec_guarded(job, cmd);
+            }
+        }
+    } else {
+        /* Built-in real-time streaming CLI agent: inspects actual terminal screen + executes safe PTY actions */
+        const char* q = job->question;
+        char low[512];
+        size_t i = 0;
+        for (; q[i] && i < sizeof(low) - 1; i++) low[i] = (char)tolower((unsigned char)q[i]);
+        low[i] = '\0';
+
+        /* Extract last non-empty terminal line as observed context */
+        char last_line[160] = "(empty screen)";
+        const char* scan = job->screen_snap;
+        while (*scan) {
+            const char* nl = strchr(scan, '\n');
+            size_t ll = nl ? (size_t)(nl - scan) : strlen(scan);
+            while (ll > 0 && (scan[ll - 1] == ' ' || scan[ll - 1] == '\r')) ll--;
+            if (ll > 0) {
+                if (ll >= sizeof(last_line)) ll = sizeof(last_line) - 1;
+                memcpy(last_line, scan, ll); last_line[ll] = '\0';
+            }
+            if (!nl) break;
+            scan = nl + 1;
+        }
+
+        if (strncmp(low, "run ", 4) == 0) {
+            up_agent_stream_text_paced("Inspecting requested command against active Guardrail rules...");
+            up_agent_exec_guarded(job, q + 4);
+        } else if (strncmp(low, "cd ", 3) == 0) {
+            up_agent_stream_text_paced("Changing working directory in the active terminal session...");
+            up_agent_exec_guarded(job, q);
+        } else if (strstr(low, "rm -rf") || strstr(low, "drop table") || strstr(low, "curl ") || strstr(low, "wget ") || strstr(low, "tail -f")) {
+            up_agent_stream_text_paced("Analyzing command safety against context-aware Guardrail...");
+            up_agent_exec_guarded(job, q);
+        } else if (strstr(low, "split")) {
+            int vert = (strstr(low, "v") != NULL || strstr(low, "down") != NULL);
+            up_agent_stream_text_paced(vert ? "Opening vertical split pane in current tab..." : "Opening horizontal split pane in current tab...");
+            up_split_active_tab(vert, 80, 24);
+        } else if (strstr(low, "tab")) {
+            up_agent_stream_text_paced("Opening a new terminal tab with your default shell...");
+            up_create_tab(g_app.default_shell, 110, 30);
+        } else if (strstr(low, "git") || strstr(q, "깃") || strstr(low, "status")) {
+            up_agent_stream_text_paced("Reading active pane context and checking repository status...");
+            up_agent_exec_guarded(job, "git status --short");
+        } else if (strstr(low, "ls") || strstr(low, "dir") || strstr(low, "files") || strstr(q, "파일") || strstr(q, "목록")) {
+            up_agent_stream_text_paced("Listing files in the current terminal working directory...");
+            up_agent_exec_guarded(job, job->is_windows ? "Get-ChildItem -Name" : "ls -la");
+        } else if (strstr(low, "pwd") || strstr(low, "where") || strstr(q, "경로") || strstr(q, "어디") || strstr(q, "디렉")) {
+            up_agent_stream_text_paced("Checking current working directory in the active shell...");
+            up_agent_exec_guarded(job, "pwd");
+        } else if (strstr(low, "history") || strstr(low, "memory") || strstr(q, "기억") || strstr(q, "기록")) {
+            char mmsg[1024];
+            snprintf(mmsg, sizeof(mmsg), "Ephemeral 5s session memory (%zu bytes):\n%.720s",
+                g_app.session_mem_len, g_app.session_mem_len ? g_app.session_mem : "(no recent commands recorded yet)");
+            up_agent_stream_text_paced(mmsg);
+        } else {
+            char reply[1024];
+            snprintf(reply, sizeof(reply),
+                "Observed terminal line: %s\n"
+                "Session memory: %zu bytes (5s time-hinted, local-only).\n"
+                "Request: %s\n"
+                "Tip: Run `ollama run %s` locally for full open-weight LLM streaming, or try `@ git status`, `@ pwd`, `@ ls`, `@ cd <dir>`, `@ run <cmd>`.",
+                last_line, g_app.session_mem_len, q, model);
+            up_agent_stream_text_paced(reply);
+        }
+    }
+
+    snprintf(hdr, sizeof(hdr), "Agent (%s)  %s  [Esc to close]", model,
+        used_ollama ? "Ollama Live" : "Local Engine");
+    up_agent_lock_ensure();
+#if defined(UPKIT_WINDOWS)
+    EnterCriticalSection(&g_app.agent_lock);
+#else
+    pthread_mutex_lock(&g_app.agent_lock);
+#endif
+    snprintf(g_app.agent_hud_title, sizeof(g_app.agent_hud_title), "%s", hdr);
+#if defined(UPKIT_WINDOWS)
+    LeaveCriticalSection(&g_app.agent_lock);
+#else
+    pthread_mutex_unlock(&g_app.agent_lock);
+#endif
+    g_app.agent_streaming = 0;
+    g_app.agent_aura_ticks = 30;
+    if (g_app.on_notify) g_app.on_notify(g_app.notify_userdata);
+}
+
+#if defined(UPKIT_WINDOWS)
+static DWORD WINAPI up_agent_worker_thread(LPVOID arg) {
+    UpAgentJob* job = (UpAgentJob*)arg;
+    if (job) { up_agent_run_job(job); free(job); }
+    return 0;
+}
+#else
+static void* up_agent_worker_thread(void* arg) {
+    UpAgentJob* job = (UpAgentJob*)arg;
+    if (job) { up_agent_run_job(job); free(job); }
+    return NULL;
+}
+#endif
+
+static void up_agent_start_stream(const char* question) {
+    if (!question || !question[0]) return;
+    UpPane* p = up_active_pane();
+    UpAgentJob* job = (UpAgentJob*)calloc(1, sizeof(UpAgentJob));
+    if (!job) return;
+    snprintf(job->question, sizeof(job->question), "%s", question);
+    if (p) {
+        job->target_sid = p->sid;
+#if defined(UPKIT_WINDOWS)
+        EnterCriticalSection(&p->lock);
+        up_vt_extract_text(&p->vt, job->screen_snap, sizeof(job->screen_snap));
+        LeaveCriticalSection(&p->lock);
+        job->is_windows = 1;
+#else
+        pthread_mutex_lock(&p->lock);
+        up_vt_extract_text(&p->vt, job->screen_snap, sizeof(job->screen_snap));
+        pthread_mutex_unlock(&p->lock);
+        job->is_windows = 0;
+#endif
+    }
+    g_app.agent_cancel_req = 0;
+    g_app.agent_operating = 1;
+    g_app.agent_streaming = 1;
+    g_app.agent_aura_ticks = 0; /* stays glowing smoothly until stream ends */
+#if defined(UPKIT_WINDOWS)
+    HANDLE ht = CreateThread(NULL, 0, up_agent_worker_thread, job, 0, NULL);
+    if (ht) CloseHandle(ht); else { up_agent_run_job(job); free(job); }
+#else
+    pthread_t th;
+    if (pthread_create(&th, NULL, up_agent_worker_thread, job) == 0) pthread_detach(th);
+    else { up_agent_run_job(job); free(job); }
+#endif
+}
+
+static void up_agent_activate_selected(int run_pending) {
+    int idx = (g_app.agent_model_sel >= 0 && g_app.agent_model_sel < UP_AGENT_MODEL_COUNT) ? g_app.agent_model_sel : 0;
+    snprintf(g_app.agent_model_id, sizeof(g_app.agent_model_id), "%s", g_agent_models[idx].id);
+    g_app.agent_ready = 1;
+    g_app.agent_consent_open = 0;
+    g_app.session_start_ms = up_now_ms();
+    g_app.last_time_bucket = -1;
+    if (run_pending && g_app.pending_question[0]) {
+        char q[512];
+        snprintf(q, sizeof(q), "%s", g_app.pending_question);
+        g_app.pending_question[0] = '\0';
+        up_agent_start_stream(q);
+    } else {
+        char msg[256];
+        snprintf(msg, sizeof(msg),
+            "Local LLM Agent activated (%s, %s).\n"
+            "Ephemeral 5s session memory is enabled (local-only, cleared on exit).\n"
+            "Use @agent config to review Guardrail & network access rules.",
+            g_agent_models[idx].name, g_agent_models[idx].size);
+        up_hud_set("Agent Ready", msg);
+    }
 }
 
 #endif /* UPKIT_TERM_UX_H */
