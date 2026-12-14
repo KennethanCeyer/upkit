@@ -553,7 +553,14 @@ UPKIT_EXPORT int64_t upkit_app_reset(void) {
     g_app.font_size = 13;
     g_app.lightbox_zoom = 100;
     g_app.last_time_bucket = -1;
+    g_app.shell_menu_hover = -1;
     g_app.session_start_ms = up_now_ms();
+    return 0;
+}
+
+UPKIT_EXPORT int64_t upkit_app_set_cwd(const char* cwd) {
+    if (cwd && cwd[0]) snprintf(g_app.initial_cwd, sizeof(g_app.initial_cwd), "%s", cwd);
+    else g_app.initial_cwd[0] = '\0';
     return 0;
 }
 
@@ -644,6 +651,17 @@ UPKIT_EXPORT int64_t upkit_app_smoke_test(void) {
 #elif defined(UPKIT_LINUX)
     return upkit_linux_smoke_test();
 #else
+    return -1;
+#endif
+}
+
+UPKIT_EXPORT int64_t upkit_app_capture_e2e(const char* out_dir) {
+#if defined(UPKIT_WINDOWS)
+    return upkit_win32_capture_e2e(out_dir);
+#elif defined(UPKIT_LINUX)
+    return upkit_linux_capture_e2e(out_dir);
+#else
+    (void)out_dir;
     return -1;
 #endif
 }

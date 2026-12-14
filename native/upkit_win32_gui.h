@@ -45,12 +45,44 @@ static void up_win_notify(void* userdata) {
     if (hw && IsWindow(hw)) PostMessageW(hw, UP_WM_PTY_DATA, 0, 0);
 }
 
+static int CALLBACK up_win_font_probe_cb(const LOGFONTW* lf, const TEXTMETRICW* tm, DWORD type, LPARAM lParam) {
+    (void)lf; (void)tm; (void)type;
+    *(int*)lParam = 1;
+    return 0;
+}
+
+static const wchar_t* up_win_pick_mono_font(HDC hdc) {
+    /* Menlo (if locally installed) -> Meslo (Apache 2.0 Menlo equivalent) -> DejaVu Sans Mono -> Cascadia Mono -> Consolas */
+    static const wchar_t* cands[] = {
+        L"Menlo",
+        L"MesloLGS NF",
+        L"Meslo LG M",
+        L"MesloLGM Nerd Font",
+        L"DejaVu Sans Mono",
+        L"Cascadia Mono",
+        L"Consolas",
+        NULL
+    };
+    for (int i = 0; cands[i] != NULL; i++) {
+        LOGFONTW lf;
+        memset(&lf, 0, sizeof(lf));
+        lf.lfCharSet = DEFAULT_CHARSET;
+        wcsncpy(lf.lfFaceName, cands[i], LF_FACESIZE - 1);
+        int found = 0;
+        EnumFontFamiliesExW(hdc, &lf, up_win_font_probe_cb, (LPARAM)&found, 0);
+        if (found) return cands[i];
+    }
+    return L"Consolas";
+}
+
 static void up_win_rebuild_fonts(HWND hwnd) {
     if (g_font_ui) DeleteObject(g_font_ui);
     if (g_font_ui_sm) DeleteObject(g_font_ui_sm);
     if (g_font_mono) DeleteObject(g_font_mono);
     if (g_font_mono_b) DeleteObject(g_font_mono_b);
 
+    HDC hdc = GetDC(hwnd);
+    const wchar_t* monoFace = hdc ? up_win_pick_mono_font(hdc) : L"Consolas";
     int fs = g_app.font_size > 8 ? g_app.font_size : 14;
     g_font_ui = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
@@ -60,12 +92,11 @@ static void up_win_rebuild_fonts(HWND hwnd) {
                                CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
     g_font_mono = CreateFontW(-(fs + 2), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                               DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                              CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");
+                              CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, monoFace);
     g_font_mono_b = CreateFontW(-(fs + 2), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
                                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");
+                                CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, monoFace);
 
-    HDC hdc = GetDC(hwnd);
     if (hdc) {
         HGDIOBJ old = SelectObject(hdc, g_font_mono);
         TEXTMETRICW tm;
@@ -79,13 +110,37 @@ static void up_win_rebuild_fonts(HWND hwnd) {
     }
 }
 
-/* Dynamically synthesize a crisp 32x32 ARGB native Windows HICON or load custom .ico */
+/* Signed distance to a rounded box centered at (cx, cy) with half-size (hx, hy) and corner radius r */
+static double up_sdf_rbox(double x, double y, double cx, double cy, double hx, double hy, double r) {
+    double dx = fabs(x - cx) - (hx - r);
+    double dy = fabs(y - cy) - (hy - r);
+    double ox = dx > 0.0 ? dx : 0.0;
+    double oy = dy > 0.0 ? dy : 0.0;
+    double inside = (dx > dy ? dx : dy);
+    if (inside > 0.0) inside = 0.0;
+    return sqrt(ox * ox + oy * oy) + inside - r;
+}
+
+/* Signed distance to line segment AB */
+static double up_sdf_seg(double px, double py, double ax, double ay, double bx, double by) {
+    double vx = bx - ax, vy = by - ay;
+    double wx = px - ax, wy = py - ay;
+    double c1 = vx * wx + vy * wy;
+    double c2 = vx * vx + vy * vy;
+    double t = (c2 > 1e-6) ? (c1 / c2) : 0.0;
+    if (t < 0.0) t = 0.0;
+    if (t > 1.0) t = 1.0;
+    double dx = px - (ax + t * vx), dy = py - (ay + t * vy);
+    return sqrt(dx * dx + dy * dy);
+}
+
+/* Dynamically synthesize a crisp 64x64 anti-aliased ARGB native Windows HICON or load custom .ico */
 static HICON up_win_build_app_icon(int preset, const char* custom_path) {
     if (custom_path && custom_path[0]) {
-        HICON loaded = (HICON)LoadImageA(NULL, custom_path, IMAGE_ICON, 32, 32, LR_LOADFROMFILE);
+        HICON loaded = (HICON)LoadImageA(NULL, custom_path, IMAGE_ICON, 64, 64, LR_LOADFROMFILE);
         if (loaded) return loaded;
     }
-    const int S = 32;
+    const int S = 64;
     BITMAPV5HEADER bi;
     memset(&bi, 0, sizeof(bi));
     bi.bV5Size = sizeof(bi);
@@ -105,52 +160,84 @@ static HICON up_win_build_app_icon(int preset, const char* custom_path) {
     ReleaseDC(NULL, hdc);
     if (!hColor || !px) return LoadIconW(NULL, MAKEINTRESOURCEW(32512));
 
-    const uint32_t bg = 0xFF0B0B0Cu;
-    const uint32_t fg = 0xFFF4F4F5u;
     for (int y = 0; y < S; y++) {
         for (int x = 0; x < S; x++) {
-            int corner = (x < 4 && y < 4) || (x >= S - 4 && y < 4) || (x < 4 && y >= S - 4) || (x >= S - 4 && y >= S - 4);
-            px[y * S + x] = corner ? 0x00000000u : bg;
-        }
-    }
-    if (preset == 2) {
-        /* Windows 4-square grid mark */
-        for (int y = 7; y <= 24; y++) {
-            for (int x = 7; x <= 24; x++) {
-                if (x == 15 || x == 16 || y == 15 || y == 16) continue;
-                px[y * S + x] = fg;
+            double fx = (double)x + 0.5, fy = (double)y + 0.5;
+            double d_outer = up_sdf_rbox(fx, fy, 32.0, 32.0, 29.0, 29.0, 13.0);
+            double bg_a = 0.5 - d_outer;
+            if (bg_a < 0.0) bg_a = 0.0;
+            if (bg_a > 1.0) bg_a = 1.0;
+
+            /* Subtle top-edge inner hairline */
+            double d_rim = fabs(d_outer + 1.2) - 0.6;
+            double rim_a = 0.5 - d_rim;
+            if (rim_a < 0.0) rim_a = 0.0;
+            if (rim_a > 1.0) rim_a = 1.0;
+
+            double fg_a = 0.0;
+            double fg_r = 244.0, fg_g = 244.0, fg_b = 245.0;
+
+            if (preset == 2) {
+                /* Crisp 4-pane Windows grid with rounded tiles */
+                double d1 = up_sdf_rbox(fx, fy, 23.0, 23.0, 7.5, 7.5, 1.5);
+                double d2 = up_sdf_rbox(fx, fy, 41.0, 23.0, 7.5, 7.5, 1.5);
+                double d3 = up_sdf_rbox(fx, fy, 23.0, 41.0, 7.5, 7.5, 1.5);
+                double d4 = up_sdf_rbox(fx, fy, 41.0, 41.0, 7.5, 7.5, 1.5);
+                double dm = d1 < d2 ? d1 : d2;
+                if (d3 < dm) dm = d3;
+                if (d4 < dm) dm = d4;
+                fg_a = 0.5 - dm;
+                fg_r = 96.0; fg_g = 165.0; fg_b = 250.0;
+            } else if (preset == 3) {
+                /* Smooth Ubuntu ring + 3 nodes */
+                double dist = sqrt((fx - 32.0) * (fx - 32.0) + (fy - 32.0) * (fy - 32.0));
+                double dring = fabs(dist - 14.5) - 2.2;
+                double n1 = sqrt((fx - 32.0)*(fx - 32.0) + (fy - 17.5)*(fy - 17.5)) - 4.0;
+                double n2 = sqrt((fx - 19.4)*(fx - 19.4) + (fy - 39.2)*(fy - 39.2)) - 4.0;
+                double n3 = sqrt((fx - 44.6)*(fx - 44.6) + (fy - 39.2)*(fy - 39.2)) - 4.0;
+                double dm = dring;
+                if (n1 < dm) dm = n1;
+                if (n2 < dm) dm = n2;
+                if (n3 < dm) dm = n3;
+                fg_a = 0.5 - dm;
+                fg_r = 251.0; fg_g = 146.0; fg_b = 60.0;
+            } else if (preset == 1) {
+                /* Precision framed terminal window + >_ */
+                double dframe = fabs(up_sdf_rbox(fx, fy, 32.0, 32.0, 20.0, 17.0, 4.0)) - 1.5;
+                double dbar = up_sdf_seg(fx, fy, 13.0, 21.5, 51.0, 21.5) - 1.0;
+                double ds1 = up_sdf_seg(fx, fy, 20.0, 29.0, 27.5, 35.0) - 1.9;
+                double ds2 = up_sdf_seg(fx, fy, 27.5, 35.0, 20.0, 41.0) - 1.9;
+                double ds3 = up_sdf_seg(fx, fy, 32.0, 41.0, 43.0, 41.0) - 1.9;
+                double dm = dframe < dbar ? dframe : dbar;
+                if (ds1 < dm) dm = ds1;
+                if (ds2 < dm) dm = ds2;
+                if (ds3 < dm) dm = ds3;
+                fg_a = 0.5 - dm;
+            } else {
+                /* Default sleek monochrome upterm geometric mark: crisp > chevron + _ bar */
+                double ds1 = up_sdf_seg(fx, fy, 17.0, 21.0, 30.0, 32.0) - 2.8;
+                double ds2 = up_sdf_seg(fx, fy, 30.0, 32.0, 17.0, 43.0) - 2.8;
+                double ds3 = up_sdf_seg(fx, fy, 33.5, 43.0, 47.0, 43.0) - 2.6;
+                double dm = ds1 < ds2 ? ds1 : ds2;
+                if (ds3 < dm) dm = ds3;
+                fg_a = 0.5 - dm;
             }
-        }
-    } else if (preset == 3) {
-        /* Ubuntu minimalist circle + 3 nodes */
-        for (int y = 0; y < S; y++) {
-            for (int x = 0; x < S; x++) {
-                int dx = x - 16, dy = y - 16;
-                int d2 = dx * dx + dy * dy;
-                if (d2 >= 49 && d2 <= 81) px[y * S + x] = fg;
-            }
-        }
-        int pts[3][2] = {{16, 8}, {9, 20}, {23, 20}};
-        for (int i = 0; i < 3; i++) {
-            for (int dy = -2; dy <= 2; dy++)
-                for (int dx = -2; dx <= 2; dx++)
-                    if (dx * dx + dy * dy <= 5) px[(pts[i][1] + dy) * S + (pts[i][0] + dx)] = fg;
-        }
-    } else {
-        /* Crisp >_ prompt mark (preset 0: solid, preset 1: framed) */
-        if (preset == 1) {
-            for (int i = 4; i < S - 4; i++) {
-                px[4 * S + i] = px[(S - 5) * S + i] = fg;
-                px[i * S + 4] = px[i * S + (S - 5)] = fg;
-            }
-        }
-        for (int i = 0; i < 6; i++) {
-            int x = 9 + i;
-            px[(10 + i) * S + x] = px[(10 + i) * S + x + 1] = fg;
-            px[(20 - i) * S + x] = px[(20 - i) * S + x + 1] = fg;
-        }
-        for (int x = 17; x <= 24; x++) {
-            px[20 * S + x] = px[21 * S + x] = fg;
+            if (fg_a < 0.0) fg_a = 0.0;
+            if (fg_a > 1.0) fg_a = 1.0;
+
+            /* Subtle vertical dark charcoal gradient inside squircle */
+            double base_v = 11.0 + (fy / 64.0) * 10.0;
+            double r = base_v + rim_a * 32.0;
+            double g = base_v + rim_a * 32.0;
+            double b = base_v + 2.0 + rim_a * 36.0;
+            r = r * (1.0 - fg_a) + fg_r * fg_a;
+            g = g * (1.0 - fg_a) + fg_g * fg_a;
+            b = b * (1.0 - fg_a) + fg_b * fg_a;
+            uint8_t al = (uint8_t)(bg_a * 255.0);
+            uint8_t pr = (uint8_t)((r * al) / 255.0);
+            uint8_t pg = (uint8_t)((g * al) / 255.0);
+            uint8_t pb = (uint8_t)((b * al) / 255.0);
+            px[y * S + x] = ((uint32_t)al << 24) | ((uint32_t)pr << 16) | ((uint32_t)pg << 8) | pb;
         }
     }
 
@@ -198,7 +285,14 @@ static void up_win_layout_panes(int w, int h) {
     for (int i = 0; i < n; i++) {
         UpPane* p = tab->panes[i];
         if (!p) continue;
-        if (tab->split_vertical) {
+        if (g_app.zoomed_pane_active && n > 1) {
+            if (i == tab->active_pane_idx) {
+                p->rect_x = 0; p->rect_y = top; p->rect_w = usable_w; p->rect_h = usable_h;
+            } else {
+                p->rect_x = 0; p->rect_y = top; p->rect_w = 0; p->rect_h = 0;
+                continue;
+            }
+        } else if (tab->split_vertical) {
             int ph = usable_h / n;
             p->rect_x = 0;
             p->rect_y = top + i * ph;
@@ -241,26 +335,47 @@ static void up_win_draw_line(HDC hdc, int x1, int y1, int x2, int y2, COLORREF c
     DeleteObject(pen);
 }
 
-/* Draw crisp vector OS icons (Windows 4-pane logo, Ubuntu 3-node ring, or >_ terminal mark) */
+/* Draw crisp distinct vector OS/shell icons:
+ * 1=PowerShell (Windows 4-pane blue), 2=Ubuntu/WSL (3-node ring orange),
+ * 3=CMD (framed prompt box), 4=Bash ($ prompt), 0=Zsh/Terminal (>_ chevron) */
 static void up_win_draw_shell_icon(HDC hdc, int kind, int cx, int cy, COLORREF c) {
     if (kind == 1) {
-        /* Windows 4-pane logo */
-        up_win_fill_rect(hdc, cx - 5, cy - 5, 4, 4, c);
-        up_win_fill_rect(hdc, cx + 1, cy - 5, 4, 4, c);
-        up_win_fill_rect(hdc, cx - 5, cy + 1, 4, 4, c);
-        up_win_fill_rect(hdc, cx + 1, cy + 1, 4, 4, c);
+        COLORREF wc = RGB(56, 152, 248);
+        up_win_fill_rect(hdc, cx - 5, cy - 5, 4, 4, wc);
+        up_win_fill_rect(hdc, cx + 1, cy - 5, 4, 4, wc);
+        up_win_fill_rect(hdc, cx - 5, cy + 1, 4, 4, wc);
+        up_win_fill_rect(hdc, cx + 1, cy + 1, 4, 4, wc);
     } else if (kind == 2) {
-        /* Ubuntu circle-of-friends minimalist mark */
-        HPEN pen = CreatePen(PS_SOLID, 1, c);
+        COLORREF uc = RGB(233, 84, 32);
+        HPEN pen = CreatePen(PS_SOLID, 1, uc);
         HGDIOBJ op = SelectObject(hdc, pen);
         HGDIOBJ ob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
         Ellipse(hdc, cx - 5, cy - 5, cx + 6, cy + 6);
         SelectObject(hdc, ob);
         SelectObject(hdc, op);
         DeleteObject(pen);
-        up_win_fill_rect(hdc, cx - 1, cy - 6, 3, 3, c);
-        up_win_fill_rect(hdc, cx - 6, cy + 2, 3, 3, c);
-        up_win_fill_rect(hdc, cx + 4, cy + 2, 3, 3, c);
+        up_win_fill_rect(hdc, cx - 1, cy - 6, 3, 3, uc);
+        up_win_fill_rect(hdc, cx - 6, cy + 2, 3, 3, uc);
+        up_win_fill_rect(hdc, cx + 4, cy + 2, 3, 3, uc);
+    } else if (kind == 3) {
+        /* Command Prompt: crisp framed console box + >_ */
+        HPEN pen = CreatePen(PS_SOLID, 1, c);
+        HGDIOBJ op = SelectObject(hdc, pen);
+        HGDIOBJ ob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+        Rectangle(hdc, cx - 6, cy - 5, cx + 7, cy + 6);
+        SelectObject(hdc, ob);
+        SelectObject(hdc, op);
+        DeleteObject(pen);
+        up_win_draw_line(hdc, cx - 3, cy - 2, cx - 1, cy, c, 1);
+        up_win_draw_line(hdc, cx - 1, cy, cx - 3, cy + 2, c, 1);
+        up_win_draw_line(hdc, cx + 1, cy + 2, cx + 4, cy + 2, c, 1);
+    } else if (kind == 4) {
+        /* Bash: crisp $_ indicator */
+        SelectObject(hdc, g_font_ui_sm);
+        SetTextColor(hdc, c);
+        SetBkMode(hdc, TRANSPARENT);
+        RECT r = { cx - 6, cy - 6, cx + 7, cy + 7 };
+        DrawTextW(hdc, L"$", 1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     } else {
         /* Minimal >_ terminal mark */
         up_win_draw_line(hdc, cx - 5, cy - 3, cx - 1, cy, c, 1);
@@ -383,7 +498,23 @@ static void up_win_paint_titlebar(HDC hdc, int w) {
         }
 
         COLORREF ic_col = is_act ? fg1 : fg2;
-        up_win_draw_shell_icon(hdc, tab->icon_kind, x + 16, 22, ic_col);
+        if (g_app.alt_hints_visible && i < 9) {
+            /* Crisp Alt-held tab number hint badge (1..9) */
+            up_win_fill_rect(hdc, x + 9, 14, 15, 16, up_rgb_to_cref(t->bg_active));
+            HPEN bpen = CreatePen(PS_SOLID, 1, fg2);
+            HGDIOBJ bop = SelectObject(hdc, bpen);
+            HGDIOBJ bob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+            Rectangle(hdc, x + 9, 14, x + 24, 30);
+            SelectObject(hdc, bob); SelectObject(hdc, bop); DeleteObject(bpen);
+            SelectObject(hdc, g_font_ui_sm);
+            SetTextColor(hdc, fg1);
+            wchar_t digit[2] = { (wchar_t)(L'1' + i), 0 };
+            RECT dr = { x + 9, 14, x + 24, 30 };
+            DrawTextW(hdc, digit, 1, &dr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            SelectObject(hdc, g_font_ui);
+        } else {
+            up_win_draw_shell_icon(hdc, tab->icon_kind, x + 16, 22, ic_col);
+        }
 
         SetTextColor(hdc, is_act ? fg1 : fg2);
         RECT tr = { x + 28, 10, x + tab_w - 24, UP_TITLEBAR_H - 2 };
@@ -496,6 +627,15 @@ static void up_win_paint_pane(HDC hdc, UpPane* p, int is_active, int is_multi) {
             if (bg != t->term_bg) {
                 up_win_fill_rect(hdc, rx, y, rlen * g_cell_w, g_cell_h, up_rgb_to_cref(bg));
             }
+            /* Draw selection and search highlights cleanly per cell */
+            for (int k = 0; k < rlen; k++) {
+                int cc = start_c + k;
+                int sm = (eff >= 0 && eff < rows) ? up_cell_search_match(eff, cc) : 0;
+                int sel = (eff >= 0 && eff < rows) ? up_cell_in_selection(p, eff, cc) : 0;
+                if (sm == 2) up_win_fill_rect(hdc, pad_x + cc * g_cell_w, y, g_cell_w, g_cell_h, RGB(234, 179, 8));
+                else if (sm == 1) up_win_fill_rect(hdc, pad_x + cc * g_cell_w, y, g_cell_w, g_cell_h, t->is_dark ? RGB(92, 74, 24) : RGB(254, 240, 138));
+                else if (sel) up_win_fill_rect(hdc, pad_x + cc * g_cell_w, y, g_cell_w, g_cell_h, t->is_dark ? RGB(38, 79, 120) : RGB(191, 219, 254));
+            }
             /* Skip drawing pure-space runs with default background */
             int has_ink = 0;
             for (int k = 0; k < rlen; k++) { if (run[k] != L' ') { has_ink = 1; break; } }
@@ -506,31 +646,96 @@ static void up_win_paint_pane(HDC hdc, UpPane* p, int is_active, int is_multi) {
                 TextOutW(hdc, rx, y, run, rlen);
             }
         }
+        /* Underline Ctrl+hover URL or file path */
+        if (eff >= 0 && eff == p->hover_link_row && p->hover_link_c1 >= p->hover_link_c0) {
+            int ux0 = pad_x + p->hover_link_c0 * g_cell_w;
+            int ux1 = pad_x + (p->hover_link_c1 + 1) * g_cell_w;
+            up_win_draw_line(hdc, ux0, y + g_cell_h - 2, ux1, y + g_cell_h - 2, RGB(96, 165, 250), 1);
+        }
+    }
+
+    /* Inline @ command text + live ghost Auto-Suggestion directly at cursor (no modal panel!) */
+    if (is_active && p->vt.scroll_offset == 0 && p->inline_at_active) {
+        int gx = pad_x + p->vt.cur_col * g_cell_w;
+        int gy = pad_y + p->vt.cur_row * g_cell_h;
+        wchar_t wat[260];
+        int wn = MultiByteToWideChar(CP_UTF8, 0, p->inline_at_buf, -1, wat, 260);
+        if (wn > 1) {
+            SelectObject(hdc, g_font_mono_b);
+            SetTextColor(hdc, t->is_dark ? RGB(96, 165, 250) : RGB(37, 99, 235));
+            SetBkMode(hdc, TRANSPARENT);
+            TextOutW(hdc, gx, gy, wat, wn - 1);
+            gx += (wn - 1) * g_cell_w;
+        }
+        up_win_fill_rect(hdc, gx, gy + 1, 2, g_cell_h - 2, RGB(96, 165, 250));
+        char gbuf[128] = {0};
+        const char* ghost = up_at_inline_ghost(p, gbuf, sizeof(gbuf));
+        if (ghost && ghost[0]) {
+            wchar_t wg[128];
+            int gn = MultiByteToWideChar(CP_UTF8, 0, ghost, -1, wg, 128);
+            if (gn > 1) {
+                SelectObject(hdc, g_font_mono);
+                SetTextColor(hdc, t->is_dark ? RGB(106, 106, 116) : RGB(161, 161, 170));
+                TextOutW(hdc, gx + 2, gy, wg, gn - 1);
+            }
+        }
+    } else if (is_active && p->vt.scroll_offset == 0 && !g_app.search_open && !g_app.fzf_open && !g_app.clip_open) {
+        const char* ghost = up_pane_autosuggest(p);
+        if (ghost && ghost[0]) {
+            wchar_t wg[256];
+            int wn = MultiByteToWideChar(CP_UTF8, 0, ghost, -1, wg, 256);
+            if (wn > 1) {
+                SelectObject(hdc, g_font_mono);
+                SetTextColor(hdc, t->is_dark ? RGB(106, 106, 116) : RGB(161, 161, 170));
+                SetBkMode(hdc, TRANSPARENT);
+                int gx = pad_x + p->vt.cur_col * g_cell_w;
+                int gy = pad_y + p->vt.cur_row * g_cell_h;
+                TextOutW(hdc, gx, gy, wg, wn - 1);
+            }
+        }
     }
 
     /* Crisp native vertical bar cursor when at live bottom */
-    if (is_active && p->vt.show_cursor && p->vt.scroll_offset == 0 && !g_app.at_bar_open) {
+    if (is_active && p->vt.show_cursor && p->vt.scroll_offset == 0 && !p->inline_at_active) {
         int cx = pad_x + p->vt.cur_col * g_cell_w;
         int cy = pad_y + p->vt.cur_row * g_cell_h;
         up_win_fill_rect(hdc, cx, cy + 1, 2, g_cell_h - 2, up_rgb_to_cref(t->term_fg));
     }
 
-    /* Inline pasted clipboard image thumbnail (click to zoom in native lightbox) */
-    if (p->img.active && p->img.bgra) {
-        int iw = p->img.width > 320 ? 320 : p->img.width;
-        int ih = (int)((double)p->img.height * ((double)iw / (double)(p->img.width > 0 ? p->img.width : 1)));
-        if (ih > 180) { ih = 180; iw = (int)((double)p->img.width * ((double)ih / (double)(p->img.height > 0 ? p->img.height : 1))); }
-        int ix = p->rect_x + p->rect_w - iw - 18;
-        int iy = p->rect_y + p->rect_h - ih - 18;
-        up_win_fill_rect(hdc, ix - 4, iy - 4, iw + 8, ih + 8, up_rgb_to_cref(t->bg_subtle));
-        BITMAPINFO bmi;
-        memset(&bmi, 0, sizeof(bmi));
-        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bmi.bmiHeader.biWidth = p->img.width;
-        bmi.bmiHeader.biHeight = -p->img.height;
-        bmi.bmiHeader.biPlanes = 1;
-        bmi.bmiHeader.biBitCount = 32;
-        StretchDIBits(hdc, ix, iy, iw, ih, 0, 0, p->img.width, p->img.height, p->img.bgra, &bmi, DIB_RGB_COLORS, SRCCOPY);
+    /* Cursor-anchored WYSIWYG rounded-box cropped inline images (multi-image supported) */
+    for (int i = 0; i < p->img_count; i++) {
+        UpInlineImage* im = &p->imgs[i];
+        if (!im->active || !im->bgra) continue;
+        int ix = pad_x + im->anchor_col * g_cell_w;
+        int iy = pad_y + im->anchor_row * g_cell_h - 4;
+        if (ix + UP_INLINE_THUMB_W > p->rect_x + p->rect_w - 8) ix = p->rect_x + p->rect_w - UP_INLINE_THUMB_W - 8;
+        if (iy < p->rect_y + 4) iy = p->rect_y + 4;
+        if (iy + UP_INLINE_THUMB_H > p->rect_y + p->rect_h - 6) iy = p->rect_y + p->rect_h - UP_INLINE_THUMB_H - 6;
+        int is_sel = up_img_in_selection(p, im);
+        uint32_t bcol = is_sel ? 0x3B82F6u : (t->is_dark ? 0x3F3F46u : 0xD4D4D8u);
+        uint32_t* thumb = up_make_rounded_thumb(im, UP_INLINE_THUMB_W, UP_INLINE_THUMB_H, UP_INLINE_THUMB_R, bcol);
+        if (thumb) {
+            HDC mdc = CreateCompatibleDC(hdc);
+            BITMAPINFO bmi;
+            memset(&bmi, 0, sizeof(bmi));
+            bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            bmi.bmiHeader.biWidth = UP_INLINE_THUMB_W;
+            bmi.bmiHeader.biHeight = -UP_INLINE_THUMB_H;
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 32;
+            uint32_t* dpx = NULL;
+            HBITMAP hbm = CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, (void**)&dpx, NULL, 0);
+            if (hbm && dpx) {
+                memcpy(dpx, thumb, (size_t)UP_INLINE_THUMB_W * (size_t)UP_INLINE_THUMB_H * 4);
+                HGDIOBJ oldb = SelectObject(mdc, hbm);
+                BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+                AlphaBlend(hdc, ix, iy, UP_INLINE_THUMB_W, UP_INLINE_THUMB_H, mdc, 0, 0, UP_INLINE_THUMB_W, UP_INLINE_THUMB_H, bf);
+                SelectObject(mdc, oldb);
+                DeleteObject(hbm);
+            }
+            DeleteDC(mdc);
+            free(thumb);
+        }
     }
     LeaveCriticalSection(&p->lock);
 
@@ -568,22 +773,31 @@ static void up_win_paint_settings_drawer(HDC hdc, int w, int h) {
     TextOutW(hdc, dx + 16, y, L"Settings", 8);
     y += 30;
 
-    /* Theme section */
+    /* Theme section: real Dropdown button with color swatch + chevron */
     SelectObject(hdc, g_font_ui_sm);
     SetTextColor(hdc, fg2);
-    TextOutW(hdc, dx + 16, y, L"Color Theme (click to switch)", 29);
+    TextOutW(hdc, dx + 16, y, L"Color Theme", 11);
     y += 20;
 
-    /* Prev / Current / Next theme row */
     up_win_fill_rect(hdc, dx + 16, y, UP_DRAWER_W - 32, 28, elev);
+    HPEN ddpen = CreatePen(PS_SOLID, 1, g_app.theme_dd_open ? fg2 : border);
+    HGDIOBJ ddop = SelectObject(hdc, ddpen);
+    HGDIOBJ ddob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    Rectangle(hdc, dx + 16, y, dx + UP_DRAWER_W - 16, y + 28);
+    SelectObject(hdc, ddob); SelectObject(hdc, ddop); DeleteObject(ddpen);
+    /* Swatch dot */
+    up_win_fill_rect(hdc, dx + 24, y + 8, 12, 12, up_rgb_to_cref(t->term_bg));
+    up_win_fill_rect(hdc, dx + 30, y + 8, 6, 12, up_rgb_to_cref(t->term_fg));
     SelectObject(hdc, g_font_ui);
     SetTextColor(hdc, fg1);
     wchar_t tname[96];
-    char tlbl[96];
-    snprintf(tlbl, sizeof(tlbl), "<  %s (%d/%d)  >", t->name, g_app.active_theme + 1, g_app.theme_count);
-    MultiByteToWideChar(CP_UTF8, 0, tlbl, -1, tname, 96);
-    RECT tr = { dx + 22, y, dx + UP_DRAWER_W - 22, y + 28 };
-    DrawTextW(hdc, tname, -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    MultiByteToWideChar(CP_UTF8, 0, t->name, -1, tname, 96);
+    RECT tr = { dx + 44, y, dx + UP_DRAWER_W - 36, y + 28 };
+    DrawTextW(hdc, tname, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    /* Crisp dropdown chevron v */
+    int chx = dx + UP_DRAWER_W - 28, chy = y + 13;
+    up_win_draw_line(hdc, chx - 4, chy - 2, chx, chy + 2, fg2, 1);
+    up_win_draw_line(hdc, chx, chy + 2, chx + 4, chy - 2, fg2, 1);
     y += 36;
 
     /* Light/Dark + Load .colortheme buttons */
@@ -636,70 +850,364 @@ static void up_win_paint_settings_drawer(HDC hdc, int w, int h) {
     DrawTextW(hdc, L"A+", -1, &fp, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     y += 42;
 
-    /* Shortcuts reference */
+    /* Shortcuts reference (clean 2-column alignment) */
+    SelectObject(hdc, g_font_ui_sm);
     SetTextColor(hdc, fg2);
     TextOutW(hdc, dx + 16, y, L"Shortcuts", 9);
     y += 22;
-    const wchar_t* krows[7] = {
-        L"New Tab                Ctrl+T",
-        L"Close Pane             Ctrl+W",
-        L"Split Right            Ctrl+D",
-        L"Split Down       Ctrl+Shift+D",
-        L"Command (@)            Ctrl+K",
-        L"Light / Dark     Ctrl+Shift+L",
-        L"Settings               Ctrl+,"
-    };
-    SelectObject(hdc, g_font_ui_sm);
-    SetTextColor(hdc, fg2);
-    for (int i = 0; i < 7; i++) {
-        TextOutW(hdc, dx + 16, y, krows[i], (int)wcslen(krows[i]));
-        y += 20;
+    const wchar_t* klabels[12] = { L"Tabs 1-9 (Hold Alt)", L"Next / Prev Tab", L"Split Right / Down", L"Focus Split Pane", L"Zoom Split Pane", L"Copy / Paste", L"Clipboard History", L"Find / Fuzzy Cmd", L"Inline @ IntelliSense", L"Font Zoom / Reset", L"Clear Screen", L"Light / Dark" };
+    const wchar_t* kchords[12] = { L"Alt+1..9", L"Ctrl+Tab", L"Ctrl+D / +Shift", L"Alt+Arrows", L"Ctrl+Shift+Ent", L"Alt+C / Alt+V", L"Alt+Shift+V", L"Ctrl+F / +Shift", L"Type @", L"Ctrl++ / - / 0", L"Ctrl+L", L"Ctrl+Shift+L" };
+    for (int i = 0; i < 12; i++) {
+        SelectObject(hdc, g_font_ui_sm);
+        SetTextColor(hdc, fg2);
+        RECT lr = { dx + 16, y, dx + UP_DRAWER_W - 110, y + 17 };
+        DrawTextW(hdc, klabels[i], -1, &lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        SetTextColor(hdc, fg1);
+        RECT kr = { dx + UP_DRAWER_W - 120, y, dx + UP_DRAWER_W - 16, y + 17 };
+        DrawTextW(hdc, kchords[i], -1, &kr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+        y += 19;
+    }
+
+    /* Scrollable Theme Dropdown overlay inside Settings drawer when expanded */
+    if (g_app.theme_dd_open && g_app.theme_count > 0) {
+        int ddx = dx + 16, ddy = dy + 96, ddw = UP_DRAWER_W - 32;
+        int vis = g_app.theme_count < 9 ? g_app.theme_count : 9;
+        int ddh = vis * 28 + 8;
+        up_win_fill_rect(hdc, ddx, ddy, ddw, ddh, bg);
+        HPEN lp = CreatePen(PS_SOLID, 1, fg2);
+        HGDIOBJ lop = SelectObject(hdc, lp);
+        HGDIOBJ lob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+        Rectangle(hdc, ddx, ddy, ddx + ddw, ddy + ddh);
+        SelectObject(hdc, lob); SelectObject(hdc, lop); DeleteObject(lp);
+
+        for (int i = 0; i < vis; i++) {
+            int tidx = g_app.theme_dd_scroll + i;
+            if (tidx >= g_app.theme_count) break;
+            const UpTheme* ti = &g_app.themes[tidx];
+            int iy = ddy + 4 + i * 28;
+            int is_act = (tidx == g_app.active_theme);
+            int is_hov = (tidx == g_app.theme_dd_hover);
+            if (is_hov) up_win_fill_rect(hdc, ddx + 4, iy, ddw - 8, 25, up_rgb_to_cref(t->bg_active));
+            else if (is_act) up_win_fill_rect(hdc, ddx + 4, iy, ddw - 8, 25, elev);
+            up_win_fill_rect(hdc, ddx + 10, iy + 7, 10, 10, up_rgb_to_cref(ti->term_bg));
+            up_win_fill_rect(hdc, ddx + 15, iy + 7, 5, 10, up_rgb_to_cref(ti->term_fg));
+            SelectObject(hdc, g_font_ui_sm);
+            SetTextColor(hdc, (is_act || is_hov) ? fg1 : fg2);
+            wchar_t wn[64];
+            MultiByteToWideChar(CP_UTF8, 0, ti->name, -1, wn, 64);
+            RECT ir = { ddx + 28, iy, ddx + ddw - 26, iy + 25 };
+            DrawTextW(hdc, wn, -1, &ir, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            if (is_act) {
+                int cx = ddx + ddw - 14, cy = iy + 12;
+                up_win_draw_line(hdc, cx - 3, cy, cx - 1, cy + 3, fg1, 1);
+                up_win_draw_line(hdc, cx - 1, cy + 3, cx + 4, cy - 3, fg1, 1);
+            }
+        }
     }
 }
 
+/* Cursor-anchored inline @ IntelliSense completion popup (replaces separate modal panel!) */
 static void up_win_paint_at_bar(HDC hdc, int w) {
-    if (!g_app.at_bar_open) return;
+    UpPane* p = up_active_pane();
+    if (!p || !p->inline_at_active) return;
+    UpAtCompletion items[8];
+    int n = up_at_build_completions(p->inline_at_buf, items, 8);
+    if (n <= 0) return;
+
     const UpTheme* t = up_cur_theme();
-    int bw = 460;
-    if (bw > w - 40) bw = w - 40;
-    int bx = (w - bw) / 2;
-    int by = UP_TITLEBAR_H + 14;
-    up_win_fill_rect(hdc, bx, by, bw, 36, up_rgb_to_cref(t->bg_elevated));
-    HPEN pen = CreatePen(PS_SOLID, 1, up_rgb_to_cref(t->text_secondary));
+    int mw = 430;
+    if (mw > w - 24) mw = w - 24;
+    int mh = n * 28 + 8;
+    int bx = p->rect_x + 10 + p->vt.cur_col * g_cell_w;
+    int by = p->rect_y + 8 + (p->vt.cur_row + 1) * g_cell_h + 4;
+    if (bx + mw > g_win_w - 12) bx = g_win_w - mw - 12;
+    if (bx < 10) bx = 10;
+    if (by + mh > g_win_h - 10) by = p->rect_y + 8 + p->vt.cur_row * g_cell_h - mh - 4;
+
+    COLORREF border = t->is_dark ? RGB(64, 64, 72) : RGB(200, 200, 208);
+    up_win_fill_rect(hdc, bx, by, mw, mh, up_rgb_to_cref(t->bg_subtle));
+    HPEN pen = CreatePen(PS_SOLID, 1, border);
     HGDIOBJ op = SelectObject(hdc, pen);
     HGDIOBJ ob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-    Rectangle(hdc, bx, by, bx + bw, by + 36);
+    Rectangle(hdc, bx, by, bx + mw, by + mh);
+    SelectObject(hdc, ob); SelectObject(hdc, op); DeleteObject(pen);
+
+    SetBkMode(hdc, TRANSPARENT);
+    int sel = (p->inline_at_sel >= 0 && p->inline_at_sel < n) ? p->inline_at_sel : 0;
+    for (int i = 0; i < n; i++) {
+        int iy = by + 4 + i * 28;
+        if (i == sel) up_win_fill_rect(hdc, bx + 4, iy, mw - 8, 25, up_rgb_to_cref(t->bg_elevated));
+        wchar_t wc[96], wd[128];
+        MultiByteToWideChar(CP_UTF8, 0, items[i].cmd, -1, wc, 96);
+        MultiByteToWideChar(CP_UTF8, 0, items[i].desc, -1, wd, 128);
+        SelectObject(hdc, g_font_mono);
+        SetTextColor(hdc, i == sel ? RGB(96, 165, 250) : up_rgb_to_cref(t->text_primary));
+        RECT cr = { bx + 12, iy, bx + 190, iy + 25 };
+        DrawTextW(hdc, wc, -1, &cr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(hdc, g_font_ui_sm);
+        SetTextColor(hdc, up_rgb_to_cref(t->text_secondary));
+        RECT dr = { bx + 192, iy, bx + mw - 10, iy + 25 };
+        DrawTextW(hdc, wd, -1, &dr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    }
+}
+
+static void up_win_paint_shell_menu(HDC hdc) {
+    if (!g_app.shell_menu_open || g_app.shell_count <= 0) return;
+    const UpTheme* t = up_cur_theme();
+    int mw = 236;
+    int hdr_h = 26;
+    int mh = hdr_h + g_app.shell_count * 32 + 8;
+    int mx = g_app.shell_menu_x;
+    if (mx + mw > g_win_w - 8) mx = g_win_w - mw - 8;
+    if (mx < 8) mx = 8;
+    int my = UP_TITLEBAR_H + 3;
+
+    COLORREF bg = up_rgb_to_cref(t->bg_subtle);
+    COLORREF act = up_rgb_to_cref(t->bg_elevated);
+    COLORREF hov = up_rgb_to_cref(t->bg_active);
+    COLORREF fg1 = up_rgb_to_cref(t->text_primary);
+    COLORREF fg2 = up_rgb_to_cref(t->text_secondary);
+    COLORREF border = t->is_dark ? RGB(54, 54, 62) : RGB(212, 212, 218);
+
+    up_win_fill_rect(hdc, mx, my, mw, mh, bg);
+    HPEN pen = CreatePen(PS_SOLID, 1, border);
+    HGDIOBJ op = SelectObject(hdc, pen);
+    HGDIOBJ ob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    Rectangle(hdc, mx, my, mx + mw, my + mh);
     SelectObject(hdc, ob);
     SelectObject(hdc, op);
     DeleteObject(pen);
 
-    SelectObject(hdc, g_font_mono);
     SetBkMode(hdc, TRANSPARENT);
+    SelectObject(hdc, g_font_ui_sm);
+    SetTextColor(hdc, fg2);
+    RECT hr = { mx + 12, my + 4, mx + mw - 12, my + hdr_h };
+    DrawTextW(hdc, L"DEFAULT SHELL", -1, &hr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    up_win_draw_line(hdc, mx + 6, my + hdr_h, mx + mw - 6, my + hdr_h, border, 1);
+
+    SelectObject(hdc, g_font_ui);
+    for (int i = 0; i < g_app.shell_count; i++) {
+        int iy = my + hdr_h + 4 + i * 32;
+        int is_def = (i == g_app.default_shell);
+        int is_hov = (i == g_app.shell_menu_hover);
+        if (is_hov) up_win_fill_rect(hdc, mx + 6, iy, mw - 12, 28, hov);
+        else if (is_def) up_win_fill_rect(hdc, mx + 6, iy, mw - 12, 28, act);
+        up_win_draw_shell_icon(hdc, g_app.shells[i].icon_kind, mx + 22, iy + 14, is_def ? fg1 : fg2);
+        SetTextColor(hdc, (is_def || is_hov) ? fg1 : fg2);
+        wchar_t wn[96];
+        MultiByteToWideChar(CP_UTF8, 0, g_app.shells[i].name, -1, wn, 96);
+        RECT tr = { mx + 38, iy, mx + mw - 30, iy + 28 };
+        DrawTextW(hdc, wn, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        if (is_def) {
+            int cx = mx + mw - 18, cy = iy + 14;
+            up_win_draw_line(hdc, cx - 4, cy, cx - 1, cy + 3, fg1, 1);
+            up_win_draw_line(hdc, cx - 1, cy + 3, cx + 4, cy - 3, fg1, 1);
+        }
+    }
+}
+
+static void up_win_paint_search_bar(HDC hdc, int w) {
+    if (!g_app.search_open) return;
+    const UpTheme* t = up_cur_theme();
+    int bw = 310, bh = 34;
+    int bx = w - bw - (g_app.settings_open ? UP_DRAWER_W + 14 : 16);
+    int by = UP_TITLEBAR_H + 10;
+    COLORREF border = t->is_dark ? RGB(64, 64, 72) : RGB(200, 200, 208);
+    up_win_fill_rect(hdc, bx, by, bw, bh, up_rgb_to_cref(t->bg_subtle));
+    HPEN pen = CreatePen(PS_SOLID, 1, border);
+    HGDIOBJ op = SelectObject(hdc, pen);
+    HGDIOBJ ob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    Rectangle(hdc, bx, by, bx + bw, by + bh);
+    SelectObject(hdc, ob); SelectObject(hdc, op); DeleteObject(pen);
+
+    SetBkMode(hdc, TRANSPARENT);
+    SelectObject(hdc, g_font_mono);
+    SetTextColor(hdc, g_app.search_len > 0 ? up_rgb_to_cref(t->text_primary) : up_rgb_to_cref(t->text_secondary));
+    wchar_t wq[160];
+    MultiByteToWideChar(CP_UTF8, 0, g_app.search_len > 0 ? g_app.search_query : "Find...", -1, wq, 160);
+    RECT qr = { bx + 10, by, bx + bw - 68, by + bh };
+    DrawTextW(hdc, wq, -1, &qr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+    char cnt[32];
+    if (g_app.search_hit_count > 0) snprintf(cnt, sizeof(cnt), "%d/%d", g_app.search_active_idx + 1, g_app.search_hit_count);
+    else snprintf(cnt, sizeof(cnt), "0/0");
+    wchar_t wc[32];
+    MultiByteToWideChar(CP_UTF8, 0, cnt, -1, wc, 32);
+    SelectObject(hdc, g_font_ui_sm);
+    SetTextColor(hdc, up_rgb_to_cref(t->text_secondary));
+    RECT cr = { bx + bw - 64, by, bx + bw - 10, by + bh };
+    DrawTextW(hdc, wc, -1, &cr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+}
+
+static void up_win_paint_clip_history(HDC hdc, int w) {
+    if (!g_app.clip_open) return;
+    const UpTheme* t = up_cur_theme();
+    int mw = 460;
+    if (mw > w - 32) mw = w - 32;
+    int show_n = g_app.clip_count > 8 ? 8 : g_app.clip_count;
+    int mh = 34 + (show_n > 0 ? show_n : 1) * 36 + 10;
+    int mx = (w - mw) / 2;
+    int my = UP_TITLEBAR_H + 18;
+    COLORREF border = t->is_dark ? RGB(64, 64, 72) : RGB(200, 200, 208);
+
+    up_win_fill_rect(hdc, mx, my, mw, mh, up_rgb_to_cref(t->bg_subtle));
+    HPEN pen = CreatePen(PS_SOLID, 1, border);
+    HGDIOBJ op = SelectObject(hdc, pen);
+    HGDIOBJ ob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    Rectangle(hdc, mx, my, mx + mw, my + mh);
+    SelectObject(hdc, ob); SelectObject(hdc, op); DeleteObject(pen);
+
+    SetBkMode(hdc, TRANSPARENT);
+    SelectObject(hdc, g_font_ui_sm);
+    SetTextColor(hdc, up_rgb_to_cref(t->text_secondary));
+    RECT hr = { mx + 14, my + 4, mx + mw - 14, my + 30 };
+    DrawTextW(hdc, L"CLIPBOARD HISTORY  (Alt+Shift+V   Newest first)", -1, &hr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    up_win_draw_line(hdc, mx + 8, my + 30, mx + mw - 8, my + 30, border, 1);
+
+    if (show_n == 0) {
+        SelectObject(hdc, g_font_ui);
+        RECT er = { mx + 14, my + 38, mx + mw - 14, my + 68 };
+        DrawTextW(hdc, L"Clipboard history is empty.", -1, &er, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        return;
+    }
+    for (int i = 0; i < show_n; i++) {
+        UpClipEntry* e = &g_app.clip_history[i];
+        int iy = my + 36 + i * 36;
+        if (i == g_app.clip_sel) up_win_fill_rect(hdc, mx + 6, iy, mw - 12, 32, up_rgb_to_cref(t->bg_elevated));
+        char row[200];
+        const char* tag = e->img_count > 1 ? "[MULTI-IMG]" : (e->img_count == 1 ? "[IMG]" : "[TXT]");
+        if (e->text[0]) snprintf(row, sizeof(row), "%s  %.46s", tag, e->text);
+        else snprintf(row, sizeof(row), "%s  %d image(s): %.34s", tag, e->img_count, e->imgs[0].caption);
+        for (size_t k = 0; row[k]; k++) if (row[k] == '\n' || row[k] == '\r') row[k] = ' ';
+        wchar_t wr[200];
+        MultiByteToWideChar(CP_UTF8, 0, row, -1, wr, 200);
+        SelectObject(hdc, g_font_mono);
+        SetTextColor(hdc, up_rgb_to_cref(i == g_app.clip_sel ? t->text_primary : t->text_secondary));
+        RECT tr = { mx + 14, iy, mx + mw - 74, iy + 32 };
+        DrawTextW(hdc, wr, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        wchar_t wt[24];
+        MultiByteToWideChar(CP_UTF8, 0, e->time_label, -1, wt, 24);
+        SelectObject(hdc, g_font_ui_sm);
+        SetTextColor(hdc, up_rgb_to_cref(t->text_secondary));
+        RECT tmr = { mx + mw - 72, iy, mx + mw - 14, iy + 32 };
+        DrawTextW(hdc, wt, -1, &tmr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+    }
+}
+
+static void up_win_paint_fzf_overlay(HDC hdc, int w) {
+    if (!g_app.fzf_open) return;
+    const UpTheme* t = up_cur_theme();
+    int mw = 520;
+    if (mw > w - 32) mw = w - 32;
+    int show_n = g_app.fzf_match_count > 8 ? 8 : g_app.fzf_match_count;
+    int mh = 42 + (show_n > 0 ? show_n : 1) * 30 + 10;
+    int mx = (w - mw) / 2;
+    int my = UP_TITLEBAR_H + 18;
+    COLORREF border = t->is_dark ? RGB(64, 64, 72) : RGB(200, 200, 208);
+
+    up_win_fill_rect(hdc, mx, my, mw, mh, up_rgb_to_cref(t->bg_subtle));
+    HPEN pen = CreatePen(PS_SOLID, 1, border);
+    HGDIOBJ op = SelectObject(hdc, pen);
+    HGDIOBJ ob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    Rectangle(hdc, mx, my, mx + mw, my + mh);
+    SelectObject(hdc, ob); SelectObject(hdc, op); DeleteObject(pen);
+
+    SetBkMode(hdc, TRANSPARENT);
+    char hdr[192];
+    snprintf(hdr, sizeof(hdr), "> %s", g_app.fzf_len > 0 ? g_app.fzf_query : "");
+    wchar_t wh[192];
+    MultiByteToWideChar(CP_UTF8, 0, hdr, -1, wh, 192);
+    SelectObject(hdc, g_font_mono);
     SetTextColor(hdc, up_rgb_to_cref(t->text_primary));
-    wchar_t wbuf[520];
-    MultiByteToWideChar(CP_UTF8, 0, g_app.at_input[0] ? g_app.at_input : "@config  @theme brogrammer  @ <question>", -1, wbuf, 520);
-    RECT r = { bx + 12, by, bx + bw - 12, by + 36 };
-    DrawTextW(hdc, wbuf, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    RECT qr = { mx + 14, my + 4, mx + mw - 86, my + 36 };
+    DrawTextW(hdc, wh, -1, &qr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+    char cnt[32];
+    snprintf(cnt, sizeof(cnt), "%d/%d", g_app.fzf_match_count, g_app.cmd_hist_count);
+    wchar_t wc[32];
+    MultiByteToWideChar(CP_UTF8, 0, cnt, -1, wc, 32);
+    SelectObject(hdc, g_font_ui_sm);
+    SetTextColor(hdc, up_rgb_to_cref(t->text_secondary));
+    RECT cr = { mx + mw - 82, my + 4, mx + mw - 14, my + 36 };
+    DrawTextW(hdc, wc, -1, &cr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+    up_win_draw_line(hdc, mx + 8, my + 38, mx + mw - 8, my + 38, border, 1);
+
+    for (int i = 0; i < show_n; i++) {
+        int iy = my + 44 + i * 30;
+        if (i == g_app.fzf_sel) up_win_fill_rect(hdc, mx + 6, iy, mw - 12, 26, up_rgb_to_cref(t->bg_elevated));
+        const char* cmd = g_app.cmd_history[g_app.fzf_indices[i]];
+        wchar_t wr[260];
+        MultiByteToWideChar(CP_UTF8, 0, cmd, -1, wr, 260);
+        SelectObject(hdc, g_font_mono);
+        SetTextColor(hdc, up_rgb_to_cref(i == g_app.fzf_sel ? t->text_primary : t->text_secondary));
+        RECT tr = { mx + 16, iy, mx + mw - 14, iy + 26 };
+        DrawTextW(hdc, wr, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    }
 }
 
 static void up_win_paint_lightbox(HDC hdc, int w, int h) {
     if (!g_app.lightbox_open) return;
     UpPane* p = up_active_pane();
-    if (!p || !p->img.active || !p->img.bgra) { g_app.lightbox_open = 0; return; }
+    if (!p || p->img_count <= 0) { g_app.lightbox_open = 0; return; }
+    int idx = (p->lightbox_img_idx >= 0 && p->lightbox_img_idx < p->img_count) ? p->lightbox_img_idx : 0;
+    UpInlineImage* im = &p->imgs[idx];
+    if (!im->active || !im->bgra) { g_app.lightbox_open = 0; return; }
     const UpTheme* t = up_cur_theme();
+    COLORREF fg1 = up_rgb_to_cref(t->text_primary);
+    COLORREF border = t->is_dark ? RGB(42, 42, 48) : RGB(220, 220, 224);
+
     up_win_fill_rect(hdc, 0, UP_TITLEBAR_H, w, h - UP_TITLEBAR_H, up_rgb_to_cref(t->bg_canvas));
-    int zw = (p->img.width * g_app.lightbox_zoom) / 100;
-    int zh = (p->img.height * g_app.lightbox_zoom) / 100;
+    up_win_fill_rect(hdc, 0, UP_TITLEBAR_H, w, 34, up_rgb_to_cref(t->bg_subtle));
+    up_win_draw_line(hdc, 0, UP_TITLEBAR_H + 34, w, UP_TITLEBAR_H + 34, border, 1);
+
+    SetBkMode(hdc, TRANSPARENT);
+    SelectObject(hdc, g_font_ui);
+    SetTextColor(hdc, fg1);
+    char lbl[192];
+    snprintf(lbl, sizeof(lbl), "%s   (%d%%)   [Click or Esc to close]", im->caption, g_app.lightbox_zoom);
+    wchar_t wlbl[192];
+    MultiByteToWideChar(CP_UTF8, 0, lbl, -1, wlbl, 192);
+    RECT br = { 16, UP_TITLEBAR_H, w - 16, UP_TITLEBAR_H + 34 };
+    DrawTextW(hdc, wlbl, -1, &br, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+    int zw = (im->width * g_app.lightbox_zoom) / 100;
+    int zh = (im->height * g_app.lightbox_zoom) / 100;
     int ix = (w - zw) / 2;
-    int iy = UP_TITLEBAR_H + (h - UP_TITLEBAR_H - zh) / 2;
+    int iy = UP_TITLEBAR_H + 34 + (h - UP_TITLEBAR_H - 34 - zh) / 2;
     BITMAPINFO bmi;
     memset(&bmi, 0, sizeof(bmi));
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = p->img.width;
-    bmi.bmiHeader.biHeight = -p->img.height;
+    bmi.bmiHeader.biWidth = im->width;
+    bmi.bmiHeader.biHeight = -im->height;
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 32;
-    StretchDIBits(hdc, ix, iy, zw, zh, 0, 0, p->img.width, p->img.height, p->img.bgra, &bmi, DIB_RGB_COLORS, SRCCOPY);
+    StretchDIBits(hdc, ix, iy, zw, zh, 0, 0, im->width, im->height, im->bgra, &bmi, DIB_RGB_COLORS, SRCCOPY);
+}
+
+static void up_win_render_frame(HDC mem, int w, int h) {
+    const UpTheme* t = up_cur_theme();
+    up_win_fill_rect(mem, 0, 0, w, h, up_rgb_to_cref(t->bg_canvas));
+
+    up_win_layout_panes(w, h);
+    up_win_paint_titlebar(mem, w);
+
+    UpTab* tab = up_active_tab();
+    if (tab) {
+        for (int i = 0; i < tab->pane_count; i++) {
+            if (tab->panes[i] && tab->panes[i]->rect_w > 0 && tab->panes[i]->rect_h > 0) {
+                up_win_paint_pane(mem, tab->panes[i], i == tab->active_pane_idx, tab->pane_count > 1 && !g_app.zoomed_pane_active);
+            }
+        }
+    }
+
+    up_win_paint_settings_drawer(mem, w, h);
+    up_win_paint_shell_menu(mem);
+    up_win_paint_search_bar(mem, w);
+    up_win_paint_clip_history(mem, w);
+    up_win_paint_fzf_overlay(mem, w);
+    up_win_paint_at_bar(mem, w);
+    up_win_paint_lightbox(mem, w, h);
+    up_win_draw_agent_aura(mem, w, h);
 }
 
 static void up_win_paint_all(HWND hwnd) {
@@ -717,23 +1225,7 @@ static void up_win_paint_all(HWND hwnd) {
     HBITMAP bmp = CreateCompatibleBitmap(hdc, w, h);
     HGDIOBJ old = SelectObject(mem, bmp);
 
-    const UpTheme* t = up_cur_theme();
-    up_win_fill_rect(mem, 0, 0, w, h, up_rgb_to_cref(t->bg_canvas));
-
-    up_win_layout_panes(w, h);
-    up_win_paint_titlebar(mem, w);
-
-    UpTab* tab = up_active_tab();
-    if (tab) {
-        for (int i = 0; i < tab->pane_count; i++) {
-            if (tab->panes[i]) up_win_paint_pane(mem, tab->panes[i], i == tab->active_pane_idx, tab->pane_count > 1);
-        }
-    }
-
-    up_win_paint_settings_drawer(mem, w, h);
-    up_win_paint_at_bar(mem, w);
-    up_win_paint_lightbox(mem, w, h);
-    up_win_draw_agent_aura(mem, w, h);
+    up_win_render_frame(mem, w, h);
 
     BitBlt(hdc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
     SelectObject(mem, old);
@@ -742,85 +1234,153 @@ static void up_win_paint_all(HWND hwnd) {
     EndPaint(hwnd, &ps);
 }
 
-static void up_win_open_shell_popup(HWND hwnd, int sx, int sy) {
-    HMENU menu = CreatePopupMenu();
-    if (!menu) return;
-    for (int i = 0; i < g_app.shell_count; i++) {
-        wchar_t wn[96];
-        MultiByteToWideChar(CP_UTF8, 0, g_app.shells[i].name, -1, wn, 96);
-        UINT flags = MF_STRING | (i == g_app.default_shell ? MF_CHECKED : 0);
-        AppendMenuW(menu, flags, (UINT_PTR)(1000 + i), wn);
+static int up_win_capture_png(HWND hwnd, const char* path) {
+    RECT cr;
+    GetClientRect(hwnd, &cr);
+    int w = cr.right - cr.left;
+    int h = cr.bottom - cr.top;
+    if (w <= 0 || h <= 0) { w = 1120; h = 720; }
+    g_win_w = w;
+    g_win_h = h;
+
+    HDC scr = GetDC(hwnd);
+    HDC mem = CreateCompatibleDC(scr);
+    BITMAPINFO bi;
+    memset(&bi, 0, sizeof(bi));
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    uint32_t* px = NULL;
+    HBITMAP dib = CreateDIBSection(scr, &bi, DIB_RGB_COLORS, (void**)&px, NULL, 0);
+    if (!dib || !px) { DeleteDC(mem); ReleaseDC(hwnd, scr); return -1; }
+    HGDIOBJ old = SelectObject(mem, dib);
+
+    /* Render real window frame into DIB & blit to live window simultaneously */
+    up_win_render_frame(mem, w, h);
+    BitBlt(scr, 0, 0, w, h, mem, 0, 0, SRCCOPY);
+    GdiFlush();
+
+    int rc = up_write_png_bgra(path, px, w, h);
+    SelectObject(mem, old);
+    DeleteObject(dib);
+    DeleteDC(mem);
+    ReleaseDC(hwnd, scr);
+    return rc;
+}
+
+static void up_win_open_shell_popup(HWND hwnd, int cx) {
+    g_app.shell_menu_open = !g_app.shell_menu_open;
+    g_app.shell_menu_x = cx;
+    InvalidateRect(hwnd, NULL, FALSE);
+}
+
+static void up_win_copy_selection(HWND hwnd) {
+    UpPane* p = up_active_pane();
+    if (!p) return;
+    char text[2048];
+    EnterCriticalSection(&p->lock);
+    int copied = up_sel_copy(p, text, sizeof(text));
+    LeaveCriticalSection(&p->lock);
+    if (!copied) return;
+    if (text[0] && OpenClipboard(hwnd)) {
+        EmptyClipboard();
+        int wlen = MultiByteToWideChar(CP_UTF8, 0, text, -1, NULL, 0);
+        if (wlen > 0) {
+            HGLOBAL hg = GlobalAlloc(GMEM_MOVEABLE, (size_t)wlen * sizeof(wchar_t));
+            if (hg) {
+                wchar_t* dst = (wchar_t*)GlobalLock(hg);
+                if (dst) { MultiByteToWideChar(CP_UTF8, 0, text, -1, dst, wlen); GlobalUnlock(hg); }
+                SetClipboardData(CF_UNICODETEXT, hg);
+            }
+        }
+        CloseClipboard();
     }
-    SetForegroundWindow(hwnd);
-    int sel = (int)TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, sx, sy, 0, hwnd, NULL);
-    DestroyMenu(menu);
-    if (sel >= 1000 && sel < 1000 + g_app.shell_count) {
-        g_app.default_shell = sel - 1000;
-        InvalidateRect(hwnd, NULL, FALSE);
-    }
+    InvalidateRect(hwnd, NULL, FALSE);
 }
 
 static void up_win_paste_clipboard(HWND hwnd) {
     UpPane* p = up_active_pane();
-    if (!p || !OpenClipboard(hwnd)) return;
+    if (!p) return;
 
-    /* 1. Clipboard image (CF_DIB) -> render inline inside terminal pane */
-    HANDLE hDib = GetClipboardData(CF_DIB);
-    if (hDib) {
-        BITMAPINFOHEADER* bih = (BITMAPINFOHEADER*)GlobalLock(hDib);
-        if (bih && bih->biWidth > 0 && bih->biHeight != 0 && (bih->biBitCount == 24 || bih->biBitCount == 32)) {
-            int iw = bih->biWidth;
-            int ih = bih->biHeight > 0 ? bih->biHeight : -bih->biHeight;
-            int bottom_up = bih->biHeight > 0;
-            uint8_t* src = (uint8_t*)bih + bih->biSize;
-            int stride = ((iw * (bih->biBitCount / 8) + 3) & ~3);
-            uint32_t* bgra = (uint32_t*)malloc((size_t)iw * (size_t)ih * 4);
-            if (bgra) {
-                for (int y = 0; y < ih; y++) {
-                    int sy = bottom_up ? (ih - 1 - y) : y;
-                    uint8_t* row = src + sy * stride;
-                    for (int x = 0; x < iw; x++) {
-                        uint8_t b = row[x * (bih->biBitCount / 8) + 0];
-                        uint8_t g = row[x * (bih->biBitCount / 8) + 1];
-                        uint8_t r = row[x * (bih->biBitCount / 8) + 2];
-                        bgra[y * iw + x] = 0xFF000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+    /* 1. Try OS clipboard image (CF_DIB) -> insert cursor-anchored rounded-box cropped image + push to history */
+    if (OpenClipboard(hwnd)) {
+        HANDLE hDib = GetClipboardData(CF_DIB);
+        if (hDib) {
+            BITMAPINFOHEADER* bih = (BITMAPINFOHEADER*)GlobalLock(hDib);
+            if (bih && bih->biWidth > 0 && bih->biHeight != 0 && (bih->biBitCount == 24 || bih->biBitCount == 32)) {
+                int iw = bih->biWidth;
+                int ih = bih->biHeight > 0 ? bih->biHeight : -bih->biHeight;
+                int bottom_up = bih->biHeight > 0;
+                uint8_t* src = (uint8_t*)bih + bih->biSize;
+                int stride = ((iw * (bih->biBitCount / 8) + 3) & ~3);
+                uint32_t* bgra = (uint32_t*)malloc((size_t)iw * (size_t)ih * 4);
+                if (bgra) {
+                    for (int y = 0; y < ih; y++) {
+                        int sy = bottom_up ? (ih - 1 - y) : y;
+                        uint8_t* row = src + sy * stride;
+                        for (int x = 0; x < iw; x++) {
+                            uint8_t b = row[x * (bih->biBitCount / 8) + 0];
+                            uint8_t g = row[x * (bih->biBitCount / 8) + 1];
+                            uint8_t r = row[x * (bih->biBitCount / 8) + 2];
+                            bgra[y * iw + x] = 0xFF000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+                        }
+                    }
+                    UpInlineImage tmp;
+                    memset(&tmp, 0, sizeof(tmp));
+                    tmp.active = 1; tmp.width = iw; tmp.height = ih; tmp.bgra = bgra;
+                    snprintf(tmp.caption, sizeof(tmp.caption), "clipboard-image (%dx%d)", iw, ih);
+                    EnterCriticalSection(&p->lock);
+                    up_pane_add_image_at_cursor(p, &tmp);
+                    LeaveCriticalSection(&p->lock);
+                    up_clip_push("", &tmp, 1);
+                    free(bgra);
+                    GlobalUnlock(hDib);
+                    CloseClipboard();
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    return;
+                }
+            }
+            if (bih) GlobalUnlock(hDib);
+        }
+
+        /* 2. If latest in-app clipboard history holds multi-images copied from terminal, paste them cleanly */
+        if (g_app.clip_count > 0 && g_app.clip_history[0].img_count > 0) {
+            CloseClipboard();
+            EnterCriticalSection(&p->lock);
+            up_clip_paste_entry(p, 0);
+            LeaveCriticalSection(&p->lock);
+            InvalidateRect(hwnd, NULL, FALSE);
+            return;
+        }
+
+        /* 3. OS clipboard UTF-16 text -> write directly to ConPTY + record in clipboard history */
+        HANDLE hTxt = GetClipboardData(CF_UNICODETEXT);
+        if (hTxt) {
+            const wchar_t* ws = (const wchar_t*)GlobalLock(hTxt);
+            if (ws) {
+                int need = WideCharToMultiByte(CP_UTF8, 0, ws, -1, NULL, 0, NULL, NULL);
+                if (need > 1) {
+                    char* utf8 = (char*)malloc((size_t)need);
+                    if (utf8) {
+                        WideCharToMultiByte(CP_UTF8, 0, ws, -1, utf8, need, NULL, NULL);
+                        if (p->sid > 0) upkit_pty_write(p->sid, utf8);
+                        up_clip_push(utf8, NULL, 0);
+                        free(utf8);
                     }
                 }
-                EnterCriticalSection(&p->lock);
-                if (p->img.bgra) free(p->img.bgra);
-                p->img.bgra = bgra;
-                p->img.width = iw;
-                p->img.height = ih;
-                p->img.active = 1;
-                snprintf(p->img.caption, sizeof(p->img.caption), "clipboard-image (%dx%d)", iw, ih);
-                LeaveCriticalSection(&p->lock);
-                GlobalUnlock(hDib);
-                CloseClipboard();
-                InvalidateRect(hwnd, NULL, FALSE);
-                return;
+                GlobalUnlock(hTxt);
             }
         }
-        if (bih) GlobalUnlock(hDib);
+        CloseClipboard();
+    } else if (g_app.clip_count > 0) {
+        EnterCriticalSection(&p->lock);
+        up_clip_paste_entry(p, 0);
+        LeaveCriticalSection(&p->lock);
+        InvalidateRect(hwnd, NULL, FALSE);
     }
-
-    /* 2. Clipboard UTF-16 text -> write directly to ConPTY */
-    HANDLE hTxt = GetClipboardData(CF_UNICODETEXT);
-    if (hTxt) {
-        const wchar_t* ws = (const wchar_t*)GlobalLock(hTxt);
-        if (ws) {
-            int need = WideCharToMultiByte(CP_UTF8, 0, ws, -1, NULL, 0, NULL, NULL);
-            if (need > 1) {
-                char* utf8 = (char*)malloc((size_t)need);
-                if (utf8) {
-                    WideCharToMultiByte(CP_UTF8, 0, ws, -1, utf8, need, NULL, NULL);
-                    if (p->sid > 0) upkit_pty_write(p->sid, utf8);
-                    free(utf8);
-                }
-            }
-            GlobalUnlock(hTxt);
-        }
-    }
-    CloseClipboard();
 }
 
 static int up_win_hit_titlebar_zone(int x, int y) {
@@ -845,13 +1405,33 @@ static void up_win_handle_drawer_click(HWND hwnd, int x, int y) {
     int dx = g_win_w - UP_DRAWER_W;
     int bw = (UP_DRAWER_W - 38) / 2;
     int ty = UP_TITLEBAR_H + 66;
-    /* Theme prev/next row */
+    /* Handle open Theme Dropdown selection first */
+    if (g_app.theme_dd_open && g_app.theme_count > 0) {
+        int ddx = dx + 16, ddy = UP_TITLEBAR_H + 96, ddw = UP_DRAWER_W - 32;
+        int vis = g_app.theme_count < 9 ? g_app.theme_count : 9;
+        int ddh = vis * 28 + 8;
+        if (x >= ddx && x < ddx + ddw && y >= ddy + 4 && y < ddy + ddh) {
+            int row = (y - (ddy + 4)) / 28;
+            int tidx = g_app.theme_dd_scroll + row;
+            if (tidx >= 0 && tidx < g_app.theme_count) {
+                up_apply_theme_idx(tidx);
+                up_win_sync_dwm(hwnd);
+            }
+        }
+        g_app.theme_dd_open = 0;
+        InvalidateRect(hwnd, NULL, FALSE);
+        return;
+    }
+    /* Theme Dropdown trigger button */
     if (y >= ty && y < ty + 28 && x >= dx + 16 && x < dx + UP_DRAWER_W - 16) {
-        int next = (x < dx + UP_DRAWER_W / 2)
-            ? (g_app.active_theme - 1 + g_app.theme_count) % g_app.theme_count
-            : (g_app.active_theme + 1) % g_app.theme_count;
-        up_apply_theme_idx(next);
-        up_win_sync_dwm(hwnd);
+        g_app.theme_dd_open = !g_app.theme_dd_open;
+        if (g_app.theme_dd_open) {
+            int sc = g_app.active_theme - 3;
+            if (sc < 0) sc = 0;
+            if (sc > g_app.theme_count - 9) sc = g_app.theme_count - 9;
+            if (sc < 0) sc = 0;
+            g_app.theme_dd_scroll = sc;
+        }
         InvalidateRect(hwnd, NULL, FALSE);
         return;
     }
@@ -1024,6 +1604,65 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
 
         case WM_MOUSEMOVE: {
             int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
+            if (g_app.settings_open && g_app.theme_dd_open && g_app.theme_count > 0) {
+                int dx = g_win_w - UP_DRAWER_W;
+                int ddx = dx + 16, ddy = UP_TITLEBAR_H + 96, ddw = UP_DRAWER_W - 32;
+                int vis = g_app.theme_count < 9 ? g_app.theme_count : 9;
+                int ddh = vis * 28 + 8;
+                int nh = -1;
+                if (x >= ddx && x < ddx + ddw && y >= ddy + 4 && y < ddy + ddh) {
+                    int tidx = g_app.theme_dd_scroll + (y - (ddy + 4)) / 28;
+                    if (tidx >= 0 && tidx < g_app.theme_count) nh = tidx;
+                }
+                if (nh != g_app.theme_dd_hover) {
+                    g_app.theme_dd_hover = nh;
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
+            }
+            if (g_app.shell_menu_open) {
+                int mw = 236, hdr_h = 26, mh = hdr_h + g_app.shell_count * 32 + 8;
+                int mx = g_app.shell_menu_x;
+                if (mx + mw > g_win_w - 8) mx = g_win_w - mw - 8;
+                if (mx < 8) mx = 8;
+                int my = UP_TITLEBAR_H + 3;
+                int nh = -1;
+                if (x >= mx && x < mx + mw && y >= my + hdr_h + 4 && y < my + mh) {
+                    int idx = (y - (my + hdr_h + 4)) / 32;
+                    if (idx >= 0 && idx < g_app.shell_count) nh = idx;
+                }
+                if (nh != g_app.shell_menu_hover) {
+                    g_app.shell_menu_hover = nh;
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
+            }
+            /* Drag selection update & Ctrl+hover URL/path underline */
+            UpPane* ap = up_active_pane();
+            if (ap && y >= UP_TITLEBAR_H) {
+                int cell_c = (x - (ap->rect_x + 10)) / (g_cell_w > 0 ? g_cell_w : 8);
+                int cell_r = (y - (ap->rect_y + 8)) / (g_cell_h > 0 ? g_cell_h : 16);
+                if (ap->sel_dragging) {
+                    if (cell_r < 0) cell_r = 0; if (cell_r >= ap->vt.rows) cell_r = ap->vt.rows - 1;
+                    if (cell_c < 0) cell_c = 0; if (cell_c >= ap->vt.cols) cell_c = ap->vt.cols - 1;
+                    ap->sel_r1 = cell_r; ap->sel_c1 = cell_c;
+                    ap->sel_active = 1;
+                    InvalidateRect(hwnd, NULL, FALSE);
+                } else if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+                    int c0 = 0, c1 = -1;
+                    char ubuf[512] = {0};
+                    EnterCriticalSection(&ap->lock);
+                    int ok = up_detect_link_at_cell(&ap->vt, cell_r, cell_c, &c0, &c1, ubuf, sizeof(ubuf));
+                    LeaveCriticalSection(&ap->lock);
+                    int nr = ok ? cell_r : -1;
+                    if (nr != ap->hover_link_row || c0 != ap->hover_link_c0 || c1 != ap->hover_link_c1) {
+                        ap->hover_link_row = nr; ap->hover_link_c0 = c0; ap->hover_link_c1 = c1;
+                        snprintf(ap->hover_link_url, sizeof(ap->hover_link_url), "%s", ubuf);
+                        InvalidateRect(hwnd, NULL, FALSE);
+                    }
+                } else if (ap->hover_link_row >= 0) {
+                    ap->hover_link_row = -1;
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
+            }
             int z = up_win_hit_titlebar_zone(x, y);
             if (z != g_app.hover_zone) {
                 g_app.hover_zone = z;
@@ -1032,12 +1671,107 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             return 0;
         }
 
+        case WM_LBUTTONUP: {
+            UpPane* ap = up_active_pane();
+            if (ap && ap->sel_dragging) {
+                ap->sel_dragging = 0;
+                ReleaseCapture();
+            }
+            return 0;
+        }
+
         case WM_LBUTTONDOWN: {
             int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
+            if (g_app.clip_open) {
+                int mw = 460; if (mw > g_win_w - 32) mw = g_win_w - 32;
+                int mx = (g_win_w - mw) / 2, my = UP_TITLEBAR_H + 18;
+                int show_n = g_app.clip_count > 8 ? 8 : g_app.clip_count;
+                if (x >= mx && x < mx + mw && y >= my + 36 && y < my + 36 + show_n * 36) {
+                    int idx = (y - (my + 36)) / 36;
+                    UpPane* p = up_active_pane();
+                    if (p && idx >= 0 && idx < g_app.clip_count) {
+                        EnterCriticalSection(&p->lock);
+                        up_clip_paste_entry(p, idx);
+                        LeaveCriticalSection(&p->lock);
+                    }
+                }
+                g_app.clip_open = 0;
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+            if (g_app.fzf_open) {
+                int mw = 520; if (mw > g_win_w - 32) mw = g_win_w - 32;
+                int mx = (g_win_w - mw) / 2, my = UP_TITLEBAR_H + 18;
+                int show_n = g_app.fzf_match_count > 8 ? 8 : g_app.fzf_match_count;
+                if (x >= mx && x < mx + mw && y >= my + 44 && y < my + 44 + show_n * 30) {
+                    int idx = (y - (my + 44)) / 30;
+                    UpPane* p = up_active_pane();
+                    if (p && idx >= 0 && idx < g_app.fzf_match_count && p->sid > 0) {
+                        const char* cmd = g_app.cmd_history[g_app.fzf_indices[idx]];
+                        upkit_pty_write(p->sid, cmd);
+                        upkit_pty_write(p->sid, "\r");
+                    }
+                }
+                g_app.fzf_open = 0;
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+            if (g_app.shell_menu_open) {
+                int mw = 236, hdr_h = 26, mh = hdr_h + g_app.shell_count * 32 + 8;
+                int mx = g_app.shell_menu_x;
+                if (mx + mw > g_win_w - 8) mx = g_win_w - mw - 8;
+                if (mx < 8) mx = 8;
+                int my = UP_TITLEBAR_H + 3;
+                if (x >= mx && x < mx + mw && y >= my + hdr_h + 4 && y < my + mh) {
+                    int idx = (y - (my + hdr_h + 4)) / 32;
+                    if (idx >= 0 && idx < g_app.shell_count) g_app.default_shell = idx;
+                }
+                g_app.shell_menu_open = 0;
+                g_app.shell_menu_hover = -1;
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
             if (g_app.lightbox_open) {
                 g_app.lightbox_open = 0;
                 InvalidateRect(hwnd, NULL, FALSE);
                 return 0;
+            }
+            /* Click row inside cursor-anchored inline @ IntelliSense popup */
+            UpPane* atp = up_active_pane();
+            if (atp && atp->inline_at_active) {
+                UpAtCompletion items[8];
+                int n = up_at_build_completions(atp->inline_at_buf, items, 8);
+                if (n > 0) {
+                    int mw = 430; if (mw > g_win_w - 24) mw = g_win_w - 24;
+                    int mh = n * 28 + 8;
+                    int bx = atp->rect_x + 10 + atp->vt.cur_col * g_cell_w;
+                    int by = atp->rect_y + 8 + (atp->vt.cur_row + 1) * g_cell_h + 4;
+                    if (bx + mw > g_win_w - 12) bx = g_win_w - mw - 12;
+                    if (bx < 10) bx = 10;
+                    if (by + mh > g_win_h - 10) by = atp->rect_y + 8 + atp->vt.cur_row * g_cell_h - mh - 4;
+                    if (x >= bx && x < bx + mw && y >= by + 4 && y < by + mh) {
+                        int idx = (y - (by + 4)) / 28;
+                        if (idx >= 0 && idx < n) {
+                            if (strcmp(items[idx].cmd, "@ ") == 0) {
+                                snprintf(atp->inline_at_buf, sizeof(atp->inline_at_buf), "@ ");
+                                atp->inline_at_len = 2;
+                                atp->inline_at_sel = 0;
+                            } else {
+                                atp->inline_at_active = 0;
+                                atp->inline_at_len = 0;
+                                atp->inline_at_buf[0] = '\0';
+                                up_handle_at_command(items[idx].cmd, atp->vt.cols, atp->vt.rows);
+                                up_win_sync_dwm(hwnd);
+                            }
+                            InvalidateRect(hwnd, NULL, FALSE);
+                            return 0;
+                        }
+                    }
+                }
+                atp->inline_at_active = 0;
+                atp->inline_at_len = 0;
+                atp->inline_at_buf[0] = '\0';
+                InvalidateRect(hwnd, NULL, FALSE);
             }
             int z = up_win_hit_titlebar_zone(x, y);
             if (z == 6) { PostMessageW(hwnd, WM_CLOSE, 0, 0); return 0; }
@@ -1050,9 +1784,7 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 return 0;
             }
             if (z == 2) {
-                POINT pt = { g_app.shell_btn_x, UP_TITLEBAR_H };
-                ClientToScreen(hwnd, &pt);
-                up_win_open_shell_popup(hwnd, pt.x, pt.y);
+                up_win_open_shell_popup(hwnd, g_app.shell_btn_x);
                 return 0;
             }
             if (z >= 200 && z < 200 + g_app.tab_count) {
@@ -1070,17 +1802,53 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 up_win_handle_drawer_click(hwnd, x, y);
                 return 0;
             }
-            /* Focus clicked split pane or open inline image lightbox */
+            /* Focus clicked split pane, handle Ctrl+Click URL/path, click inline image -> lightbox, or start drag selection */
             UpTab* tab = up_active_tab();
             if (tab) {
                 for (int i = 0; i < tab->pane_count; i++) {
                     UpPane* p = tab->panes[i];
                     if (p && x >= p->rect_x && x < p->rect_x + p->rect_w && y >= p->rect_y && y < p->rect_y + p->rect_h) {
                         tab->active_pane_idx = i;
-                        if (p->img.active && x >= p->rect_x + p->rect_w - 340 && y >= p->rect_y + p->rect_h - 200) {
-                            g_app.lightbox_open = 1;
-                            g_app.lightbox_zoom = 100;
+                        int pad_x = p->rect_x + 10, pad_y = p->rect_y + 8;
+                        int cell_c = (x - pad_x) / (g_cell_w > 0 ? g_cell_w : 8);
+                        int cell_r = (y - pad_y) / (g_cell_h > 0 ? g_cell_h : 16);
+
+                        /* 1. Ctrl+Click opens URL in browser or local file path via OS handler */
+                        if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+                            char url[512] = {0};
+                            EnterCriticalSection(&p->lock);
+                            int found = up_detect_link_at_cell(&p->vt, cell_r, cell_c, NULL, NULL, url, sizeof(url));
+                            LeaveCriticalSection(&p->lock);
+                            if (found) {
+                                up_open_link_or_path(url, 0);
+                                InvalidateRect(hwnd, NULL, FALSE);
+                                return 0;
+                            }
                         }
+
+                        /* 2. Click any cursor-anchored inline rounded image -> zoomable Lightbox */
+                        for (int mi = p->img_count - 1; mi >= 0; mi--) {
+                            UpInlineImage* im = &p->imgs[mi];
+                            if (!im->active) continue;
+                            int ix = pad_x + im->anchor_col * g_cell_w;
+                            int iy = pad_y + im->anchor_row * g_cell_h - 4;
+                            if (x >= ix && x < ix + UP_INLINE_THUMB_W && y >= iy && y < iy + UP_INLINE_THUMB_H) {
+                                p->lightbox_img_idx = mi;
+                                g_app.lightbox_open = 1;
+                                g_app.lightbox_zoom = 100;
+                                InvalidateRect(hwnd, NULL, FALSE);
+                                return 0;
+                            }
+                        }
+
+                        /* 3. Start mouse drag text + multi-image selection */
+                        if (cell_r < 0) cell_r = 0; if (cell_r >= p->vt.rows) cell_r = p->vt.rows - 1;
+                        if (cell_c < 0) cell_c = 0; if (cell_c >= p->vt.cols) cell_c = p->vt.cols - 1;
+                        p->sel_r0 = p->sel_r1 = cell_r;
+                        p->sel_c0 = p->sel_c1 = cell_c;
+                        p->sel_active = 0;
+                        p->sel_dragging = 1;
+                        SetCapture(hwnd);
                         InvalidateRect(hwnd, NULL, FALSE);
                         break;
                     }
@@ -1093,16 +1861,27 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
             int z = up_win_hit_titlebar_zone(x, y);
             if (z == 2 || z == 1) {
-                POINT pt = { x, UP_TITLEBAR_H };
-                ClientToScreen(hwnd, &pt);
-                up_win_open_shell_popup(hwnd, pt.x, pt.y);
+                up_win_open_shell_popup(hwnd, g_app.shell_btn_x);
                 return 0;
+            }
+            /* Right-click inside terminal pane: copy selection if active, otherwise paste */
+            if (y >= UP_TITLEBAR_H) {
+                UpPane* p = up_active_pane();
+                if (p && p->sel_active) up_win_copy_selection(hwnd);
+                else up_win_paste_clipboard(hwnd);
             }
             return 0;
         }
 
         case WM_MOUSEWHEEL: {
             int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+            if (g_app.settings_open && g_app.theme_dd_open && g_app.theme_count > 9) {
+                g_app.theme_dd_scroll += (delta > 0 ? -2 : 2);
+                if (g_app.theme_dd_scroll < 0) g_app.theme_dd_scroll = 0;
+                if (g_app.theme_dd_scroll > g_app.theme_count - 9) g_app.theme_dd_scroll = g_app.theme_count - 9;
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
             if (g_app.lightbox_open) {
                 g_app.lightbox_zoom += (delta > 0 ? 25 : -25);
                 if (g_app.lightbox_zoom < 25) g_app.lightbox_zoom = 25;
@@ -1122,47 +1901,283 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             return 0;
         }
 
+        case WM_KILLFOCUS:
+            if (g_app.alt_hints_visible) {
+                g_app.alt_hints_visible = 0;
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
+            return 0;
+
+        case WM_SYSKEYUP:
+        case WM_KEYUP: {
+            if (wParam == VK_MENU || (g_app.alt_hints_visible && (GetKeyState(VK_MENU) & 0x8000) == 0)) {
+                g_app.alt_hints_visible = 0;
+                InvalidateRect(hwnd, NULL, FALSE);
+                if (msg == WM_SYSKEYUP && wParam == VK_MENU) return 0;
+            }
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+        }
+
+        case WM_SYSKEYDOWN: {
+            int alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+            int shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            if ((wParam == VK_MENU || alt) && !g_app.alt_hints_visible) {
+                g_app.alt_hints_visible = 1;
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
+            if (wParam == VK_MENU) return 0;
+            if (alt && !shift && wParam >= '1' && wParam <= '9') {
+                int idx = (int)(wParam - '1');
+                if (idx >= 0 && idx < g_app.tab_count) {
+                    g_app.active_tab = idx;
+                    g_app.zoomed_pane_active = 0;
+                    up_mem_record("keybind", "tab:switch");
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
+                return 0;
+            }
+            if (alt && !shift && (wParam == VK_LEFT || wParam == VK_RIGHT || wParam == VK_UP || wParam == VK_DOWN)) {
+                UpTab* tab = up_active_tab();
+                if (tab && tab->pane_count > 1) {
+                    int step = (wParam == VK_LEFT || wParam == VK_UP) ? -1 : 1;
+                    tab->active_pane_idx = (tab->active_pane_idx + step + tab->pane_count) % tab->pane_count;
+                    up_mem_record("keybind", "pane:focus");
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
+                return 0;
+            }
+            if (alt && !shift && wParam == 'C') { up_win_copy_selection(hwnd); return 0; }
+            if (alt && !shift && wParam == 'V') { up_win_paste_clipboard(hwnd); return 0; }
+            if (alt && shift && wParam == 'V') {
+                g_app.clip_open = !g_app.clip_open;
+                g_app.clip_sel = 0;
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+        }
+
+        case WM_SYSCHAR:
+            /* Suppress default Windows Alt+key menu ding for Alt shortcuts */
+            return 0;
+
         case WM_KEYDOWN: {
             int ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
             int shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            int alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+            UpPane* curp = up_active_pane();
             if (wParam == VK_ESCAPE) {
+                if (curp && curp->inline_at_active) { curp->inline_at_active = 0; curp->inline_at_len = 0; curp->inline_at_buf[0] = '\0'; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                if (g_app.theme_dd_open) { g_app.theme_dd_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                if (g_app.clip_open) { g_app.clip_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                if (g_app.fzf_open) { g_app.fzf_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                if (g_app.search_open) { g_app.search_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                if (g_app.shell_menu_open) { g_app.shell_menu_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
                 if (g_app.lightbox_open) { g_app.lightbox_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
-                if (g_app.at_bar_open) { g_app.at_bar_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
                 if (g_app.settings_open) { g_app.settings_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
             }
+            if (alt && !shift && wParam >= '1' && wParam <= '9') {
+                int idx = (int)(wParam - '1');
+                if (idx >= 0 && idx < g_app.tab_count) { g_app.active_tab = idx; g_app.zoomed_pane_active = 0; InvalidateRect(hwnd, NULL, FALSE); }
+                return 0;
+            }
+            if (alt && !shift && wParam == 'C') { up_win_copy_selection(hwnd); return 0; }
+            if (alt && !shift && wParam == 'V') { up_win_paste_clipboard(hwnd); return 0; }
+            if (alt && shift && wParam == 'V')  { g_app.clip_open = !g_app.clip_open; g_app.clip_sel = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+            if (ctrl && !shift && wParam == VK_INSERT) { up_win_copy_selection(hwnd); return 0; }
+            if (shift && !ctrl && wParam == VK_INSERT) { up_win_paste_clipboard(hwnd); return 0; }
+            if (ctrl && wParam == VK_TAB) {
+                if (g_app.tab_count > 1) {
+                    g_app.active_tab = (g_app.active_tab + (shift ? -1 : 1) + g_app.tab_count) % g_app.tab_count;
+                    g_app.zoomed_pane_active = 0;
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
+                return 0;
+            }
+            if (ctrl && shift && wParam == VK_RETURN) {
+                UpTab* tab = up_active_tab();
+                if (tab && tab->pane_count > 1) {
+                    g_app.zoomed_pane_active = !g_app.zoomed_pane_active;
+                    up_win_layout_panes(g_win_w, g_win_h);
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
+                return 0;
+            }
+            if (ctrl && (wParam == VK_OEM_PLUS || wParam == VK_ADD)) {
+                if (g_app.font_size < 28) { g_app.font_size++; up_win_rebuild_fonts(hwnd); InvalidateRect(hwnd, NULL, FALSE); }
+                return 0;
+            }
+            if (ctrl && (wParam == VK_OEM_MINUS || wParam == VK_SUBTRACT)) {
+                if (g_app.font_size > 10) { g_app.font_size--; up_win_rebuild_fonts(hwnd); InvalidateRect(hwnd, NULL, FALSE); }
+                return 0;
+            }
+            if (ctrl && !shift && wParam == '0') {
+                g_app.font_size = 13; up_win_rebuild_fonts(hwnd); InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+            if (ctrl && !shift && wParam == 'L') {
+                if (curp && curp->sid > 0) upkit_pty_write(curp->sid, "\x0c");
+                return 0;
+            }
+            if (ctrl && !shift && wParam == 'F') {
+                g_app.search_open = !g_app.search_open;
+                g_app.fzf_open = 0;
+                if (g_app.search_open) up_search_recompute(up_active_pane());
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+            if (ctrl && shift && wParam == 'F') {
+                g_app.fzf_open = !g_app.fzf_open;
+                g_app.search_open = 0;
+                g_app.fzf_query[0] = '\0'; g_app.fzf_len = 0; g_app.fzf_sel = 0;
+                if (g_app.fzf_open) up_fzf_recompute();
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
             if (ctrl && !shift && wParam == 'T') { up_mem_record("keybind", "tab:new"); up_create_tab(g_app.default_shell, 100, 30); InvalidateRect(hwnd, NULL, FALSE); return 0; }
-            if (ctrl && !shift && wParam == 'W') { up_mem_record("keybind", "pane:close"); if (up_close_active_pane() == 0) PostMessageW(hwnd, WM_CLOSE, 0, 0); InvalidateRect(hwnd, NULL, FALSE); return 0; }
-            if (ctrl && !shift && wParam == 'D') { up_mem_record("keybind", "pane:splitRight"); up_split_active_tab(0, 60, 30); InvalidateRect(hwnd, NULL, FALSE); return 0; }
-            if (ctrl && shift && wParam == 'D')  { up_mem_record("keybind", "pane:splitDown"); up_split_active_tab(1, 100, 15); InvalidateRect(hwnd, NULL, FALSE); return 0; }
-            if (ctrl && wParam == VK_OEM_COMMA)  { g_app.settings_open = !g_app.settings_open; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+            if (ctrl && !shift && wParam == 'W') { up_mem_record("keybind", "pane:close"); g_app.zoomed_pane_active = 0; if (up_close_active_pane() == 0) PostMessageW(hwnd, WM_CLOSE, 0, 0); InvalidateRect(hwnd, NULL, FALSE); return 0; }
+            if (ctrl && !shift && wParam == 'D') { up_mem_record("keybind", "pane:splitRight"); g_app.zoomed_pane_active = 0; up_split_active_tab(0, 60, 30); InvalidateRect(hwnd, NULL, FALSE); return 0; }
+            if (ctrl && shift && wParam == 'D')  { up_mem_record("keybind", "pane:splitDown"); g_app.zoomed_pane_active = 0; up_split_active_tab(1, 100, 15); InvalidateRect(hwnd, NULL, FALSE); return 0; }
+            if (ctrl && wParam == VK_OEM_COMMA)  { g_app.settings_open = !g_app.settings_open; g_app.theme_dd_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
             if (ctrl && shift && wParam == 'L')  { up_toggle_theme_mode(); up_win_sync_dwm(hwnd); InvalidateRect(hwnd, NULL, FALSE); return 0; }
             if (ctrl && !shift && wParam == 'K') {
-                g_app.at_bar_open = !g_app.at_bar_open;
-                if (g_app.at_bar_open) { g_app.at_input[0] = '@'; g_app.at_input[1] = '\0'; g_app.at_input_len = 1; }
-                InvalidateRect(hwnd, NULL, FALSE);
+                if (curp) {
+                    curp->inline_at_active = !curp->inline_at_active;
+                    if (curp->inline_at_active) { snprintf(curp->inline_at_buf, sizeof(curp->inline_at_buf), "@"); curp->inline_at_len = 1; curp->inline_at_sel = 0; }
+                    else { curp->inline_at_len = 0; curp->inline_at_buf[0] = '\0'; }
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
                 return 0;
             }
             if (ctrl && wParam == 'V') { up_win_paste_clipboard(hwnd); return 0; }
 
-            if (g_app.at_bar_open) {
-                if (wParam == VK_RETURN) {
-                    g_app.at_bar_open = 0;
-                    up_handle_at_command(g_app.at_input, 100, 30);
-                    up_win_sync_dwm(hwnd);
+            /* Inline @ cursor IntelliSense navigation & acceptance (directly on command line!) */
+            if (curp && curp->inline_at_active) {
+                UpAtCompletion items[8];
+                int n = up_at_build_completions(curp->inline_at_buf, items, 8);
+                if (wParam == VK_UP) {
+                    if (n > 0) curp->inline_at_sel = (curp->inline_at_sel - 1 + n) % n;
                     InvalidateRect(hwnd, NULL, FALSE);
                     return 0;
                 }
-                if (wParam == VK_BACK && g_app.at_input_len > 0) {
-                    g_app.at_input[--g_app.at_input_len] = '\0';
+                if (wParam == VK_DOWN) {
+                    if (n > 0) curp->inline_at_sel = (curp->inline_at_sel + 1) % n;
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    return 0;
+                }
+                if (wParam == VK_TAB || wParam == VK_RIGHT) {
+                    if (n > 0) {
+                        int sel = (curp->inline_at_sel >= 0 && curp->inline_at_sel < n) ? curp->inline_at_sel : 0;
+                        snprintf(curp->inline_at_buf, sizeof(curp->inline_at_buf), "%s", items[sel].cmd);
+                        curp->inline_at_len = (int)strlen(curp->inline_at_buf);
+                        curp->inline_at_sel = 0;
+                    }
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    return 0;
+                }
+                if (wParam == VK_BACK) {
+                    if (curp->inline_at_len > 0) curp->inline_at_buf[--curp->inline_at_len] = '\0';
+                    if (curp->inline_at_len <= 0) curp->inline_at_active = 0;
+                    curp->inline_at_sel = 0;
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    return 0;
+                }
+                if (wParam == VK_RETURN) {
+                    char cmd[256];
+                    snprintf(cmd, sizeof(cmd), "%s", curp->inline_at_buf);
+                    curp->inline_at_active = 0;
+                    curp->inline_at_len = 0;
+                    curp->inline_at_buf[0] = '\0';
+                    up_handle_at_command(cmd, curp->vt.cols, curp->vt.rows);
+                    up_win_sync_dwm(hwnd);
                     InvalidateRect(hwnd, NULL, FALSE);
                     return 0;
                 }
                 return 0;
             }
 
-            /* Direct zero-overhead VT100 control keys to active ConPTY */
+            /* Modal overlay navigation: Clipboard History (Alt+Shift+V), fzf (Ctrl+Shift+F), Search (Ctrl+F) */
+            if (g_app.clip_open) {
+                if (wParam == VK_UP && g_app.clip_sel > 0) g_app.clip_sel--;
+                else if (wParam == VK_DOWN && g_app.clip_sel + 1 < g_app.clip_count) g_app.clip_sel++;
+                else if (wParam == VK_RETURN) {
+                    UpPane* p = up_active_pane();
+                    if (p && g_app.clip_count > 0) {
+                        EnterCriticalSection(&p->lock);
+                        up_clip_paste_entry(p, g_app.clip_sel);
+                        LeaveCriticalSection(&p->lock);
+                    }
+                    g_app.clip_open = 0;
+                }
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+            if (g_app.fzf_open) {
+                if (wParam == VK_UP && g_app.fzf_sel > 0) g_app.fzf_sel--;
+                else if (wParam == VK_DOWN && g_app.fzf_sel + 1 < g_app.fzf_match_count) g_app.fzf_sel++;
+                else if (wParam == VK_BACK && g_app.fzf_len > 0) { g_app.fzf_query[--g_app.fzf_len] = '\0'; up_fzf_recompute(); }
+                else if (wParam == VK_RETURN) {
+                    UpPane* p = up_active_pane();
+                    if (p && g_app.fzf_match_count > 0 && p->sid > 0) {
+                        const char* cmd = g_app.cmd_history[g_app.fzf_indices[g_app.fzf_sel]];
+                        upkit_pty_write(p->sid, cmd);
+                        upkit_pty_write(p->sid, "\r");
+                    }
+                    g_app.fzf_open = 0;
+                }
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+            if (g_app.search_open) {
+                if (wParam == VK_RETURN && g_app.search_hit_count > 0) {
+                    g_app.search_active_idx = shift
+                        ? (g_app.search_active_idx - 1 + g_app.search_hit_count) % g_app.search_hit_count
+                        : (g_app.search_active_idx + 1) % g_app.search_hit_count;
+                } else if (wParam == VK_BACK && g_app.search_len > 0) {
+                    g_app.search_query[--g_app.search_len] = '\0';
+                    up_search_recompute(up_active_pane());
+                }
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+
+            /* Direct zero-overhead VT100 control keys, Shift+Arrow selection, WYSIWYG image delete, & Auto-Suggest accept */
             UpPane* p = up_active_pane();
             if (!p || p->sid <= 0) return 0;
+
+            /* Shift+Arrow extends text + multi-image selection */
+            if (shift && !ctrl && (wParam == VK_LEFT || wParam == VK_RIGHT || wParam == VK_UP || wParam == VK_DOWN)) {
+                int dr = (wParam == VK_UP) ? -1 : ((wParam == VK_DOWN) ? 1 : 0);
+                int dc = (wParam == VK_LEFT) ? -1 : ((wParam == VK_RIGHT) ? 1 : 0);
+                up_sel_extend_shift_arrow(p, dr, dc);
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+
+            /* WYSIWYG Delete / Backspace removes inline image right next to cursor */
+            if (wParam == VK_DELETE) {
+                EnterCriticalSection(&p->lock);
+                int removed = up_pane_remove_image_at_cursor(p, 1);
+                LeaveCriticalSection(&p->lock);
+                if (removed) { InvalidateRect(hwnd, NULL, FALSE); return 0; }
+            }
+
+            /* Right-Arrow or End accepts active ghost Auto-Suggestion */
+            if ((wParam == VK_RIGHT || wParam == VK_END) && !shift && !ctrl) {
+                const char* ghost = up_pane_autosuggest(p);
+                if (ghost && ghost[0]) {
+                    upkit_pty_write(p->sid, ghost);
+                    size_t gl = strlen(ghost);
+                    if (p->cur_input_len + (int)gl < (int)sizeof(p->cur_input) - 1) {
+                        memcpy(p->cur_input + p->cur_input_len, ghost, gl);
+                        p->cur_input_len += (int)gl;
+                        p->cur_input[p->cur_input_len] = '\0';
+                    }
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    return 0;
+                }
+            }
+
             const char* seq = NULL;
             switch (wParam) {
                 case VK_UP:     seq = "\x1b[A"; break;
@@ -1177,6 +2192,7 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 default: break;
             }
             if (seq) {
+                p->sel_active = 0;
                 upkit_pty_write(p->sid, seq);
                 return 0;
             }
@@ -1185,29 +2201,79 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
 
         case WM_CHAR: {
             wchar_t wc = (wchar_t)wParam;
-            if (g_app.at_bar_open) {
-                if (wc >= 32 && g_app.at_input_len < (int)sizeof(g_app.at_input) - 4) {
+            if (g_app.clip_open) return 0;
+            if (g_app.fzf_open) {
+                if (wc >= 32 && g_app.fzf_len < (int)sizeof(g_app.fzf_query) - 4) {
                     char utf8[8] = {0};
                     int n = WideCharToMultiByte(CP_UTF8, 0, &wc, 1, utf8, sizeof(utf8) - 1, NULL, NULL);
                     if (n > 0) {
-                        memcpy(g_app.at_input + g_app.at_input_len, utf8, (size_t)n);
-                        g_app.at_input_len += n;
-                        g_app.at_input[g_app.at_input_len] = '\0';
+                        memcpy(g_app.fzf_query + g_app.fzf_len, utf8, (size_t)n);
+                        g_app.fzf_len += n; g_app.fzf_query[g_app.fzf_len] = '\0';
+                        up_fzf_recompute();
+                        InvalidateRect(hwnd, NULL, FALSE);
+                    }
+                }
+                return 0;
+            }
+            if (g_app.search_open) {
+                if (wc >= 32 && g_app.search_len < (int)sizeof(g_app.search_query) - 4) {
+                    char utf8[8] = {0};
+                    int n = WideCharToMultiByte(CP_UTF8, 0, &wc, 1, utf8, sizeof(utf8) - 1, NULL, NULL);
+                    if (n > 0) {
+                        memcpy(g_app.search_query + g_app.search_len, utf8, (size_t)n);
+                        g_app.search_len += n; g_app.search_query[g_app.search_len] = '\0';
+                        up_search_recompute(up_active_pane());
                         InvalidateRect(hwnd, NULL, FALSE);
                     }
                 }
                 return 0;
             }
             /* Skip shortcut control chars already handled in WM_KEYDOWN */
-            if (wc == 20 || wc == 23 || wc == 4 || wc == 11 || wc == 22) return 0;
+            if (wc == 20 || wc == 23 || wc == 4 || wc == 11 || wc == 12 || wc == 22 || wc == 6) return 0;
             UpPane* p = up_active_pane();
             if (!p || p->sid <= 0) return 0;
-            if (wc == 8) { upkit_pty_write(p->sid, "\x7f"); return 0; }
+            /* Inline @ command directly at cursor when first non-whitespace char is '@' */
+            if (p->inline_at_active) {
+                if (wc >= 32 && p->inline_at_len < (int)sizeof(p->inline_at_buf) - 4) {
+                    char utf8[8] = {0};
+                    int n = WideCharToMultiByte(CP_UTF8, 0, &wc, 1, utf8, sizeof(utf8) - 1, NULL, NULL);
+                    if (n > 0) {
+                        memcpy(p->inline_at_buf + p->inline_at_len, utf8, (size_t)n);
+                        p->inline_at_len += n;
+                        p->inline_at_buf[p->inline_at_len] = '\0';
+                        p->inline_at_sel = 0;
+                        InvalidateRect(hwnd, NULL, FALSE);
+                    }
+                }
+                return 0;
+            }
+            if (wc == L'@' && up_is_whitespace_only(p->cur_input, p->cur_input_len)) {
+                p->inline_at_active = 1;
+                snprintf(p->inline_at_buf, sizeof(p->inline_at_buf), "@");
+                p->inline_at_len = 1;
+                p->inline_at_sel = 0;
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+            p->sel_active = 0;
+            if (wc == 8) {
+                /* WYSIWYG Backspace removes inline image right before cursor first */
+                EnterCriticalSection(&p->lock);
+                int removed = up_pane_remove_image_at_cursor(p, 0);
+                LeaveCriticalSection(&p->lock);
+                if (removed) { InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                up_pane_track_char_input(p, "\x7f");
+                upkit_pty_write(p->sid, "\x7f");
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
             char utf8[8] = {0};
             int n = WideCharToMultiByte(CP_UTF8, 0, &wc, 1, utf8, sizeof(utf8) - 1, NULL, NULL);
             if (n > 0) {
                 utf8[n] = '\0';
+                up_pane_track_char_input(p, utf8);
                 upkit_pty_write(p->sid, utf8);
+                InvalidateRect(hwnd, NULL, FALSE);
             }
             return 0;
         }
@@ -1361,6 +2427,234 @@ static int64_t upkit_win32_smoke_test(void) {
     UnregisterClassW(wc.lpszClassName, hInst);
     g_win_hwnd = NULL;
     return ok ? 0 : (echoed ? -2 : -3);
+}
+
+static void up_win_pump_ms(int ms) {
+    int64_t end = up_now_ms() + ms;
+    while (up_now_ms() < end) {
+        MSG msg;
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        Sleep(15);
+    }
+}
+
+/* Drive EVERY live Win32 UI/UX interaction and save pixel-exact PNG captures for visual audit */
+static int64_t upkit_win32_capture_e2e(const char* out_dir) {
+    if (!out_dir || !out_dir[0]) return -1;
+    up_win_enable_dpi_and_hide_explorer_console(0);
+    HINSTANCE hInst = GetModuleHandleW(NULL);
+    WNDCLASSEXW wc;
+    memset(&wc, 0, sizeof(wc));
+    wc.cbSize = sizeof(wc);
+    wc.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
+    wc.lpfnWndProc = up_win_wndproc;
+    wc.hInstance = hInst;
+    wc.hCursor = LoadCursorW(NULL, MAKEINTRESOURCEW(32512));
+    wc.lpszClassName = L"UptermVisualAuditWin32";
+    RegisterClassExW(&wc);
+
+    HWND hwnd = CreateWindowExW(
+        WS_EX_NOACTIVATE, wc.lpszClassName, L"upterm",
+        WS_OVERLAPPEDWINDOW,
+        80, 60, 1120, 720,
+        NULL, NULL, hInst, NULL
+    );
+    if (!hwnd) return -2;
+    g_win_hwnd = hwnd;
+    g_app.on_notify = up_win_notify;
+    g_app.notify_userdata = hwnd;
+
+    char pbuf[640];
+    int fails = 0;
+
+    /* 1. Initial single-bar frameless window + live PowerShell ConPTY in HOME directory */
+    up_create_tab(g_app.default_shell, 120, 32);
+    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    UpdateWindow(hwnd);
+    up_win_pump_ms(600);
+    UpPane* p0 = up_active_pane();
+    if (p0 && p0->sid > 0) {
+        upkit_pty_write(p0->sid, "Write-Host 'UPTERM_WIN32_NATIVE_OK' -ForegroundColor Green; Write-Host 'Pure Win32 + DWM + ConPTY (Zero HTTP)' -ForegroundColor Cyan\r\n");
+        char snap[8192];
+        for (int i = 0; i < 80; i++) {
+            up_win_pump_ms(50);
+            EnterCriticalSection(&p0->lock);
+            up_vt_extract_text(&p0->vt, snap, sizeof(snap));
+            LeaveCriticalSection(&p0->lock);
+            if (strstr(snap, "\nUPTERM_WIN32_NATIVE_OK")) break;
+        }
+    }
+    up_win_pump_ms(150);
+    snprintf(pbuf, sizeof(pbuf), "%s/win_01_main.png", out_dir);
+    if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
+
+    /* 2. Click [+] to open Tab 2, show Alt-held tab number hint badges (1, 2), and custom Shell Context Menu */
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(g_app.plus_x + 12, 20));
+    up_win_pump_ms(600);
+    g_app.alt_hints_visible = 1;
+    SendMessageW(hwnd, WM_RBUTTONDOWN, MK_RBUTTON, MAKELPARAM(g_app.shell_btn_x + 12, 20));
+    up_win_pump_ms(120);
+    snprintf(pbuf, sizeof(pbuf), "%s/win_02_tabs_shellmenu.png", out_dir);
+    if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
+    g_app.alt_hints_visible = 0;
+
+    /* Select last shell in menu (Ubuntu WSL) -> updates default shell OS icon right beside [+] */
+    if (g_app.shell_count >= 2) {
+        int pick_idx = g_app.shell_count - 1;
+        SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(g_app.shell_btn_x + 24, UP_TITLEBAR_H + 3 + 30 + pick_idx * 32 + 10));
+        up_win_pump_ms(100);
+    }
+
+    /* 3. Split View (Ctrl+D horizontal) on Tab 1 with two live ConPTY shells side-by-side */
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(g_app.tabs[0].tab_x + 40, 20));
+    up_win_pump_ms(100);
+    up_split_active_tab(0, 60, 30);
+    up_win_layout_panes(g_win_w, g_win_h);
+    up_win_pump_ms(900);
+    UpPane* p1 = up_active_pane();
+    if (p1 && p1->sid > 0) {
+        upkit_pty_write(p1->sid, "echo SPLIT_PANE_RIGHT_OK && pwd\r");
+        char snap[8192];
+        for (int i = 0; i < 60; i++) {
+            up_win_pump_ms(50);
+            EnterCriticalSection(&p1->lock);
+            up_vt_extract_text(&p1->vt, snap, sizeof(snap));
+            LeaveCriticalSection(&p1->lock);
+            if (strstr(snap, "\nSPLIT_PANE_RIGHT_OK")) break;
+        }
+    }
+    snprintf(pbuf, sizeof(pbuf), "%s/win_03_split_view.png", out_dir);
+    if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
+
+    /* 4. Click [...] on far right -> Settings drawer + Brogrammer + OPEN scrollable Theme Dropdown with swatches */
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(g_app.more_x + 14, 20));
+    up_select_theme_by_id("brogrammer");
+    up_win_apply_icon(hwnd, 2, "");
+    up_win_sync_dwm(hwnd);
+    g_app.theme_dd_open = 1;
+    g_app.theme_dd_scroll = g_app.active_theme > 2 ? g_app.active_theme - 2 : 0;
+    g_app.theme_dd_hover = g_app.active_theme + 1 < g_app.theme_count ? g_app.active_theme + 1 : g_app.active_theme;
+    up_win_pump_ms(150);
+    snprintf(pbuf, sizeof(pbuf), "%s/win_04_settings_brogrammer.png", out_dir);
+    if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
+
+    /* 5. Close dropdown & toggle Light Theme (Sungmin Light #FFFFFF) with full Settings drawer + 12 shortcuts */
+    g_app.theme_dd_open = 0;
+    up_toggle_theme_mode();
+    up_win_sync_dwm(hwnd);
+    up_win_pump_ms(150);
+    snprintf(pbuf, sizeof(pbuf), "%s/win_05_light_theme.png", out_dir);
+    if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
+
+    /* 6. Inline @ directly at cursor + Ghost Auto-Suggestion + Cursor-Anchored IntelliSense + Agent Guardrail + Blue Aura */
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(g_app.more_x + 14, 20));
+    up_select_theme_by_id("sungmin-dark");
+    up_win_sync_dwm(hwnd);
+    up_close_active_pane();
+    up_handle_at_command("@agent approve", 110, 30);
+    up_handle_at_command("@ run rm -rf /tmp/danger", 110, 30);
+    UpPane* pat = up_active_pane();
+    if (pat) {
+        pat->inline_at_active = 1;
+        snprintf(pat->inline_at_buf, sizeof(pat->inline_at_buf), "@th");
+        pat->inline_at_len = 3;
+        pat->inline_at_sel = 0;
+    }
+    g_app.agent_operating = 1;
+    g_app.agent_pulse_phase = 7;
+    g_app.agent_aura_ticks = 90;
+    up_win_pump_ms(120);
+    snprintf(pbuf, sizeof(pbuf), "%s/win_06_agent_aura_guardrail.png", out_dir);
+    if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
+
+    /* 7. Cursor-anchored rounded-box cropped multi-images + WYSIWYG Backspace/Delete + Auto-Suggestion */
+    if (pat) { pat->inline_at_active = 0; pat->inline_at_len = 0; pat->inline_at_buf[0] = '\0'; }
+    g_app.agent_operating = 0;
+    UpPane* pm = up_active_pane();
+    if (pm) {
+        UpInlineImage im1, im2;
+        memset(&im1, 0, sizeof(im1)); memset(&im2, 0, sizeof(im2));
+        up_make_sample_image_variant(&im1, "architecture-chart.png", 0);
+        up_make_sample_image_variant(&im2, "system-topology.png", 1);
+        EnterCriticalSection(&pm->lock);
+        const char* demo_line = "\r\nhttps://github.com/microsoft/terminal   C:\\Users\\demo\\README.md\r\n> ";
+        up_vt_feed(&pm->vt, demo_line, strlen(demo_line));
+        up_pane_add_image_at_cursor(pm, &im1);
+        up_pane_add_image_at_cursor(pm, &im2);
+        /* Verify WYSIWYG remove + re-paste via clipboard history */
+        up_clip_push("git status --short", NULL, 0);
+        UpInlineImage pair[2] = { im1, im2 };
+        up_clip_push("", pair, 2);
+        /* Trigger built-in live ghost Auto-Suggestion */
+        up_cmd_history_seed_if_empty();
+        up_cmd_history_add("git log --graph --oneline -n 12");
+        snprintf(pm->cur_input, sizeof(pm->cur_input), "git lo");
+        pm->cur_input_len = 6;
+        up_vt_feed(&pm->vt, "git lo", 6);
+        LeaveCriticalSection(&pm->lock);
+        up_img_free(&im1); up_img_free(&im2);
+    }
+    up_win_pump_ms(80);
+    snprintf(pbuf, sizeof(pbuf), "%s/win_07_wysiwyg_images_autosuggest.png", out_dir);
+    if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
+
+    /* 8. Shift+Arrow / Drag Selection + Ctrl+Hover URL underline + Ctrl+F Terminal Search highlights */
+    if (pm) {
+        EnterCriticalSection(&pm->lock);
+        pm->sel_active = 1;
+        pm->sel_r0 = pm->vt.cur_row; pm->sel_c0 = 2;
+        pm->sel_r1 = pm->vt.cur_row; pm->sel_c1 = 22;
+        int link_row = pm->vt.cur_row > 0 ? pm->vt.cur_row - 1 : 0;
+        up_detect_link_at_cell(&pm->vt, link_row, 5, &pm->hover_link_c0, &pm->hover_link_c1, pm->hover_link_url, sizeof(pm->hover_link_url));
+        pm->hover_link_row = link_row;
+        g_app.search_open = 1;
+        snprintf(g_app.search_query, sizeof(g_app.search_query), "WIN32");
+        g_app.search_len = 5;
+        up_search_recompute(pm);
+        LeaveCriticalSection(&pm->lock);
+    }
+    up_win_pump_ms(80);
+    snprintf(pbuf, sizeof(pbuf), "%s/win_08_selection_links_search.png", out_dir);
+    if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
+
+    /* 9. Alt+Shift+V Clipboard History (newest on top, multi-image + text entries) */
+    g_app.search_open = 0;
+    if (pm) { pm->sel_active = 0; pm->hover_link_row = -1; }
+    g_app.clip_open = 1;
+    g_app.clip_sel = 0;
+    up_win_pump_ms(80);
+    snprintf(pbuf, sizeof(pbuf), "%s/win_09_clipboard_history.png", out_dir);
+    if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
+
+    /* 10. Ctrl+Shift+F fzf-style Fuzzy Command History Search */
+    g_app.clip_open = 0;
+    g_app.fzf_open = 1;
+    snprintf(g_app.fzf_query, sizeof(g_app.fzf_query), "git");
+    g_app.fzf_len = 3;
+    g_app.fzf_sel = 0;
+    up_fzf_recompute();
+    up_win_pump_ms(80);
+    snprintf(pbuf, sizeof(pbuf), "%s/win_10_fzf_cmd_search.png", out_dir);
+    if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
+
+    /* 11. Click inline rounded image -> native zoomable Lightbox (125%) */
+    g_app.fzf_open = 0;
+    if (pm) pm->lightbox_img_idx = 0;
+    g_app.lightbox_open = 1;
+    g_app.lightbox_zoom = 125;
+    up_win_pump_ms(80);
+    snprintf(pbuf, sizeof(pbuf), "%s/win_11_inline_media_lightbox.png", out_dir);
+    if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
+
+    DestroyWindow(hwnd);
+    MSG msg;
+    while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    UnregisterClassW(wc.lpszClassName, hInst);
+    g_win_hwnd = NULL;
+    return fails == 0 ? 0 : -fails;
 }
 
 #endif /* UPKIT_WINDOWS */

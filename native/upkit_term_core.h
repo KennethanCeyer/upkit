@@ -91,13 +91,35 @@ typedef struct {
     char title[128];
 } UpVt;
 
+#define UP_MAX_INLINE_IMGS 12
+#define UP_MAX_CLIP_HIST   32
+#define UP_MAX_CLIP_IMGS   4
+#define UP_MAX_CMD_HIST    128
+#define UP_MAX_SEARCH_HITS 256
+
 typedef struct {
     int active;
     int width;
     int height;
+    int anchor_row;
+    int anchor_col;
     uint32_t* bgra;
     char caption[128];
 } UpInlineImage;
+
+typedef struct {
+    int row;
+    int col_start;
+    int col_end;
+} UpSearchHit;
+
+typedef struct {
+    int in_use;
+    char text[2048];
+    int img_count;
+    UpInlineImage imgs[UP_MAX_CLIP_IMGS];
+    char time_label[16];
+} UpClipEntry;
 
 typedef struct {
     int in_use;
@@ -106,7 +128,25 @@ typedef struct {
     int icon_kind;
     int64_t sid;
     UpVt vt;
-    UpInlineImage img;
+    UpInlineImage imgs[UP_MAX_INLINE_IMGS];
+    int img_count;
+    int lightbox_img_idx;
+    /* Selection (drag or Shift+Arrows) */
+    int sel_active;
+    int sel_dragging;
+    int sel_r0, sel_c0, sel_r1, sel_c1;
+    /* Live typed line buffer for built-in autosuggestion, inline @ commands, & command history */
+    char cur_input[256];
+    int cur_input_len;
+    int inline_at_active;
+    char inline_at_buf[256];
+    int inline_at_len;
+    int inline_at_sel;
+    /* Ctrl+hover URL / file path highlight */
+    int hover_link_row;
+    int hover_link_c0;
+    int hover_link_c1;
+    char hover_link_url[512];
     int rect_x, rect_y, rect_w, rect_h;
     int reader_stop;
 #if defined(UPKIT_WINDOWS)
@@ -147,13 +187,47 @@ typedef struct {
     int font_size;
     int app_icon_preset; /* 0=up-mark, 1=terminal-box, 2=window, 3=ubuntu */
     char custom_icon_path[512];
+    char initial_cwd[512];
 
     int settings_open;
+    int theme_dd_open;
+    int theme_dd_scroll;
+    int theme_dd_hover;
+    int alt_hints_visible;
+    int zoomed_pane_active;
+    int shell_menu_open;
+    int shell_menu_x;
+    int shell_menu_hover;
     int at_bar_open;
     char at_input[512];
     int at_input_len;
     int lightbox_open;
     int lightbox_zoom; /* 25..400 */
+
+    /* Clipboard History (Alt+Shift+V, newest at index 0) */
+    UpClipEntry clip_history[UP_MAX_CLIP_HIST];
+    int clip_count;
+    int clip_open;
+    int clip_sel;
+
+    /* Terminal Search (Ctrl+F) */
+    int search_open;
+    char search_query[128];
+    int search_len;
+    UpSearchHit search_hits[UP_MAX_SEARCH_HITS];
+    int search_hit_count;
+    int search_active_idx;
+
+    /* fzf-style Fuzzy Command History Search (Ctrl+Shift+F) + Auto-suggestion */
+    char cmd_history[UP_MAX_CMD_HIST][256];
+    int cmd_hist_count;
+    int fzf_open;
+    char fzf_query[128];
+    int fzf_len;
+    int fzf_indices[UP_MAX_CMD_HIST];
+    int fzf_match_count;
+    int fzf_sel;
+    char last_opened_link[512];
 
     /* Local LLM agent + ephemeral 5s session context */
     int agent_ready;
@@ -642,6 +716,26 @@ static void* up_pane_reader(void* arg) {
 }
 #endif
 
+static void up_resolve_home_dir(char* out, size_t cap) {
+    if (!out || cap == 0) return;
+    out[0] = '\0';
+#if defined(UPKIT_WINDOWS)
+    DWORD n = GetEnvironmentVariableA("USERPROFILE", out, (DWORD)cap);
+    if (n > 0 && n < cap) return;
+    char drv[16] = {0}, hp[480] = {0};
+    if (GetEnvironmentVariableA("HOMEDRIVE", drv, sizeof(drv)) > 0 &&
+        GetEnvironmentVariableA("HOMEPATH", hp, sizeof(hp)) > 0) {
+        snprintf(out, cap, "%s%s", drv, hp);
+        return;
+    }
+    snprintf(out, cap, "C:\\");
+#else
+    const char* h = getenv("HOME");
+    if (h && h[0]) { snprintf(out, cap, "%s", h); return; }
+    snprintf(out, cap, "/");
+#endif
+}
+
 static UpPane* up_pane_create(int shell_idx, int cols, int rows) {
     UpPane* p = (UpPane*)calloc(1, sizeof(UpPane));
     if (!p) return NULL;
@@ -660,7 +754,20 @@ static UpPane* up_pane_create(int shell_idx, int cols, int rows) {
     p->icon_kind = icon;
     up_vt_init(&p->vt, cols, rows, t->term_fg, t->term_bg);
     snprintf(p->vt.title, sizeof(p->vt.title), "%s", title);
-    p->sid = upkit_pty_spawn(cmd, "");
+
+    char start_cwd[512];
+    if (g_app.initial_cwd[0]) snprintf(start_cwd, sizeof(start_cwd), "%s", g_app.initial_cwd);
+    else up_resolve_home_dir(start_cwd, sizeof(start_cwd));
+
+    char launch_cmd[600];
+    snprintf(launch_cmd, sizeof(launch_cmd), "%s", cmd);
+#if defined(UPKIT_WINDOWS)
+    /* When launching WSL without an explicit custom CWD, start in Linux home (~) */
+    if (!g_app.initial_cwd[0] && (strcmp(launch_cmd, "wsl.exe") == 0 || strstr(launch_cmd, "wsl.exe") != NULL) && !strstr(launch_cmd, " ~")) {
+        snprintf(launch_cmd, sizeof(launch_cmd), "%s ~", cmd);
+    }
+#endif
+    p->sid = upkit_pty_spawn(launch_cmd, start_cwd);
     if (p->sid > 0) upkit_pty_resize(p->sid, cols, rows);
 #if defined(UPKIT_WINDOWS)
     InitializeCriticalSection(&p->lock);
@@ -690,7 +797,10 @@ static void up_pane_destroy(UpPane* p) {
     pthread_join(p->reader_thread, NULL);
     pthread_mutex_destroy(&p->lock);
 #endif
-    if (p->img.bgra) { free(p->img.bgra); p->img.bgra = NULL; }
+    for (int i = 0; i < p->img_count; i++) {
+        if (p->imgs[i].bgra) { free(p->imgs[i].bgra); p->imgs[i].bgra = NULL; }
+    }
+    p->img_count = 0;
     up_vt_free(&p->vt);
     free(p);
 }
@@ -949,8 +1059,146 @@ static void up_handle_at_command(const char* raw, int cols, int rows) {
 
 static void up_app_shutdown_all(void) {
     while (g_app.tab_count > 0) up_close_tab_idx(g_app.tab_count - 1);
+    for (int i = 0; i < g_app.clip_count; i++) {
+        for (int j = 0; j < g_app.clip_history[i].img_count; j++) {
+            if (g_app.clip_history[i].imgs[j].bgra) {
+                free(g_app.clip_history[i].imgs[j].bgra);
+                g_app.clip_history[i].imgs[j].bgra = NULL;
+            }
+        }
+    }
+    g_app.clip_count = 0;
     g_app.session_mem_len = 0;
     g_app.session_mem[0] = '\0';
 }
+
+/* --- Zero-dependency valid PNG writer (24-bit RGB from BGRA pixels) --- */
+static void up_png_put_be32(uint8_t* p, uint32_t v) {
+    p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16);
+    p[2] = (uint8_t)(v >> 8);  p[3] = (uint8_t)(v & 0xFF);
+}
+
+static uint32_t up_png_crc32(const uint8_t* data, size_t len) {
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < len; i++) {
+        crc ^= data[i];
+        for (int b = 0; b < 8; b++) crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)(-(int32_t)(crc & 1u)));
+    }
+    return crc ^ 0xFFFFFFFFu;
+}
+
+static void up_png_write_chunk(FILE* fp, const char tag[4], const uint8_t* data, uint32_t len) {
+    uint8_t hdr[8];
+    up_png_put_be32(hdr, len);
+    memcpy(hdr + 4, tag, 4);
+    fwrite(hdr, 1, 8, fp);
+    if (len > 0 && data) fwrite(data, 1, len, fp);
+    uint8_t* crc_buf = (uint8_t*)malloc(len + 4);
+    if (crc_buf) {
+        memcpy(crc_buf, tag, 4);
+        if (len > 0 && data) memcpy(crc_buf + 4, data, len);
+        uint8_t cbe[4];
+        up_png_put_be32(cbe, up_png_crc32(crc_buf, len + 4));
+        fwrite(cbe, 1, 4, fp);
+        free(crc_buf);
+    }
+}
+
+static int up_write_png_bgra(const char* path, const uint32_t* bgra, int w, int h) {
+    if (!path || !bgra || w <= 0 || h <= 0) return -1;
+    FILE* fp = fopen(path, "wb");
+    if (!fp) return -2;
+    static const uint8_t sig[8] = {137, 80, 78, 71, 13, 10, 26, 10};
+    fwrite(sig, 1, 8, fp);
+
+    uint8_t ihdr[13];
+    up_png_put_be32(ihdr, (uint32_t)w);
+    up_png_put_be32(ihdr + 4, (uint32_t)h);
+    ihdr[8] = 8; ihdr[9] = 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+    up_png_write_chunk(fp, "IHDR", ihdr, 13);
+
+    size_t row_raw = (size_t)w * 3 + 1;
+    size_t total_raw = row_raw * (size_t)h;
+    uint8_t* raw = (uint8_t*)malloc(total_raw);
+    if (!raw) { fclose(fp); return -3; }
+    uint32_t s1 = 1, s2 = 0;
+    for (int y = 0; y < h; y++) {
+        uint8_t* dst = raw + (size_t)y * row_raw;
+        dst[0] = 0; /* filter: None */
+        s1 = (s1 + 0) % 65521u; s2 = (s2 + s1) % 65521u;
+        for (int x = 0; x < w; x++) {
+            uint32_t px = bgra[y * w + x];
+            uint8_t r = (uint8_t)((px >> 16) & 0xFF);
+            uint8_t g = (uint8_t)((px >> 8) & 0xFF);
+            uint8_t b = (uint8_t)(px & 0xFF);
+            dst[1 + x * 3 + 0] = r;
+            dst[1 + x * 3 + 1] = g;
+            dst[1 + x * 3 + 2] = b;
+            s1 = (s1 + r) % 65521u; s2 = (s2 + s1) % 65521u;
+            s1 = (s1 + g) % 65521u; s2 = (s2 + s1) % 65521u;
+            s1 = (s1 + b) % 65521u; s2 = (s2 + s1) % 65521u;
+        }
+    }
+
+    /* Wrap in valid uncompressed zlib stream (stored deflate blocks of <= 65535 bytes) */
+    size_t num_blocks = (total_raw + 65534) / 65535;
+    size_t zcap = 2 + total_raw + num_blocks * 5 + 4;
+    uint8_t* zbuf = (uint8_t*)malloc(zcap);
+    if (!zbuf) { free(raw); fclose(fp); return -4; }
+    size_t zp = 0;
+    zbuf[zp++] = 0x78; zbuf[zp++] = 0x01;
+    size_t off = 0;
+    while (off < total_raw) {
+        size_t rem = total_raw - off;
+        uint16_t blen = (rem > 65535) ? 65535 : (uint16_t)rem;
+        uint8_t is_last = (off + blen >= total_raw) ? 1 : 0;
+        uint16_t nlen = (uint16_t)(~blen);
+        zbuf[zp++] = is_last;
+        zbuf[zp++] = (uint8_t)(blen & 0xFF); zbuf[zp++] = (uint8_t)(blen >> 8);
+        zbuf[zp++] = (uint8_t)(nlen & 0xFF); zbuf[zp++] = (uint8_t)(nlen >> 8);
+        memcpy(zbuf + zp, raw + off, blen);
+        zp += blen;
+        off += blen;
+    }
+    up_png_put_be32(zbuf + zp, (s2 << 16) | s1);
+    zp += 4;
+    up_png_write_chunk(fp, "IDAT", zbuf, (uint32_t)zp);
+    up_png_write_chunk(fp, "IEND", NULL, 0);
+
+    free(zbuf);
+    free(raw);
+    fclose(fp);
+    return 0;
+}
+
+static void up_make_sample_image(UpInlineImage* img, const char* caption) {
+    int iw = 320, ih = 180;
+    if (img->bgra) free(img->bgra);
+    img->bgra = (uint32_t*)malloc((size_t)iw * (size_t)ih * 4);
+    if (!img->bgra) return;
+    img->width = iw;
+    img->height = ih;
+    img->active = 1;
+    snprintf(img->caption, sizeof(img->caption), "%s", caption ? caption : "clipboard-image.png");
+    /* Crisp monochrome minimalist geometric preview card (zero noise, clean visual test chart) */
+    for (int y = 0; y < ih; y++) {
+        for (int x = 0; x < iw; x++) {
+            uint32_t col = 0xFF141416u;
+            if (x == 0 || x == iw - 1 || y == 0 || y == ih - 1) col = 0xFF3F3F46u;
+            else if (y >= 24 && y < 38 && x >= 24 && x < 140) col = 0xFFF4F4F5u;
+            else if (y >= 54 && y < 156) {
+                int bar = (x - 24) / 34;
+                int bx = (x - 24) % 34;
+                int heights[8] = {42, 76, 58, 94, 68, 86, 52, 98};
+                if (x >= 24 && bar >= 0 && bar < 8 && bx < 22 && (156 - y) <= heights[bar]) {
+                    col = (bar == 3 || bar == 7) ? 0xFFF4F4F5u : 0xFF52525Bu;
+                }
+            }
+            img->bgra[y * iw + x] = col;
+        }
+    }
+}
+
+#include "upkit_term_ux.h"
 
 #endif /* UPKIT_TERM_CORE_H */
