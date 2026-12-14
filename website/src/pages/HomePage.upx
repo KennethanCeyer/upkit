@@ -139,10 +139,7 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
         <section className="section">
             <div className="container">
                 <p className="section-eyebrow">Architecture</p>
-                <h2 className="section-title">Direct OS bindings without wrapper bloat</h2>
-                <p className="section-lead">
-                    Write declarative layouts, native windows, tray icons, and headless tests in pure up while keeping memory footprint and startup latency near raw C.
-                </p>
+                <h2 className="section-title">Direct OS bindings, zero wrapper bloat.</h2>
                 <div className="feature-grid">
                     {FEATURES.map((f) => <div key={f.title} className="feature-item">
                         <i className={f.icon + " feature-icon"} aria-hidden="true" />
@@ -156,10 +153,7 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
         <section className="section section-muted">
             <div className="container">
                 <p className="section-eyebrow">Benchmarks</p>
-                <h2 className="section-title">Measured across 7 desktop GUI frameworks</h2>
-                <p className="section-lead">
-                    Identical 800x520 split-pane window staged on native Linux ext4 with honest full process-tree memory accounting. Switch metrics to inspect cold start, redraw throughput, RSS, and bundle size.
-                </p>
+                <h2 className="section-title">405 KB instead of a browser.</h2>
                 <BenchmarkChart compact={false} />
                 <div style={{ marginTop: "24px" }}>
                     <a href="/benchmarks" className="btn-secondary" onClick={(e) => go(e, "/benchmarks")}>
@@ -174,11 +168,8 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
             <div className="container">
                 <div className="showcase-grid">
                     <div>
-                        <p className="section-eyebrow">Real-World Showcase</p>
-                        <h2 className="section-title">Built with upkit: upterm</h2>
-                        <p className="section-lead" style={{ marginBottom: "12px" }}>
-                            upterm is a cross-platform native desktop terminal for Linux, Windows, and macOS built directly on upkit's windowing, split-pane layout, theme registry, and optional PTY/JS modules.
-                        </p>
+                        <p className="section-eyebrow">Built with upkit</p>
+                        <h2 className="section-title">Ship real desktop apps like upterm.</h2>
                         <ul className="showcase-list">
                             <li>
                                 <i className="ri-layout-column-line" aria-hidden="true" />
