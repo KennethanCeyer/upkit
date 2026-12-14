@@ -28,16 +28,23 @@ extern int64_t upkit_pty_resize(int64_t sid, int64_t cols, int64_t rows);
 extern int64_t upkit_pty_is_alive(int64_t sid);
 extern int64_t upkit_pty_close(int64_t sid);
 
-#define UP_MAX_THEMES    128
-#define UP_MAX_SHELLS    16
-#define UP_MAX_TABS      16
-#define UP_MAX_PANES     8
-#define UP_MAX_WINDOWS   12
-#define UP_VT_MAX_COLS   240
-#define UP_VT_MAX_ROWS   96
-#define UP_VT_SCROLLBACK 600
-#define UP_MEM_CAP       8192
-#define UP_PANE_HDR_H    20
+#define UP_MAX_THEMES      128
+#define UP_MAX_SHELLS      16
+#define UP_MAX_TABS        256
+#define UP_MAX_PANES       12
+#define UP_MAX_SPLIT_NODES 32
+#define UP_MAX_SPLIT_DEPTH 6
+#define UP_MIN_PANE_W      160
+#define UP_MIN_PANE_H      84
+#define UP_MAX_WINDOWS     12
+#define UP_VT_MAX_COLS     240
+#define UP_VT_MAX_ROWS     96
+#define UP_VT_SCROLLBACK   400
+#define UP_MEM_CAP         8192
+#define UP_PANE_HDR_H      20
+#define UP_TAB_W_MIN       126
+#define UP_TAB_W_MAX       188
+#define UP_LAZY_PTY_LIMIT  32
 
 typedef struct {
     char id[64];
@@ -96,9 +103,13 @@ typedef struct {
     uint32_t utf8_cp;
     int utf8_rem;
 
-    /* Screen cells & scrollback */
-    UpCell* cells;       /* rows * cols */
-    UpCell* scrollback;  /* UP_VT_SCROLLBACK * UP_VT_MAX_COLS */
+    /* Memory-efficient screen cells & sparse lazy scrollback (200+ tabs safe) */
+    UpCell* cells;       /* cell_rows * cell_stride (allocated on exact size, grows only as needed) */
+    int cell_stride;
+    int cell_rows;
+    UpCell** sb_rows;    /* lazy array of UP_VT_SCROLLBACK row pointers (allocated on first scroll) */
+    int* sb_cols;        /* column count for each stored scrollback row */
+    int sb_cap;
     int sb_head;
     int sb_count;
     int scroll_offset;   /* 0 = bottom (live) */
@@ -171,6 +182,14 @@ typedef struct {
     int hover_link_c1;
     char hover_link_url[512];
     int rect_x, rect_y, rect_w, rect_h;
+    int font_size;
+    int cell_w, cell_h;
+    double cell_w_f;
+    int shell_idx;
+    int pty_lazy;
+    int reader_started;
+    char recent_cmds[4][160];
+    int recent_cmd_count;
     int reader_stop;
 #if defined(UPKIT_WINDOWS)
     HANDLE reader_thread;
@@ -183,13 +202,29 @@ typedef struct {
 
 typedef struct {
     int in_use;
+    int is_split; /* 0 = leaf (pane), 1 = split container */
+    int vertical; /* 0 = left|right, 1 = top/bottom */
+    int left_idx;
+    int right_idx;
+    UpPane* pane;
+} UpSplitNode;
+
+typedef struct {
+    int in_use;
     int id;
     char title[128];
     int icon_kind;
-    int split_vertical; /* 0 = horizontal (side-by-side), 1 = vertical (top-bottom) */
+    int shell_idx;
+    int custom_title;       /* 1 = explicitly named by user (never overwritten by LLM auto-namer) */
+    int auto_titled;        /* 1 = background LLM/heuristic generated title */
+    char last_auto_sig[160];
+    int64_t last_auto_ms;
+    int split_vertical;     /* legacy hint kept for compatibility */
     int pane_count;
     int active_pane_idx;
     UpPane* panes[UP_MAX_PANES];
+    UpSplitNode nodes[UP_MAX_SPLIT_NODES];
+    int root_node;
     int tab_x, tab_w;
 } UpTab;
 
@@ -234,7 +269,8 @@ typedef struct {
 typedef struct {
     int in_use;
     int id;
-    UpTab tabs[UP_MAX_TABS];
+    UpTab* tabs;            /* dynamically grown up to UP_MAX_TABS (256) */
+    int tab_cap;
     int tab_count;
     int active_tab;
     int win_w;
@@ -247,6 +283,28 @@ typedef struct {
     int shell_menu_open;
     int shell_menu_x;
     int shell_menu_hover;
+    /* Tab Right-Click Context Menu */
+    int tab_menu_open;
+    int tab_menu_idx;
+    int tab_menu_x;
+    int tab_menu_hover;
+    /* Inline Tab Rename (double-click or context menu) */
+    int rename_tab_idx;
+    UpTextInput rename_input;
+    /* Scrollable Tab Strip & Overflow Quick-Switcher (200+ tabs UI) */
+    int tab_scroll_x;
+    int tab_area_x, tab_area_w;
+    int tab_overflow;
+    int tab_left_x, tab_left_w;
+    int tab_right_x, tab_right_w;
+    int tab_list_x, tab_list_w;
+    int tab_list_open;
+    int tab_list_scroll;
+    int tab_list_hover;
+    UpTextInput tab_list_filter;
+    /* Subtle monochrome toast banner for split/tab limit feedback */
+    char toast_msg[160];
+    int64_t toast_until_ms;
     int lightbox_open;
     int lightbox_zoom;
     int clip_open;
@@ -271,6 +329,7 @@ typedef struct {
     int hover_pane_close;
     int pressed_pane_close;
     int mouse_tracking;
+    int is_focused;
     /* Native OS window handles */
     void* os_win;
     void* os_view;
@@ -378,6 +437,16 @@ typedef struct {
     int agent_lock_init;
 #endif
 
+    /* Background lightweight tab auto-naming worker */
+    int tab_namer_started;
+    int tab_namer_stop;
+    int tab_namer_dirty;
+#if defined(UPKIT_WINDOWS)
+    HANDLE tab_namer_thread;
+#else
+    pthread_t tab_namer_thread;
+#endif
+
     /* Global cross-window tab / split-pane drag & docking state */
     UpDragState drag;
 
@@ -396,6 +465,22 @@ static int up_open_window_count(void) {
     return c;
 }
 
+static int up_win_ensure_tab_cap(UpWindow* w, int need) {
+    if (!w || need <= 0 || need > UP_MAX_TABS) return 0;
+    if (w->tabs && w->tab_cap >= need) return 1;
+    int ncap = w->tab_cap > 0 ? w->tab_cap : 16;
+    while (ncap < need) ncap *= 2;
+    if (ncap > UP_MAX_TABS) ncap = UP_MAX_TABS;
+    UpTab* nt = (UpTab*)realloc(w->tabs, (size_t)ncap * sizeof(UpTab));
+    if (!nt) return 0;
+    if (ncap > w->tab_cap) {
+        memset(nt + w->tab_cap, 0, (size_t)(ncap - w->tab_cap) * sizeof(UpTab));
+    }
+    w->tabs = nt;
+    w->tab_cap = ncap;
+    return 1;
+}
+
 static int up_win_alloc(int w, int h) {
     for (int i = 0; i < UP_MAX_WINDOWS; i++) {
         if (!g_app.windows[i].in_use) {
@@ -407,10 +492,16 @@ static int up_win_alloc(int w, int h) {
             g_app.windows[i].lightbox_zoom = 100;
             g_app.windows[i].theme_dd_hover = -1;
             g_app.windows[i].shell_menu_hover = -1;
+            g_app.windows[i].tab_menu_hover = -1;
+            g_app.windows[i].tab_menu_idx = -1;
+            g_app.windows[i].rename_tab_idx = -1;
+            g_app.windows[i].tab_list_hover = -1;
             g_app.windows[i].hover_fzf_row = -1;
             g_app.windows[i].pressed_fzf_row = -1;
             g_app.windows[i].hover_pane_close = -1;
             g_app.windows[i].pressed_pane_close = -1;
+            g_app.windows[i].is_focused = 1;
+            up_win_ensure_tab_cap(&g_app.windows[i], 16);
             g_app.active_win_idx = i;
             return i;
         }
@@ -458,6 +549,16 @@ static int64_t up_now_ms(void) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000LL);
 #endif
+}
+
+static uint32_t up_blend_rgb(uint32_t fg, uint32_t bg, int fg_pct) {
+    if (fg_pct >= 100) return fg;
+    if (fg_pct <= 0) return bg;
+    int bg_pct = 100 - fg_pct;
+    int r = (int)(((fg >> 16) & 0xFF) * fg_pct + ((bg >> 16) & 0xFF) * bg_pct) / 100;
+    int g = (int)(((fg >> 8) & 0xFF) * fg_pct + ((bg >> 8) & 0xFF) * bg_pct) / 100;
+    int b = (int)((fg & 0xFF) * fg_pct + (bg & 0xFF) * bg_pct) / 100;
+    return (uint32_t)(((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF));
 }
 
 static uint32_t up_ui_press_bg(const UpTheme* t) {
@@ -832,9 +933,22 @@ static void up_vt_clear_cell(UpCell* c, uint32_t fg, uint32_t bg) {
     c->bold = 0;
 }
 
+static inline UpCell* up_vt_row(const UpVt* vt, int r) {
+    if (!vt || !vt->cells || r < 0 || r >= vt->cell_rows) return NULL;
+    return &vt->cells[(size_t)r * (size_t)vt->cell_stride];
+}
+
+static inline UpCell* up_vt_sb_row(const UpVt* vt, int sb_idx, int* out_cols) {
+    if (out_cols) *out_cols = 0;
+    if (!vt || !vt->sb_rows || vt->sb_cap <= 0 || sb_idx < 0 || sb_idx >= vt->sb_count) return NULL;
+    int ring = (vt->sb_head - vt->sb_count + sb_idx + vt->sb_cap * 2) % vt->sb_cap;
+    if (out_cols) *out_cols = vt->sb_cols ? vt->sb_cols[ring] : 0;
+    return vt->sb_rows[ring];
+}
+
 static void up_vt_clear_wide_pair(UpVt* vt, int r, int c) {
-    if (!vt || !vt->cells || r < 0 || r >= vt->rows || c < 0 || c >= vt->cols) return;
-    UpCell* row = &vt->cells[r * UP_VT_MAX_COLS];
+    UpCell* row = up_vt_row(vt, r);
+    if (!row || c < 0 || c >= vt->cols) return;
     if (row[c].width == 2 && c + 1 < vt->cols && row[c + 1].width == 0) {
         up_vt_clear_cell(&row[c + 1], vt->def_fg, vt->def_bg);
     } else if (row[c].width == 0 && c > 0 && row[c - 1].width == 2) {
@@ -849,28 +963,78 @@ static void up_vt_init(UpVt* vt, int cols, int rows, uint32_t fg, uint32_t bg) {
     vt->show_cursor = 1;
     vt->def_fg = vt->cur_fg = fg;
     vt->def_bg = vt->cur_bg = bg;
-    vt->cells = (UpCell*)calloc((size_t)(UP_VT_MAX_ROWS * UP_VT_MAX_COLS), sizeof(UpCell));
-    vt->scrollback = (UpCell*)calloc((size_t)(UP_VT_SCROLLBACK * UP_VT_MAX_COLS), sizeof(UpCell));
-    for (int i = 0; i < UP_VT_MAX_ROWS * UP_VT_MAX_COLS; i++) {
-        up_vt_clear_cell(&vt->cells[i], fg, bg);
+    vt->cell_stride = vt->cols;
+    vt->cell_rows = vt->rows;
+    vt->sb_cap = UP_VT_SCROLLBACK;
+    size_t total = (size_t)vt->cell_rows * (size_t)vt->cell_stride;
+    vt->cells = (UpCell*)calloc(total, sizeof(UpCell));
+    if (vt->cells) {
+        for (size_t i = 0; i < total; i++) up_vt_clear_cell(&vt->cells[i], fg, bg);
     }
+    /* sb_rows & sb_cols allocated lazily on first scroll-up for minimal RAM with 200+ tabs */
+    vt->sb_rows = NULL;
+    vt->sb_cols = NULL;
 }
 
 static void up_vt_free(UpVt* vt) {
+    if (!vt) return;
     if (vt->cells) { free(vt->cells); vt->cells = NULL; }
-    if (vt->scrollback) { free(vt->scrollback); vt->scrollback = NULL; }
+    if (vt->sb_rows) {
+        for (int i = 0; i < vt->sb_cap; i++) {
+            if (vt->sb_rows[i]) { free(vt->sb_rows[i]); vt->sb_rows[i] = NULL; }
+        }
+        free(vt->sb_rows);
+        vt->sb_rows = NULL;
+    }
+    if (vt->sb_cols) { free(vt->sb_cols); vt->sb_cols = NULL; }
+    vt->sb_count = 0;
+    vt->sb_head = 0;
+}
+
+static void up_vt_trim_scrollback(UpVt* vt, int max_keep) {
+    if (!vt || !vt->sb_rows || vt->sb_cap <= 0 || max_keep < 0) return;
+    while (vt->sb_count > max_keep) {
+        int oldest = (vt->sb_head - vt->sb_count + vt->sb_cap * 2) % vt->sb_cap;
+        if (vt->sb_rows[oldest]) {
+            free(vt->sb_rows[oldest]);
+            vt->sb_rows[oldest] = NULL;
+        }
+        if (vt->sb_cols) vt->sb_cols[oldest] = 0;
+        vt->sb_count--;
+    }
+    if (vt->scroll_offset > vt->sb_count) vt->scroll_offset = vt->sb_count;
+}
+
+static size_t up_vt_bytes(const UpVt* vt) {
+    if (!vt) return 0;
+    size_t bytes = vt->cells ? ((size_t)vt->cell_rows * (size_t)vt->cell_stride * sizeof(UpCell)) : 0;
+    if (vt->sb_rows && vt->sb_cols) {
+        bytes += (size_t)vt->sb_cap * (sizeof(UpCell*) + sizeof(int));
+        for (int i = 0; i < vt->sb_cap; i++) {
+            if (vt->sb_rows[i] && vt->sb_cols[i] > 0) {
+                bytes += (size_t)vt->sb_cols[i] * sizeof(UpCell);
+            }
+        }
+    }
+    return bytes;
 }
 
 static void up_vt_apply_theme_defaults(UpVt* vt, uint32_t old_fg, uint32_t old_bg, uint32_t new_fg, uint32_t new_bg) {
-    if (!vt->cells) return;
-    for (int i = 0; i < UP_VT_MAX_ROWS * UP_VT_MAX_COLS; i++) {
+    if (!vt || !vt->cells) return;
+    size_t total = (size_t)vt->cell_rows * (size_t)vt->cell_stride;
+    for (size_t i = 0; i < total; i++) {
         if (vt->cells[i].fg == old_fg) vt->cells[i].fg = new_fg;
         if (vt->cells[i].bg == old_bg) vt->cells[i].bg = new_bg;
     }
-    if (vt->scrollback) {
-        for (int i = 0; i < UP_VT_SCROLLBACK * UP_VT_MAX_COLS; i++) {
-            if (vt->scrollback[i].fg == old_fg) vt->scrollback[i].fg = new_fg;
-            if (vt->scrollback[i].bg == old_bg) vt->scrollback[i].bg = new_bg;
+    if (vt->sb_rows && vt->sb_cols) {
+        for (int r = 0; r < vt->sb_cap; r++) {
+            UpCell* sr = vt->sb_rows[r];
+            int sc = vt->sb_cols[r];
+            if (!sr || sc <= 0) continue;
+            for (int c = 0; c < sc; c++) {
+                if (sr[c].fg == old_fg) sr[c].fg = new_fg;
+                if (sr[c].bg == old_bg) sr[c].bg = new_bg;
+            }
         }
     }
     if (vt->cur_fg == old_fg) vt->cur_fg = new_fg;
@@ -880,22 +1044,38 @@ static void up_vt_apply_theme_defaults(UpVt* vt, uint32_t old_fg, uint32_t old_b
 }
 
 static void up_vt_scroll_up(UpVt* vt) {
-    if (!vt->cells || !vt->scrollback) return;
-    int dst_row = vt->sb_head;
-    UpCell* dst = &vt->scrollback[dst_row * UP_VT_MAX_COLS];
-    for (int c = 0; c < UP_VT_MAX_COLS; c++) {
-        if (c < vt->cols) dst[c] = vt->cells[c];
-        else up_vt_clear_cell(&dst[c], vt->def_fg, vt->def_bg);
+    if (!vt || !vt->cells || vt->rows <= 0 || vt->cols <= 0) return;
+    if (vt->sb_cap <= 0) vt->sb_cap = UP_VT_SCROLLBACK;
+    if (!vt->sb_rows) {
+        vt->sb_rows = (UpCell**)calloc((size_t)vt->sb_cap, sizeof(UpCell*));
+        vt->sb_cols = (int*)calloc((size_t)vt->sb_cap, sizeof(int));
     }
-    vt->sb_head = (vt->sb_head + 1) % UP_VT_SCROLLBACK;
-    if (vt->sb_count < UP_VT_SCROLLBACK) vt->sb_count++;
+    if (vt->sb_rows && vt->sb_cols) {
+        int dst_row = vt->sb_head;
+        UpCell* top = up_vt_row(vt, 0);
+        /* Trim trailing default spaces to minimize per-row scrollback RAM */
+        int save_cols = vt->cols;
+        while (save_cols > 1 && top[save_cols - 1].width == 1 && top[save_cols - 1].ch == ' ' &&
+               top[save_cols - 1].bg == vt->def_bg && top[save_cols - 1].comb_len == 0) {
+            save_cols--;
+        }
+        if (vt->sb_rows[dst_row]) free(vt->sb_rows[dst_row]);
+        vt->sb_rows[dst_row] = (UpCell*)malloc((size_t)save_cols * sizeof(UpCell));
+        if (vt->sb_rows[dst_row]) {
+            memcpy(vt->sb_rows[dst_row], top, (size_t)save_cols * sizeof(UpCell));
+            vt->sb_cols[dst_row] = save_cols;
+        } else {
+            vt->sb_cols[dst_row] = 0;
+        }
+        vt->sb_head = (vt->sb_head + 1) % vt->sb_cap;
+        if (vt->sb_count < vt->sb_cap) vt->sb_count++;
+    }
 
     for (int r = 0; r < vt->rows - 1; r++) {
-        memcpy(&vt->cells[r * UP_VT_MAX_COLS], &vt->cells[(r + 1) * UP_VT_MAX_COLS],
-               (size_t)UP_VT_MAX_COLS * sizeof(UpCell));
+        memcpy(up_vt_row(vt, r), up_vt_row(vt, r + 1), (size_t)vt->cols * sizeof(UpCell));
     }
-    UpCell* last = &vt->cells[(vt->rows - 1) * UP_VT_MAX_COLS];
-    for (int c = 0; c < UP_VT_MAX_COLS; c++) up_vt_clear_cell(&last[c], vt->def_fg, vt->def_bg);
+    UpCell* last = up_vt_row(vt, vt->rows - 1);
+    for (int c = 0; c < vt->cols; c++) up_vt_clear_cell(&last[c], vt->def_fg, vt->def_bg);
 }
 
 static void up_vt_newline(UpVt* vt) {
@@ -915,7 +1095,8 @@ static void up_vt_put_cp(UpVt* vt, uint32_t cp) {
         int pr = vt->cur_row;
         int pc = vt->wrap_pending ? (vt->cols - 1) : (vt->cur_col - 1);
         if (pc >= 0 && pr >= 0 && pr < vt->rows) {
-            UpCell* row = &vt->cells[pr * UP_VT_MAX_COLS];
+            UpCell* row = up_vt_row(vt, pr);
+            if (!row) return;
             if (row[pc].width == 0 && pc > 0) pc--;
             UpCell* prev = &row[pc];
             /* Hangul NFD L + V -> LV syllable */
@@ -946,13 +1127,15 @@ static void up_vt_put_cp(UpVt* vt, uint32_t cp) {
     /* Wide 2-column glyph at last column wraps cleanly to next row */
     if (w == 2 && vt->cur_col == vt->cols - 1) {
         up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col);
-        up_vt_clear_cell(&vt->cells[vt->cur_row * UP_VT_MAX_COLS + vt->cur_col], vt->cur_fg, vt->cur_bg);
+        up_vt_clear_cell(&up_vt_row(vt, vt->cur_row)[vt->cur_col], vt->cur_fg, vt->cur_bg);
         vt->cur_col = 0;
         up_vt_newline(vt);
     }
 
     up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col);
-    UpCell* cell = &vt->cells[vt->cur_row * UP_VT_MAX_COLS + vt->cur_col];
+    UpCell* cur_r = up_vt_row(vt, vt->cur_row);
+    if (!cur_r) return;
+    UpCell* cell = &cur_r[vt->cur_col];
     cell->ch = cp;
     cell->comb_len = 0;
     cell->width = (uint8_t)w;
@@ -962,7 +1145,7 @@ static void up_vt_put_cp(UpVt* vt, uint32_t cp) {
 
     if (w == 2 && vt->cur_col + 1 < vt->cols) {
         up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col + 1);
-        UpCell* sp = &vt->cells[vt->cur_row * UP_VT_MAX_COLS + vt->cur_col + 1];
+        UpCell* sp = &cur_r[vt->cur_col + 1];
         sp->ch = 0;
         sp->comb_len = 0;
         sp->width = 0;
@@ -1067,24 +1250,27 @@ static void up_vt_handle_csi(UpVt* vt, char final_ch) {
             vt->wrap_pending = 0;
             int mode = (np > 0) ? params[0] : 0;
             if (mode == 2 || mode == 3) {
-                for (int r = 0; r < vt->rows; r++)
-                    for (int c = 0; c < vt->cols; c++)
-                        up_vt_clear_cell(&vt->cells[r * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+                for (int r = 0; r < vt->rows; r++) {
+                    UpCell* row = up_vt_row(vt, r);
+                    for (int c = 0; c < vt->cols; c++) up_vt_clear_cell(&row[c], vt->def_fg, vt->def_bg);
+                }
                 if (mode == 2) { vt->cur_row = 0; vt->cur_col = 0; }
             } else if (mode == 0) {
                 up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col);
-                for (int c = vt->cur_col; c < vt->cols; c++)
-                    up_vt_clear_cell(&vt->cells[vt->cur_row * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
-                for (int r = vt->cur_row + 1; r < vt->rows; r++)
-                    for (int c = 0; c < vt->cols; c++)
-                        up_vt_clear_cell(&vt->cells[r * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+                UpCell* crow = up_vt_row(vt, vt->cur_row);
+                for (int c = vt->cur_col; c < vt->cols; c++) up_vt_clear_cell(&crow[c], vt->def_fg, vt->def_bg);
+                for (int r = vt->cur_row + 1; r < vt->rows; r++) {
+                    UpCell* row = up_vt_row(vt, r);
+                    for (int c = 0; c < vt->cols; c++) up_vt_clear_cell(&row[c], vt->def_fg, vt->def_bg);
+                }
             } else if (mode == 1) {
-                for (int r = 0; r < vt->cur_row; r++)
-                    for (int c = 0; c < vt->cols; c++)
-                        up_vt_clear_cell(&vt->cells[r * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+                for (int r = 0; r < vt->cur_row; r++) {
+                    UpCell* row = up_vt_row(vt, r);
+                    for (int c = 0; c < vt->cols; c++) up_vt_clear_cell(&row[c], vt->def_fg, vt->def_bg);
+                }
                 up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col);
-                for (int c = 0; c <= vt->cur_col && c < vt->cols; c++)
-                    up_vt_clear_cell(&vt->cells[vt->cur_row * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+                UpCell* crow = up_vt_row(vt, vt->cur_row);
+                for (int c = 0; c <= vt->cur_col && c < vt->cols; c++) up_vt_clear_cell(&crow[c], vt->def_fg, vt->def_bg);
             }
             break;
         }
@@ -1096,8 +1282,8 @@ static void up_vt_handle_csi(UpVt* vt, char final_ch) {
             if (end > vt->cols) end = vt->cols;
             if (start > 0 && start < vt->cols) up_vt_clear_wide_pair(vt, vt->cur_row, start);
             if (end > 0 && end < vt->cols) up_vt_clear_wide_pair(vt, vt->cur_row, end - 1);
-            for (int c = start; c < end; c++)
-                up_vt_clear_cell(&vt->cells[vt->cur_row * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+            UpCell* crow = up_vt_row(vt, vt->cur_row);
+            for (int c = start; c < end; c++) up_vt_clear_cell(&crow[c], vt->def_fg, vt->def_bg);
             break;
         }
         case 'P': { /* DCH: Delete p0 characters at cursor, shifting rest of line left */
@@ -1105,7 +1291,7 @@ static void up_vt_handle_csi(UpVt* vt, char final_ch) {
             int n = p0;
             if (n > vt->cols - vt->cur_col) n = vt->cols - vt->cur_col;
             if (n > 0) {
-                UpCell* row = &vt->cells[vt->cur_row * UP_VT_MAX_COLS];
+                UpCell* row = up_vt_row(vt, vt->cur_row);
                 up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col);
                 if (vt->cur_col + n < vt->cols) up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col + n);
                 int move = vt->cols - (vt->cur_col + n);
@@ -1120,7 +1306,7 @@ static void up_vt_handle_csi(UpVt* vt, char final_ch) {
             int n = p0;
             if (n > vt->cols - vt->cur_col) n = vt->cols - vt->cur_col;
             if (n > 0) {
-                UpCell* row = &vt->cells[vt->cur_row * UP_VT_MAX_COLS];
+                UpCell* row = up_vt_row(vt, vt->cur_row);
                 up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col);
                 int move = vt->cols - (vt->cur_col + n);
                 if (move > 0) memmove(&row[vt->cur_col + n], &row[vt->cur_col], (size_t)move * sizeof(UpCell));
@@ -1136,12 +1322,12 @@ static void up_vt_handle_csi(UpVt* vt, char final_ch) {
             int n = p0;
             if (n > vt->rows - vt->cur_row) n = vt->rows - vt->cur_row;
             for (int r = vt->rows - 1; r >= vt->cur_row + n; r--) {
-                memcpy(&vt->cells[r * UP_VT_MAX_COLS], &vt->cells[(r - n) * UP_VT_MAX_COLS],
-                       (size_t)UP_VT_MAX_COLS * sizeof(UpCell));
+                memcpy(up_vt_row(vt, r), up_vt_row(vt, r - n), (size_t)vt->cols * sizeof(UpCell));
             }
-            for (int r = vt->cur_row; r < vt->cur_row + n; r++)
-                for (int c = 0; c < vt->cols; c++)
-                    up_vt_clear_cell(&vt->cells[r * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+            for (int r = vt->cur_row; r < vt->cur_row + n; r++) {
+                UpCell* row = up_vt_row(vt, r);
+                for (int c = 0; c < vt->cols; c++) up_vt_clear_cell(&row[c], vt->def_fg, vt->def_bg);
+            }
             break;
         }
         case 'M': { /* DL: Delete p0 lines */
@@ -1149,19 +1335,20 @@ static void up_vt_handle_csi(UpVt* vt, char final_ch) {
             int n = p0;
             if (n > vt->rows - vt->cur_row) n = vt->rows - vt->cur_row;
             for (int r = vt->cur_row; r < vt->rows - n; r++) {
-                memcpy(&vt->cells[r * UP_VT_MAX_COLS], &vt->cells[(r + n) * UP_VT_MAX_COLS],
-                       (size_t)UP_VT_MAX_COLS * sizeof(UpCell));
+                memcpy(up_vt_row(vt, r), up_vt_row(vt, r + n), (size_t)vt->cols * sizeof(UpCell));
             }
-            for (int r = vt->rows - n; r < vt->rows; r++)
-                for (int c = 0; c < vt->cols; c++)
-                    up_vt_clear_cell(&vt->cells[r * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+            for (int r = vt->rows - n; r < vt->rows; r++) {
+                UpCell* row = up_vt_row(vt, r);
+                for (int c = 0; c < vt->cols; c++) up_vt_clear_cell(&row[c], vt->def_fg, vt->def_bg);
+            }
             break;
         }
         case 'X': {
             vt->wrap_pending = 0;
+            UpCell* crow = up_vt_row(vt, vt->cur_row);
             for (int c = vt->cur_col; c < vt->cur_col + p0 && c < vt->cols; c++) {
                 up_vt_clear_wide_pair(vt, vt->cur_row, c);
-                up_vt_clear_cell(&vt->cells[vt->cur_row * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+                up_vt_clear_cell(&crow[c], vt->def_fg, vt->def_bg);
             }
             break;
         }
@@ -1251,10 +1438,30 @@ static void up_vt_feed(UpVt* vt, const char* data, size_t len) {
 }
 
 static void up_vt_resize(UpVt* vt, int new_cols, int new_rows) {
+    if (!vt) return;
     if (new_cols < 20) new_cols = 20;
     if (new_cols > UP_VT_MAX_COLS) new_cols = UP_VT_MAX_COLS;
     if (new_rows < 4) new_rows = 4;
     if (new_rows > UP_VT_MAX_ROWS) new_rows = UP_VT_MAX_ROWS;
+    if (new_cols > vt->cell_stride || new_rows > vt->cell_rows || !vt->cells) {
+        int ns = new_cols > vt->cell_stride ? new_cols : vt->cell_stride;
+        int nr = new_rows > vt->cell_rows ? new_rows : vt->cell_rows;
+        UpCell* nc = (UpCell*)calloc((size_t)nr * (size_t)ns, sizeof(UpCell));
+        if (nc) {
+            for (size_t i = 0; i < (size_t)nr * (size_t)ns; i++) up_vt_clear_cell(&nc[i], vt->def_fg, vt->def_bg);
+            if (vt->cells) {
+                int copy_r = vt->rows < nr ? vt->rows : nr;
+                int copy_c = vt->cols < ns ? vt->cols : ns;
+                for (int r = 0; r < copy_r; r++) {
+                    memcpy(&nc[(size_t)r * (size_t)ns], up_vt_row(vt, r), (size_t)copy_c * sizeof(UpCell));
+                }
+                free(vt->cells);
+            }
+            vt->cells = nc;
+            vt->cell_stride = ns;
+            vt->cell_rows = nr;
+        }
+    }
     vt->cols = new_cols;
     vt->rows = new_rows;
     if (vt->cur_col >= vt->cols) vt->cur_col = vt->cols - 1;
@@ -1272,13 +1479,14 @@ static void up_vt_extract_text(UpVt* vt, char* out, size_t cap) {
     size_t pos = 0;
     if (!vt || !vt->cells || cap == 0) return;
     for (int r = 0; r < vt->rows && pos + 8 < cap; r++) {
+        const UpCell* row = up_vt_row(vt, r);
         int last_non_space = -1;
         for (int c = 0; c < vt->cols; c++) {
-            const UpCell* cell = &vt->cells[r * UP_VT_MAX_COLS + c];
+            const UpCell* cell = &row[c];
             if (cell->width > 0 && cell->ch != ' ' && cell->ch != 0) last_non_space = c;
         }
         for (int c = 0; c <= last_non_space && pos + 16 < cap; c++) {
-            const UpCell* cell = &vt->cells[r * UP_VT_MAX_COLS + c];
+            const UpCell* cell = &row[c];
             if (cell->width == 0) continue;
             char u8[20];
             int n = up_cell_to_utf8(cell, u8, sizeof(u8));
@@ -1489,25 +1697,84 @@ static void up_resolve_home_dir(char* out, size_t cap) {
 #endif
 }
 
-static UpPane* up_pane_create(int shell_idx, int cols, int rows) {
-    UpPane* p = (UpPane*)calloc(1, sizeof(UpPane));
-    if (!p) return NULL;
-    p->in_use = 1;
-    p->id = ++g_app.next_id;
-    const UpTheme* t = up_cur_theme();
-    const char* cmd = "";
-    const char* title = "Shell";
-    int icon = 0;
-    if (shell_idx >= 0 && shell_idx < g_app.shell_count) {
-        cmd = g_app.shells[shell_idx].command;
-        title = g_app.shells[shell_idx].name;
-        icon = g_app.shells[shell_idx].icon_kind;
+static int up_app_total_panes(void) {
+    int total = 0;
+    for (int wi = 0; wi < UP_MAX_WINDOWS; wi++) {
+        UpWindow* w = &g_app.windows[wi];
+        if (!w->in_use || !w->tabs) continue;
+        for (int ti = 0; ti < w->tab_count; ti++) total += w->tabs[ti].pane_count;
     }
-    snprintf(p->title, sizeof(p->title), "%s", title);
-    p->icon_kind = icon;
-    up_vt_init(&p->vt, cols, rows, t->term_fg, t->term_bg);
-    snprintf(p->vt.title, sizeof(p->vt.title), "%s", title);
+    return total;
+}
 
+static int up_app_live_ptys(void) {
+    int live = 0;
+    for (int wi = 0; wi < UP_MAX_WINDOWS; wi++) {
+        UpWindow* w = &g_app.windows[wi];
+        if (!w->in_use || !w->tabs) continue;
+        for (int ti = 0; ti < w->tab_count; ti++) {
+            for (int pi = 0; pi < w->tabs[ti].pane_count; pi++) {
+                if (w->tabs[ti].panes[pi] && w->tabs[ti].panes[pi]->sid > 0) live++;
+            }
+        }
+    }
+    return live;
+}
+
+static size_t up_app_estimate_vt_bytes(void) {
+    size_t total = 0;
+    for (int wi = 0; wi < UP_MAX_WINDOWS; wi++) {
+        UpWindow* w = &g_app.windows[wi];
+        if (!w->in_use || !w->tabs) continue;
+        for (int ti = 0; ti < w->tab_count; ti++) {
+            for (int pi = 0; pi < w->tabs[ti].pane_count; pi++) {
+                UpPane* p = w->tabs[ti].panes[pi];
+                if (p) total += up_vt_bytes(&p->vt);
+            }
+        }
+    }
+    return total;
+}
+
+/* Automatic scrollback memory budget trimmer for extreme multi-tab stability (200+ tabs) */
+static void up_app_trim_inactive_memory(void) {
+    int total = up_app_total_panes();
+    if (total <= 32) return;
+    int keep = (total > 120) ? 40 : ((total > 64) ? 80 : 160);
+    for (int wi = 0; wi < UP_MAX_WINDOWS; wi++) {
+        UpWindow* w = &g_app.windows[wi];
+        if (!w->in_use || !w->tabs) continue;
+        for (int ti = 0; ti < w->tab_count; ti++) {
+            if (ti == w->active_tab) continue;
+            for (int pi = 0; pi < w->tabs[ti].pane_count; pi++) {
+                UpPane* p = w->tabs[ti].panes[pi];
+                if (!p) continue;
+#if defined(UPKIT_WINDOWS)
+                EnterCriticalSection(&p->lock);
+                up_vt_trim_scrollback(&p->vt, keep);
+                LeaveCriticalSection(&p->lock);
+#else
+                pthread_mutex_lock(&p->lock);
+                up_vt_trim_scrollback(&p->vt, keep);
+                pthread_mutex_unlock(&p->lock);
+#endif
+            }
+        }
+    }
+}
+
+static void up_win_show_toast(UpWindow* w, const char* msg) {
+    if (!w || !msg || !msg[0]) return;
+    snprintf(w->toast_msg, sizeof(w->toast_msg), "%s", msg);
+    w->toast_until_ms = up_now_ms() + 2400;
+}
+
+static void up_pane_ensure_pty(UpPane* p) {
+    if (!p || p->sid > 0) return;
+    const char* cmd = "";
+    if (p->shell_idx >= 0 && p->shell_idx < g_app.shell_count) {
+        cmd = g_app.shells[p->shell_idx].command;
+    }
     char start_cwd[512];
     if (g_app.initial_cwd[0]) snprintf(start_cwd, sizeof(start_cwd), "%s", g_app.initial_cwd);
     else up_resolve_home_dir(start_cwd, sizeof(start_cwd));
@@ -1515,21 +1782,66 @@ static UpPane* up_pane_create(int shell_idx, int cols, int rows) {
     char launch_cmd[600];
     snprintf(launch_cmd, sizeof(launch_cmd), "%s", cmd);
 #if defined(UPKIT_WINDOWS)
-    /* When launching WSL without an explicit custom CWD, start in Linux home (~) */
     if (!g_app.initial_cwd[0] && (strcmp(launch_cmd, "wsl.exe") == 0 || strstr(launch_cmd, "wsl.exe") != NULL) && !strstr(launch_cmd, " ~")) {
         snprintf(launch_cmd, sizeof(launch_cmd), "%s ~", cmd);
     }
 #endif
     p->sid = upkit_pty_spawn(launch_cmd, start_cwd);
-    if (p->sid > 0) upkit_pty_resize(p->sid, cols, rows);
+    p->pty_lazy = 0;
+    if (p->sid > 0) {
+        upkit_pty_resize(p->sid, p->vt.cols, p->vt.rows);
+        if (!p->reader_started) {
+            p->reader_stop = 0;
+            p->reader_started = 1;
+#if defined(UPKIT_WINDOWS)
+            p->reader_thread = CreateThread(NULL, 0, up_pane_reader, p, 0, NULL);
+#else
+            pthread_create(&p->reader_thread, NULL, up_pane_reader, p);
+#endif
+        }
+    }
+}
+
+static UpPane* up_pane_create_ex(int shell_idx, int cols, int rows, int lazy) {
+    UpPane* p = (UpPane*)calloc(1, sizeof(UpPane));
+    if (!p) return NULL;
+    p->in_use = 1;
+    p->id = ++g_app.next_id;
+    const UpTheme* t = up_cur_theme();
+    const char* title = "Shell";
+    int icon = 0;
+    if (shell_idx < 0 || shell_idx >= g_app.shell_count) shell_idx = g_app.default_shell;
+    if (shell_idx >= 0 && shell_idx < g_app.shell_count) {
+        title = g_app.shells[shell_idx].name;
+        icon = g_app.shells[shell_idx].icon_kind;
+    }
+    p->shell_idx = shell_idx;
+    snprintf(p->title, sizeof(p->title), "%s", title);
+    p->icon_kind = icon;
+    p->font_size = g_app.font_size > 8 ? g_app.font_size : 13;
+    p->cell_w = 8;
+    p->cell_h = p->font_size + 5;
+    p->cell_w_f = p->font_size * 0.60;
+    up_vt_init(&p->vt, cols, rows, t->term_fg, t->term_bg);
+    snprintf(p->vt.title, sizeof(p->vt.title), "%s", title);
 #if defined(UPKIT_WINDOWS)
     InitializeCriticalSection(&p->lock);
-    p->reader_thread = CreateThread(NULL, 0, up_pane_reader, p, 0, NULL);
 #else
     pthread_mutex_init(&p->lock, NULL);
-    pthread_create(&p->reader_thread, NULL, up_pane_reader, p);
 #endif
+    if (lazy) {
+        p->sid = 0;
+        p->pty_lazy = 1;
+        p->reader_started = 0;
+    } else {
+        up_pane_ensure_pty(p);
+    }
+    up_app_trim_inactive_memory();
     return p;
+}
+
+static UpPane* up_pane_create(int shell_idx, int cols, int rows) {
+    return up_pane_create_ex(shell_idx, cols, rows, 0);
 }
 
 static void up_pane_destroy(UpPane* p) {
@@ -1540,14 +1852,18 @@ static void up_pane_destroy(UpPane* p) {
         p->sid = -1;
     }
 #if defined(UPKIT_WINDOWS)
-    if (p->reader_thread) {
+    if (p->reader_started && p->reader_thread) {
         WaitForSingleObject(p->reader_thread, 300);
         CloseHandle(p->reader_thread);
         p->reader_thread = NULL;
     }
+    p->reader_started = 0;
     DeleteCriticalSection(&p->lock);
 #else
-    pthread_join(p->reader_thread, NULL);
+    if (p->reader_started) {
+        pthread_join(p->reader_thread, NULL);
+        p->reader_started = 0;
+    }
     pthread_mutex_destroy(&p->lock);
 #endif
     for (int i = 0; i < p->img_count; i++) {
@@ -1559,7 +1875,7 @@ static void up_pane_destroy(UpPane* p) {
 }
 
 static UpTab* up_win_active_tab(UpWindow* w) {
-    if (!w || w->tab_count <= 0) return NULL;
+    if (!w || !w->tabs || w->tab_count <= 0) return NULL;
     if (w->active_tab < 0 || w->active_tab >= w->tab_count) w->active_tab = 0;
     return &w->tabs[w->active_tab];
 }
@@ -1574,39 +1890,487 @@ static UpPane* up_win_active_pane(UpWindow* w) {
 static UpTab* up_active_tab(void) { return up_win_active_tab(up_active_win()); }
 static UpPane* up_active_pane(void) { return up_win_active_pane(up_active_win()); }
 
-static int up_win_create_tab(UpWindow* w, int shell_idx, int cols, int rows) {
-    if (!w || w->tab_count >= UP_MAX_TABS) return -1;
+static int up_split_alloc_node(UpTab* t) {
+    if (!t) return -1;
+    for (int i = 0; i < UP_MAX_SPLIT_NODES; i++) {
+        if (!t->nodes[i].in_use) {
+            memset(&t->nodes[i], 0, sizeof(UpSplitNode));
+            t->nodes[i].in_use = 1;
+            t->nodes[i].left_idx = -1;
+            t->nodes[i].right_idx = -1;
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void up_tab_init_root_pane(UpTab* t, UpPane* p) {
+    if (!t) return;
+    memset(t->nodes, 0, sizeof(t->nodes));
+    t->root_node = -1;
+    if (!p) return;
+    int n = up_split_alloc_node(t);
+    if (n >= 0) {
+        t->nodes[n].is_split = 0;
+        t->nodes[n].pane = p;
+        t->root_node = n;
+    }
+}
+
+static int up_tab_find_pane_node(const UpTab* t, const UpPane* p) {
+    if (!t || !p) return -1;
+    for (int i = 0; i < UP_MAX_SPLIT_NODES; i++) {
+        if (t->nodes[i].in_use && !t->nodes[i].is_split && t->nodes[i].pane == p) return i;
+    }
+    return -1;
+}
+
+static int up_tab_split_leaf(UpTab* t, UpPane* target, UpPane* new_pane, int vertical, int before) {
+    if (!t || !new_pane || t->pane_count >= UP_MAX_PANES) return -1;
+    if (t->root_node < 0 || !target) {
+        up_tab_init_root_pane(t, new_pane);
+        t->panes[0] = new_pane;
+        t->pane_count = 1;
+        t->active_pane_idx = 0;
+        return 0;
+    }
+    int leaf = up_tab_find_pane_node(t, target);
+    if (leaf < 0) {
+        up_tab_init_root_pane(t, t->panes[0]);
+        leaf = up_tab_find_pane_node(t, target);
+        if (leaf < 0) leaf = t->root_node;
+    }
+    int old_child = up_split_alloc_node(t);
+    int new_child = up_split_alloc_node(t);
+    if (old_child < 0 || new_child < 0) {
+        if (old_child >= 0) t->nodes[old_child].in_use = 0;
+        if (new_child >= 0) t->nodes[new_child].in_use = 0;
+        return -1;
+    }
+    t->nodes[old_child].is_split = 0;
+    t->nodes[old_child].pane = t->nodes[leaf].pane;
+    t->nodes[new_child].is_split = 0;
+    t->nodes[new_child].pane = new_pane;
+
+    t->nodes[leaf].is_split = 1;
+    t->nodes[leaf].vertical = vertical;
+    t->nodes[leaf].pane = NULL;
+    t->nodes[leaf].left_idx = before ? new_child : old_child;
+    t->nodes[leaf].right_idx = before ? old_child : new_child;
+
+    t->panes[t->pane_count] = new_pane;
+    t->active_pane_idx = t->pane_count;
+    t->pane_count++;
+    t->split_vertical = vertical;
+    return t->active_pane_idx;
+}
+
+static int up_tab_remove_node_rec(UpTab* t, int nidx, const UpPane* target) {
+    if (!t || nidx < 0 || nidx >= UP_MAX_SPLIT_NODES || !t->nodes[nidx].in_use) return nidx;
+    UpSplitNode* n = &t->nodes[nidx];
+    if (!n->is_split) {
+        if (n->pane == target) {
+            n->in_use = 0;
+            n->pane = NULL;
+            return -1;
+        }
+        return nidx;
+    }
+    n->left_idx = up_tab_remove_node_rec(t, n->left_idx, target);
+    n->right_idx = up_tab_remove_node_rec(t, n->right_idx, target);
+    if (n->left_idx < 0 && n->right_idx < 0) {
+        n->in_use = 0;
+        return -1;
+    }
+    if (n->left_idx < 0) {
+        int keep = n->right_idx;
+        n->in_use = 0;
+        return keep;
+    }
+    if (n->right_idx < 0) {
+        int keep = n->left_idx;
+        n->in_use = 0;
+        return keep;
+    }
+    return nidx;
+}
+
+static void up_tab_remove_pane_tree(UpTab* t, const UpPane* target) {
+    if (!t || !target) return;
+    t->root_node = up_tab_remove_node_rec(t, t->root_node, target);
+}
+
+static void up_tab_swap_panes_tree(UpTab* t, UpPane* a, UpPane* b) {
+    if (!t || !a || !b || a == b) return;
+    int na = up_tab_find_pane_node(t, a);
+    int nb = up_tab_find_pane_node(t, b);
+    if (na >= 0 && nb >= 0) {
+        t->nodes[na].pane = b;
+        t->nodes[nb].pane = a;
+    }
+}
+
+static int up_split_axis_weight(const UpTab* t, int nidx, int vertical) {
+    if (!t || nidx < 0 || nidx >= UP_MAX_SPLIT_NODES || !t->nodes[nidx].in_use) return 1;
+    const UpSplitNode* n = &t->nodes[nidx];
+    if (!n->is_split || n->vertical != vertical) return 1;
+    return up_split_axis_weight(t, n->left_idx, vertical) + up_split_axis_weight(t, n->right_idx, vertical);
+}
+
+static void up_tab_layout_node(UpTab* t, int nidx, int x, int y, int w, int h) {
+    if (!t || nidx < 0 || nidx >= UP_MAX_SPLIT_NODES || !t->nodes[nidx].in_use) return;
+    UpSplitNode* n = &t->nodes[nidx];
+    if (!n->is_split) {
+        if (n->pane) {
+            n->pane->rect_x = x;
+            n->pane->rect_y = y;
+            n->pane->rect_w = w > 1 ? w : 1;
+            n->pane->rect_h = h > 1 ? h : 1;
+        }
+        return;
+    }
+    int wl = up_split_axis_weight(t, n->left_idx, n->vertical);
+    int wr = up_split_axis_weight(t, n->right_idx, n->vertical);
+    if (wl < 1) wl = 1;
+    if (wr < 1) wr = 1;
+    if (n->vertical) {
+        int h1 = (h * wl) / (wl + wr);
+        if (h1 < 24) h1 = 24;
+        if (h1 > h - 24) h1 = h - 24;
+        up_tab_layout_node(t, n->left_idx, x, y, w, h1 - 1);
+        up_tab_layout_node(t, n->right_idx, x, y + h1, w, h - h1);
+    } else {
+        int w1 = (w * wl) / (wl + wr);
+        if (w1 < 40) w1 = 40;
+        if (w1 > w - 40) w1 = w - 40;
+        up_tab_layout_node(t, n->left_idx, x, y, w1 - 1, h);
+        up_tab_layout_node(t, n->right_idx, x + w1, y, w - w1, h);
+    }
+}
+
+static void up_tab_layout_panes(UpTab* t, int zoomed, int x, int y, int w, int h) {
+    if (!t || t->pane_count <= 0) return;
+    if (zoomed && t->pane_count > 1) {
+        for (int i = 0; i < t->pane_count; i++) {
+            UpPane* p = t->panes[i];
+            if (!p) continue;
+            if (i == t->active_pane_idx) {
+                p->rect_x = x; p->rect_y = y; p->rect_w = w; p->rect_h = h;
+            } else {
+                p->rect_x = x; p->rect_y = y; p->rect_w = 0; p->rect_h = 0;
+            }
+        }
+        return;
+    }
+    if (t->root_node < 0 || !t->nodes[t->root_node].in_use) {
+        up_tab_init_root_pane(t, t->panes[0]);
+        for (int i = 1; i < t->pane_count; i++) {
+            UpPane* prev = t->panes[i - 1];
+            int leaf = up_tab_find_pane_node(t, prev);
+            int c1 = up_split_alloc_node(t), c2 = up_split_alloc_node(t);
+            if (leaf >= 0 && c1 >= 0 && c2 >= 0) {
+                t->nodes[c1].pane = t->nodes[leaf].pane;
+                t->nodes[c2].pane = t->panes[i];
+                t->nodes[leaf].is_split = 1;
+                t->nodes[leaf].vertical = t->split_vertical;
+                t->nodes[leaf].pane = NULL;
+                t->nodes[leaf].left_idx = c1;
+                t->nodes[leaf].right_idx = c2;
+            }
+        }
+    }
+    up_tab_layout_node(t, t->root_node, x, y, w, h);
+}
+
+/* Geometric directional pane focus for nested 2D split trees (Alt+Arrow) */
+static void up_tab_focus_direction(UpTab* t, int dx, int dy) {
+    if (!t || t->pane_count <= 1) return;
+    UpPane* cur = t->panes[t->active_pane_idx];
+    if (!cur) return;
+    int cx = cur->rect_x + cur->rect_w / 2;
+    int cy = cur->rect_y + cur->rect_h / 2;
+    int best = -1;
+    long best_score = 1000000000L;
+    for (int i = 0; i < t->pane_count; i++) {
+        if (i == t->active_pane_idx || !t->panes[i] || t->panes[i]->rect_w <= 0) continue;
+        int tx = t->panes[i]->rect_x + t->panes[i]->rect_w / 2;
+        int ty = t->panes[i]->rect_y + t->panes[i]->rect_h / 2;
+        int ddx = tx - cx, ddy = ty - cy;
+        if (dx < 0 && ddx >= -4) continue;
+        if (dx > 0 && ddx <= 4) continue;
+        if (dy < 0 && ddy >= -4) continue;
+        if (dy > 0 && ddy <= 4) continue;
+        long primary = dx != 0 ? labs(ddx) : labs(ddy);
+        long cross = dx != 0 ? labs(ddy) : labs(ddx);
+        long score = primary + cross * 3;
+        if (score < best_score) { best_score = score; best = i; }
+    }
+    if (best >= 0) {
+        t->active_pane_idx = best;
+    } else {
+        int step = (dx < 0 || dy < 0) ? -1 : 1;
+        t->active_pane_idx = (t->active_pane_idx + step + t->pane_count) % t->pane_count;
+    }
+}
+
+/* Insert selected history command onto current prompt line WITHOUT executing (user can edit then press Enter) */
+static void up_pane_insert_history_cmd(UpPane* p, const char* cmd) {
+    if (!p || !cmd || !cmd[0] || p->sid <= 0) return;
+    upkit_pty_write(p->sid, cmd);
+    size_t cl = strlen(cmd);
+    if (p->cur_input_len + (int)cl < (int)sizeof(p->cur_input) - 1) {
+        memcpy(p->cur_input + p->cur_input_len, cmd, cl);
+        p->cur_input_len += (int)cl;
+        p->cur_input[p->cur_input_len] = '\0';
+    }
+    up_cursor_touch_activity();
+}
+
+static int up_tab_node_depth(const UpTab* t, int nidx, const UpPane* target, int depth) {
+    if (!t || nidx < 0 || nidx >= UP_MAX_SPLIT_NODES || !t->nodes[nidx].in_use) return -1;
+    const UpSplitNode* n = &t->nodes[nidx];
+    if (!n->is_split) return (n->pane == target) ? depth : -1;
+    int dl = up_tab_node_depth(t, n->left_idx, target, depth + 1);
+    if (dl >= 0) return dl;
+    return up_tab_node_depth(t, n->right_idx, target, depth + 1);
+}
+
+static int up_tab_can_split_pane(const UpWindow* w, const UpTab* t, const UpPane* cur, int vertical, char* err, size_t ecap) {
+    if (!t) return 0;
+    if (t->pane_count >= UP_MAX_PANES) {
+        if (err && ecap) snprintf(err, ecap, "Split limit reached (max %d panes per tab)", UP_MAX_PANES);
+        return 0;
+    }
+    if (cur) {
+        int depth = up_tab_node_depth(t, t->root_node, cur, 0);
+        if (depth >= UP_MAX_SPLIT_DEPTH) {
+            if (err && ecap) snprintf(err, ecap, "Split depth limit reached (max %d levels)", UP_MAX_SPLIT_DEPTH);
+            return 0;
+        }
+        int cur_w = cur->rect_w > 0 ? cur->rect_w : (w ? w->win_w : 1120);
+        int cur_h = cur->rect_h > 0 ? cur->rect_h : (w ? (w->win_h - 38) : 680);
+        if (!vertical && cur_w < UP_MIN_PANE_W * 2) {
+            if (err && ecap) snprintf(err, ecap, "Split blocked: minimum pane width is %dpx", UP_MIN_PANE_W);
+            return 0;
+        }
+        if (vertical && cur_h < UP_MIN_PANE_H * 2) {
+            if (err && ecap) snprintf(err, ecap, "Split blocked: minimum pane height is %dpx", UP_MIN_PANE_H);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void up_win_layout_tabbar(UpWindow* w, int win_w, int cap_btn_w) {
+    if (!w) return;
+    w->cap_btn_w = cap_btn_w;
+    w->close_x = win_w - cap_btn_w;
+    w->max_x = win_w - cap_btn_w * 2;
+    w->min_x = win_w - cap_btn_w * 3;
+    w->more_w = 34;
+    w->more_x = w->min_x - w->more_w - 4;
+
+    int left_x = 8;
+    int ctrl_reserve = 68; /* [+] (28) + shell (28) + gaps */
+    int max_right = w->more_x - ctrl_reserve - 12;
+    if (max_right < left_x + 120) max_right = left_x + 120;
+    int avail_w = max_right - left_x;
+
+    int tab_w = UP_TAB_W_MAX;
+    if (w->tab_count > 0) {
+        int fit_w = (avail_w - (w->tab_count - 1) * 2) / w->tab_count;
+        if (fit_w < UP_TAB_W_MIN) tab_w = UP_TAB_W_MIN;
+        else if (fit_w > UP_TAB_W_MAX) tab_w = UP_TAB_W_MAX;
+        else tab_w = fit_w;
+    }
+
+    int total_w = w->tab_count * (tab_w + 2);
+    w->tab_overflow = (total_w > avail_w) ? 1 : 0;
+
+    if (w->tab_overflow) {
+        int nav_w = 22 * 2 + 46 + 10; /* [<] [>] [v 200] */
+        w->tab_area_x = left_x;
+        w->tab_area_w = avail_w - nav_w;
+        if (w->tab_area_w < UP_TAB_W_MIN) w->tab_area_w = UP_TAB_W_MIN;
+        int max_scroll = total_w - w->tab_area_w;
+        if (max_scroll < 0) max_scroll = 0;
+        if (w->tab_scroll_x < 0) w->tab_scroll_x = 0;
+        if (w->tab_scroll_x > max_scroll) w->tab_scroll_x = max_scroll;
+
+        w->tab_left_x = w->tab_area_x + w->tab_area_w + 4;
+        w->tab_left_w = 22;
+        w->tab_right_x = w->tab_left_x + w->tab_left_w + 2;
+        w->tab_right_w = 22;
+        w->tab_list_x = w->tab_right_x + w->tab_right_w + 2;
+        w->tab_list_w = 46;
+        w->plus_x = w->tab_list_x + w->tab_list_w + 4;
+    } else {
+        w->tab_scroll_x = 0;
+        w->tab_area_x = left_x;
+        w->tab_area_w = avail_w;
+        w->tab_left_x = w->tab_left_w = 0;
+        w->tab_right_x = w->tab_right_w = 0;
+        w->tab_list_x = w->tab_list_w = 0;
+        w->plus_x = left_x + total_w + 2;
+    }
+    w->plus_w = 28;
+    w->shell_btn_x = w->plus_x + w->plus_w + 2;
+    w->shell_btn_w = 28;
+
+    int x = w->tab_area_x - w->tab_scroll_x;
+    for (int i = 0; i < w->tab_count; i++) {
+        w->tabs[i].tab_x = x;
+        w->tabs[i].tab_w = tab_w;
+        x += tab_w + 2;
+    }
+}
+
+static void up_win_ensure_active_tab_visible(UpWindow* w) {
+    if (!w || !w->tabs || w->tab_count <= 0) return;
+    up_win_layout_tabbar(w, w->win_w > 400 ? w->win_w : 1120, w->cap_btn_w > 0 ? w->cap_btn_w : 44);
+    if (!w->tab_overflow) { w->tab_scroll_x = 0; return; }
+    int idx = w->active_tab;
+    if (idx < 0 || idx >= w->tab_count) return;
+    int tw = w->tabs[idx].tab_w;
+    int rel_l = idx * (tw + 2);
+    int rel_r = rel_l + tw;
+    if (rel_l < w->tab_scroll_x) w->tab_scroll_x = rel_l;
+    else if (rel_r > w->tab_scroll_x + w->tab_area_w) w->tab_scroll_x = rel_r - w->tab_area_w;
+    if (w->tab_scroll_x < 0) w->tab_scroll_x = 0;
+}
+
+static void up_win_scroll_tabs(UpWindow* w, int delta_px) {
+    if (!w || !w->tab_overflow) return;
+    w->tab_scroll_x += delta_px;
+    up_win_layout_tabbar(w, w->win_w > 400 ? w->win_w : 1120, w->cap_btn_w > 0 ? w->cap_btn_w : 44);
+}
+
+static void up_win_activate_tab(UpWindow* w, int idx) {
+    if (!w || !w->tabs || idx < 0 || idx >= w->tab_count) return;
+    w->active_tab = idx;
+    w->zoomed_pane_active = 0;
+    w->tab_menu_open = 0;
+    w->tab_list_open = 0;
+    UpTab* t = &w->tabs[idx];
+    for (int i = 0; i < t->pane_count; i++) {
+        if (t->panes[i] && t->panes[i]->pty_lazy) up_pane_ensure_pty(t->panes[i]);
+    }
+    up_win_ensure_active_tab_visible(w);
+}
+
+static void up_win_begin_rename_tab(UpWindow* w, int idx) {
+    if (!w || !w->tabs || idx < 0 || idx >= w->tab_count) return;
+    w->tab_menu_open = 0;
+    w->tab_list_open = 0;
+    w->rename_tab_idx = idx;
+    up_ti_set(&w->rename_input, w->tabs[idx].title);
+    up_ti_select_all(&w->rename_input);
+    up_cursor_touch_activity();
+}
+
+static void up_win_commit_rename_tab(UpWindow* w) {
+    if (!w || !w->tabs || w->rename_tab_idx < 0 || w->rename_tab_idx >= w->tab_count) {
+        if (w) w->rename_tab_idx = -1;
+        return;
+    }
+    UpTab* t = &w->tabs[w->rename_tab_idx];
+    const char* s = w->rename_input.buf;
+    while (*s == ' ' || *s == '\t') s++;
+    char clean[128];
+    snprintf(clean, sizeof(clean), "%s", s);
+    int len = (int)strlen(clean);
+    while (len > 0 && (clean[len - 1] == ' ' || clean[len - 1] == '\t')) clean[--len] = '\0';
+    if (len > 0) {
+        snprintf(t->title, sizeof(t->title), "%s", clean);
+        t->custom_title = 1;
+        t->auto_titled = 0;
+    } else {
+        /* Cleared name reverts to shell name & re-enables LLM auto-naming */
+        t->custom_title = 0;
+        t->auto_titled = 0;
+        t->last_auto_sig[0] = '\0';
+        const char* fallback = (t->pane_count > 0 && t->panes[0]) ? t->panes[0]->title : "Shell";
+        snprintf(t->title, sizeof(t->title), "%s", fallback);
+    }
+    w->rename_tab_idx = -1;
+}
+
+static void up_win_cancel_rename_tab(UpWindow* w) {
+    if (!w) return;
+    w->rename_tab_idx = -1;
+}
+
+static int up_win_create_tab_ex(UpWindow* w, int shell_idx, int cols, int rows, int lazy, int activate) {
+    if (!w) return -1;
+    if (w->tab_count >= UP_MAX_TABS) {
+        up_win_show_toast(w, "Tab limit reached (max 256 tabs per window)");
+        return -1;
+    }
+    if (!up_win_ensure_tab_cap(w, w->tab_count + 1)) return -1;
     if (shell_idx < 0 || shell_idx >= g_app.shell_count) shell_idx = g_app.default_shell;
-    UpPane* p = up_pane_create(shell_idx, cols, rows);
+    /* Keep live PTY count safe under extreme 200-tab creation: inactive tabs beyond threshold stay lazy until focused */
+    int use_lazy = lazy || (!activate && up_app_live_ptys() >= UP_LAZY_PTY_LIMIT);
+    UpPane* p = up_pane_create_ex(shell_idx, cols, rows, use_lazy);
     if (!p) return -1;
     UpTab* t = &w->tabs[w->tab_count];
     memset(t, 0, sizeof(*t));
     t->in_use = 1;
     t->id = ++g_app.next_id;
+    t->shell_idx = shell_idx;
     snprintf(t->title, sizeof(t->title), "%s", p->title);
     t->icon_kind = p->icon_kind;
     t->panes[0] = p;
     t->pane_count = 1;
     t->active_pane_idx = 0;
-    w->active_tab = w->tab_count;
+    up_tab_init_root_pane(t, p);
+    int new_idx = w->tab_count;
     w->tab_count++;
-    return w->active_tab;
+    if (activate) {
+        up_win_activate_tab(w, new_idx);
+    } else {
+        up_win_layout_tabbar(w, w->win_w > 400 ? w->win_w : 1120, w->cap_btn_w > 0 ? w->cap_btn_w : 44);
+    }
+    return new_idx;
+}
+
+static int up_win_create_tab(UpWindow* w, int shell_idx, int cols, int rows) {
+    return up_win_create_tab_ex(w, shell_idx, cols, rows, 0, 1);
 }
 
 static int up_create_tab(int shell_idx, int cols, int rows) {
     return up_win_create_tab(up_active_win(), shell_idx, cols, rows);
 }
 
+static int up_win_duplicate_tab(UpWindow* w, int idx, int cols, int rows) {
+    if (!w || !w->tabs || idx < 0 || idx >= w->tab_count) return -1;
+    int sidx = w->tabs[idx].shell_idx;
+    int ni = up_win_create_tab_ex(w, sidx, cols, rows, 0, 1);
+    if (ni >= 0 && w->tabs[idx].custom_title) {
+        snprintf(w->tabs[ni].title, sizeof(w->tabs[ni].title), "%s", w->tabs[idx].title);
+        w->tabs[ni].custom_title = 1;
+    }
+    return ni;
+}
+
 static int up_win_split_active_tab(UpWindow* w, int vertical, int cols, int rows) {
     UpTab* t = up_win_active_tab(w);
-    if (!t || t->pane_count >= UP_MAX_PANES) return -1;
-    t->split_vertical = vertical;
+    if (!t) return -1;
+    UpPane* cur = (t->active_pane_idx >= 0 && t->active_pane_idx < t->pane_count) ? t->panes[t->active_pane_idx] : NULL;
+    char err[160] = {0};
+    if (!up_tab_can_split_pane(w, t, cur, vertical, err, sizeof(err))) {
+        up_win_show_toast(w, err);
+        return -1;
+    }
     UpPane* p = up_pane_create(g_app.default_shell, cols, rows);
     if (!p) return -1;
-    t->panes[t->pane_count] = p;
-    t->active_pane_idx = t->pane_count;
-    t->pane_count++;
-    return t->active_pane_idx;
+    if (cur && cur->font_size > 8) p->font_size = cur->font_size;
+    int idx = up_tab_split_leaf(t, cur, p, vertical, 0);
+    if (idx < 0) {
+        up_pane_destroy(p);
+        up_win_show_toast(w, "Split limit reached");
+        return -1;
+    }
+    return idx;
 }
 
 static int up_split_active_tab(int vertical, int cols, int rows) {
@@ -1614,7 +2378,9 @@ static int up_split_active_tab(int vertical, int cols, int rows) {
 }
 
 static void up_win_close_tab_idx(UpWindow* w, int idx) {
-    if (!w || idx < 0 || idx >= w->tab_count) return;
+    if (!w || !w->tabs || idx < 0 || idx >= w->tab_count) return;
+    if (w->rename_tab_idx == idx) w->rename_tab_idx = -1;
+    else if (w->rename_tab_idx > idx) w->rename_tab_idx--;
     UpTab* t = &w->tabs[idx];
     for (int i = 0; i < t->pane_count; i++) {
         up_pane_destroy(t->panes[i]);
@@ -1622,7 +2388,43 @@ static void up_win_close_tab_idx(UpWindow* w, int idx) {
     }
     for (int i = idx; i < w->tab_count - 1; i++) w->tabs[i] = w->tabs[i + 1];
     w->tab_count--;
+    if (w->active_tab > idx) w->active_tab--;
     if (w->active_tab >= w->tab_count) w->active_tab = w->tab_count - 1;
+    if (w->active_tab >= 0 && w->tab_count > 0) {
+        UpTab* at = &w->tabs[w->active_tab];
+        for (int i = 0; i < at->pane_count; i++) {
+            if (at->panes[i] && at->panes[i]->pty_lazy) up_pane_ensure_pty(at->panes[i]);
+        }
+        up_win_ensure_active_tab_visible(w);
+    }
+}
+
+static void up_win_close_other_tabs(UpWindow* w, int keep_idx) {
+    if (!w || !w->tabs || keep_idx < 0 || keep_idx >= w->tab_count || w->tab_count <= 1) return;
+    w->rename_tab_idx = -1;
+    for (int i = w->tab_count - 1; i >= 0; i--) {
+        if (i != keep_idx) {
+            if (i < keep_idx) keep_idx--;
+            up_win_close_tab_idx(w, i);
+        }
+    }
+    up_win_activate_tab(w, 0);
+}
+
+static void up_win_close_tabs_right(UpWindow* w, int from_idx) {
+    if (!w || !w->tabs || from_idx < 0 || from_idx >= w->tab_count - 1) return;
+    for (int i = w->tab_count - 1; i > from_idx; i--) {
+        up_win_close_tab_idx(w, i);
+    }
+    up_win_ensure_active_tab_visible(w);
+}
+
+static void up_win_close_tabs_left(UpWindow* w, int from_idx) {
+    if (!w || !w->tabs || from_idx <= 0 || from_idx >= w->tab_count) return;
+    for (int i = from_idx - 1; i >= 0; i--) {
+        up_win_close_tab_idx(w, i);
+    }
+    up_win_ensure_active_tab_visible(w);
 }
 
 static void up_close_tab_idx(int idx) {
@@ -1633,7 +2435,9 @@ static int up_win_close_pane_idx(UpWindow* w, int tab_idx, int pane_idx) {
     if (!w || tab_idx < 0 || tab_idx >= w->tab_count) return 0;
     UpTab* t = &w->tabs[tab_idx];
     if (pane_idx < 0 || pane_idx >= t->pane_count) return w->tab_count;
-    up_pane_destroy(t->panes[pane_idx]);
+    UpPane* dead = t->panes[pane_idx];
+    up_tab_remove_pane_tree(t, dead);
+    up_pane_destroy(dead);
     for (int i = pane_idx; i < t->pane_count - 1; i++) t->panes[i] = t->panes[i + 1];
     t->pane_count--;
     if (t->pane_count == 0) {
@@ -1832,15 +2636,20 @@ static void up_handle_at_command(const char* raw, int cols, int rows) {
     up_agent_start_stream(rest);
 }
 
+static void up_tab_namer_stop_worker(void);
+
 static void up_win_destroy_tabs(UpWindow* w) {
     if (!w) return;
     while (w->tab_count > 0) up_win_close_tab_idx(w, w->tab_count - 1);
+    if (w->tabs) { free(w->tabs); w->tabs = NULL; }
+    w->tab_cap = 0;
     w->in_use = 0;
     w->os_win = NULL;
     w->os_view = NULL;
 }
 
 static void up_app_shutdown_all(void) {
+    up_tab_namer_stop_worker();
     for (int wi = 0; wi < UP_MAX_WINDOWS; wi++) {
         if (g_app.windows[wi].in_use) up_win_destroy_tabs(&g_app.windows[wi]);
     }

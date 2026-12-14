@@ -238,15 +238,17 @@ static int up_sel_copy(UpPane* p, char* out_text, size_t out_cap) {
     char buf[2048];
     size_t pos = 0;
     for (int r = r0; r <= r1 && r < p->vt.rows && pos + 2 < sizeof(buf); r++) {
+        const UpCell* rrow = up_vt_row(&p->vt, r);
+        if (!rrow) continue;
         int cs = (r == r0) ? c0 : 0;
         int ce = (r == r1) ? c1 : (p->vt.cols - 1);
         int last_ink = cs - 1;
         for (int c = cs; c <= ce && c < p->vt.cols; c++) {
-            const UpCell* cell = &p->vt.cells[r * UP_VT_MAX_COLS + c];
+            const UpCell* cell = &rrow[c];
             if (cell->width > 0 && cell->ch != ' ' && cell->ch != 0) last_ink = c;
         }
         for (int c = cs; c <= last_ink && pos + 16 < sizeof(buf); c++) {
-            const UpCell* cell = &p->vt.cells[r * UP_VT_MAX_COLS + c];
+            const UpCell* cell = &rrow[c];
             if (cell->width == 0) continue;
             char u8[20];
             int n = up_cell_to_utf8(cell, u8, sizeof(u8));
@@ -289,7 +291,8 @@ static int up_is_token_sep(uint32_t ch) {
 
 static int up_detect_link_at_cell(const UpVt* vt, int row, int col, int* out_c0, int* out_c1, char* out_url, size_t cap) {
     if (!vt || !vt->cells || row < 0 || row >= vt->rows || col < 0 || col >= vt->cols) return 0;
-    const UpCell* rcells = &vt->cells[row * UP_VT_MAX_COLS];
+    const UpCell* rcells = up_vt_row(vt, row);
+    if (!rcells) return 0;
     if (up_is_token_sep(rcells[col].ch)) return 0;
     int c0 = col, c1 = col;
     while (c0 > 0 && !up_is_token_sep(rcells[c0 - 1].ch)) c0--;
@@ -342,12 +345,14 @@ static void up_search_recompute(const UpPane* p) {
     qlow[qlen] = '\0';
 
     for (int r = 0; r < p->vt.rows && g_app.search_hit_count < UP_MAX_SEARCH_HITS; r++) {
+        const UpCell* rrow = up_vt_row(&p->vt, r);
+        if (!rrow) continue;
         char row_u8[UP_VT_MAX_COLS * 4 + 8];
         int byte_to_col[UP_VT_MAX_COLS * 4 + 8];
         int byte_to_endcol[UP_VT_MAX_COLS * 4 + 8];
         int blen = 0;
         for (int c = 0; c < p->vt.cols && blen + 16 < (int)sizeof(row_u8); c++) {
-            const UpCell* cell = &p->vt.cells[r * UP_VT_MAX_COLS + c];
+            const UpCell* cell = &rrow[c];
             if (cell->width == 0) continue;
             char u8[20];
             int n = up_cell_to_utf8(cell, u8, sizeof(u8));
@@ -479,9 +484,11 @@ static const char* up_pane_autosuggest(const UpPane* p) {
     int disp_w = up_utf8_display_width(p->cur_input, p->cur_input_len);
     if (r < 0 || r >= p->vt.rows || c < disp_w || c >= p->vt.cols) return "";
 
+    const UpCell* rrow = up_vt_row(&p->vt, r);
+    if (!rrow) return "";
     /* 1. If shell (e.g. zsh-autosuggestions) or mid-line text already occupies cells at/after cursor, DO NOT overlap! */
     for (int k = 0; k < 3 && (c + k) < p->vt.cols; k++) {
-        uint32_t ch = p->vt.cells[r * UP_VT_MAX_COLS + c + k].ch;
+        uint32_t ch = rrow[c + k].ch;
         if (ch > ' ') return "";
     }
 
@@ -492,7 +499,7 @@ static const char* up_pane_autosuggest(const UpPane* p) {
         int cw = up_wcwidth(cp);
         if (cw <= 0) continue;
         if (col_cur < 0 || col_cur >= p->vt.cols) return "";
-        if (p->vt.cells[r * UP_VT_MAX_COLS + col_cur].ch != cp) return "";
+        if (rrow[col_cur].ch != cp) return "";
         col_cur += cw;
     }
 
@@ -506,6 +513,16 @@ static const char* up_pane_autosuggest(const UpPane* p) {
     return "";
 }
 
+static void up_pane_record_recent_cmd(UpPane* p, const char* cmd) {
+    if (!p || !cmd) return;
+    while (*cmd == ' ' || *cmd == '\t') cmd++;
+    if (!cmd[0]) return;
+    for (int i = 3; i > 0; i--) memcpy(p->recent_cmds[i], p->recent_cmds[i - 1], sizeof(p->recent_cmds[0]));
+    snprintf(p->recent_cmds[0], sizeof(p->recent_cmds[0]), "%s", cmd);
+    if (p->recent_cmd_count < 4) p->recent_cmd_count++;
+    g_app.tab_namer_dirty = 1;
+}
+
 static void up_pane_track_char_input(UpPane* p, const char* utf8) {
     if (!p || !utf8 || !utf8[0]) return;
     unsigned char b = (unsigned char)utf8[0];
@@ -513,6 +530,7 @@ static void up_pane_track_char_input(UpPane* p, const char* utf8) {
         if (p->cur_input_len > 0) {
             p->cur_input[p->cur_input_len] = '\0';
             up_cmd_history_add(p->cur_input);
+            up_pane_record_recent_cmd(p, p->cur_input);
             up_mem_record("input", p->cur_input);
         }
         p->cur_input_len = 0;
@@ -815,12 +833,13 @@ static int up_win_extract_tab(UpWindow* w, int idx, UpTab* out) {
 /* Insert an existing UpTab (with live PTY panes) at slot ins in w */
 static int up_win_insert_tab(UpWindow* w, int ins, const UpTab* tab) {
     if (!w || !tab || w->tab_count >= UP_MAX_TABS) return -1;
+    if (!up_win_ensure_tab_cap(w, w->tab_count + 1)) return -1;
     if (ins < 0) ins = 0;
     if (ins > w->tab_count) ins = w->tab_count;
     for (int i = w->tab_count; i > ins; i--) w->tabs[i] = w->tabs[i - 1];
     w->tabs[ins] = *tab;
     w->tab_count++;
-    w->active_tab = ins;
+    up_win_activate_tab(w, ins);
     return ins;
 }
 
@@ -830,6 +849,7 @@ static UpPane* up_win_extract_pane(UpWindow* w, int tab_idx, int pane_idx) {
     UpTab* t = &w->tabs[tab_idx];
     if (pane_idx < 0 || pane_idx >= t->pane_count) return NULL;
     UpPane* p = t->panes[pane_idx];
+    up_tab_remove_pane_tree(t, p);
     for (int i = pane_idx; i < t->pane_count - 1; i++) t->panes[i] = t->panes[i + 1];
     t->pane_count--;
     if (t->pane_count == 0) {
@@ -851,6 +871,7 @@ static UpTab up_make_tab_from_pane(UpPane* p) {
     t.panes[0] = p;
     t.pane_count = p ? 1 : 0;
     t.active_pane_idx = 0;
+    up_tab_init_root_pane(&t, p);
     return t;
 }
 
@@ -934,6 +955,7 @@ static int up_drag_finish(void) {
                 UpPane* tmp = dt->panes[d.src_pane_idx];
                 dt->panes[d.src_pane_idx] = dt->panes[d.dst_pane_idx];
                 dt->panes[d.dst_pane_idx] = tmp;
+                up_tab_swap_panes_tree(dt, dt->panes[d.src_pane_idx], dt->panes[d.dst_pane_idx]);
                 dt->active_pane_idx = d.dst_pane_idx;
             }
         }
@@ -956,16 +978,19 @@ static int up_drag_finish(void) {
             if (sw == dw && d.src_tab_idx < target_tab_idx) target_tab_idx--;
             if (target_tab_idx < 0 || target_tab_idx >= dw->tab_count) target_tab_idx = 0;
             UpTab* dt = &dw->tabs[target_tab_idx];
-            int ins = before ? d.dst_pane_idx : (d.dst_pane_idx + 1);
-            if (ins < 0) ins = 0;
-            if (ins > dt->pane_count) ins = dt->pane_count;
-            dt->split_vertical = vertical;
+            int tidx = (d.dst_pane_idx >= 0 && d.dst_pane_idx < dt->pane_count) ? d.dst_pane_idx : dt->active_pane_idx;
+            UpPane* target_p = (tidx >= 0 && tidx < dt->pane_count) ? dt->panes[tidx] : NULL;
+            char serr[160] = {0};
+            if (!up_tab_can_split_pane(dw, dt, target_p, vertical, serr, sizeof(serr))) {
+                /* Cannot split due to max panes / min size -> safely re-insert as normal tab + show toast */
+                up_win_insert_tab(dw, dw->tab_count, &moved);
+                up_win_show_toast(dw, serr);
+                return 1;
+            }
             for (int k = 0; k < moved.pane_count && dt->pane_count < UP_MAX_PANES; k++) {
-                for (int j = dt->pane_count; j > ins; j--) dt->panes[j] = dt->panes[j - 1];
-                dt->panes[ins] = moved.panes[k];
-                dt->pane_count++;
-                dt->active_pane_idx = ins;
-                ins++;
+                up_tab_split_leaf(dt, target_p, moved.panes[k], vertical, before);
+                target_p = moved.panes[k];
+                before = 0;
             }
             dw->active_tab = target_tab_idx;
             dw->zoomed_pane_active = 0;
@@ -994,14 +1019,17 @@ static int up_drag_finish(void) {
             }
             int adj_dst = d.dst_pane_idx;
             if (sw == dw && d.src_pane_idx < adj_dst) adj_dst--;
-            int ins = before ? adj_dst : (adj_dst + 1);
-            if (ins < 0) ins = 0;
-            if (ins > dt->pane_count) ins = dt->pane_count;
-            dt->split_vertical = vertical;
-            for (int j = dt->pane_count; j > ins; j--) dt->panes[j] = dt->panes[j - 1];
-            dt->panes[ins] = p;
-            dt->pane_count++;
-            dt->active_pane_idx = ins;
+            if (adj_dst < 0) adj_dst = 0;
+            if (adj_dst >= dt->pane_count) adj_dst = dt->pane_count - 1;
+            UpPane* target_p = (adj_dst >= 0 && adj_dst < dt->pane_count) ? dt->panes[adj_dst] : NULL;
+            char serr[160] = {0};
+            if (!up_tab_can_split_pane(dw, dt, target_p, vertical, serr, sizeof(serr))) {
+                UpTab fallback = up_make_tab_from_pane(p);
+                up_win_insert_tab(dw, dw->tab_count, &fallback);
+                up_win_show_toast(dw, serr);
+                return 1;
+            }
+            up_tab_split_leaf(dt, target_p, p, vertical, before);
             dw->zoomed_pane_active = 0;
             g_app.active_win_idx = d.dst_win_idx;
             if (sw->tab_count == 0 && g_app.on_close_window) g_app.on_close_window(d.src_win_idx);
@@ -1453,6 +1481,235 @@ static void up_agent_start_stream(const char* question) {
 #endif
 }
 
+/* --- Background Lightweight Local LLM Tab Auto-Namer (1 shared worker thread for all 256 tabs) --- */
+static void up_tab_sanitize_title(const char* raw, char* out, size_t cap) {
+    if (!out || cap == 0) return;
+    out[0] = '\0';
+    if (!raw) return;
+    while (*raw && (*raw == ' ' || *raw == '\t' || *raw == '"' || *raw == '\'' || *raw == '\n' || *raw == '\r')) raw++;
+    size_t j = 0;
+    int words = 0, in_word = 0;
+    for (size_t i = 0; raw[i] && j + 1 < cap && j < 22; i++) {
+        unsigned char c = (unsigned char)raw[i];
+        if (c == '\r' || c == '\n' || c == '.' || c == ':' || c == '"' || c == '\'') break;
+        if (c == ' ' || c == '\t') {
+            if (in_word) {
+                words++;
+                if (words >= 3) break;
+                out[j++] = ' ';
+                in_word = 0;
+            }
+            continue;
+        }
+        if (c >= 32) {
+            out[j++] = (char)c;
+            in_word = 1;
+        }
+    }
+    while (j > 0 && out[j - 1] == ' ') j--;
+    out[j] = '\0';
+}
+
+/* Fast deterministic local summarizer fallback when local LLM is enabled but Ollama daemon is offline/busy */
+static void up_tab_summarize_local_fallback(const char* recent_ctx, char* out, size_t cap) {
+    out[0] = '\0';
+    if (!recent_ctx || !recent_ctx[0]) return;
+    /* Inspect newest command line first */
+    const char* line = recent_ctx;
+    while (*line == ' ' || *line == '\t') line++;
+    char tok1[64] = {0}, tok2[64] = {0};
+    int k = 0;
+    const char* p = line;
+    while (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r' && k < 60) tok1[k++] = *p++;
+    tok1[k] = '\0';
+    while (*p == ' ' || *p == '\t') p++;
+    /* Skip flags like -v, --short to find meaningful subcommand/target */
+    while (*p == '-') {
+        while (*p && *p != ' ' && *p != '\t' && *p != '\n') p++;
+        while (*p == ' ' || *p == '\t') p++;
+    }
+    k = 0;
+    while (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r' && k < 60) tok2[k++] = *p++;
+    tok2[k] = '\0';
+
+    /* Strip leading path from tok1/tok2 */
+    const char* b1 = strrchr(tok1, '/');
+    const char* b1w = strrchr(tok1, '\\');
+    if (b1w && (!b1 || b1w > b1)) b1 = b1w;
+    const char* n1 = b1 ? b1 + 1 : tok1;
+
+    if (strcmp(n1, "cd") == 0 && tok2[0]) {
+        const char* b2 = strrchr(tok2, '/');
+        const char* b2w = strrchr(tok2, '\\');
+        if (b2w && (!b2 || b2w > b2)) b2 = b2w;
+        const char* dir = (b2 && b2[1]) ? (b2 + 1) : tok2;
+        snprintf(out, cap, "dir %s", dir);
+    } else if (strcmp(n1, "git") == 0 && tok2[0]) {
+        snprintf(out, cap, "git %s", tok2);
+    } else if (strcmp(n1, "docker") == 0 && tok2[0]) {
+        snprintf(out, cap, "docker %s", tok2);
+    } else if (strcmp(n1, "kubectl") == 0 && tok2[0]) {
+        snprintf(out, cap, "k8s %s", tok2);
+    } else if ((strcmp(n1, "npm") == 0 || strcmp(n1, "pnpm") == 0 || strcmp(n1, "yarn") == 0 || strcmp(n1, "cargo") == 0 || strcmp(n1, "go") == 0 || strcmp(n1, "up") == 0) && tok2[0]) {
+        snprintf(out, cap, "%s %s", n1, tok2);
+    } else if ((strcmp(n1, "python") == 0 || strcmp(n1, "python3") == 0 || strcmp(n1, "node") == 0) && tok2[0]) {
+        const char* b2 = strrchr(tok2, '/');
+        snprintf(out, cap, "%s %s", strcmp(n1, "python3") == 0 ? "py" : n1, (b2 && b2[1]) ? b2 + 1 : tok2);
+    } else if (n1[0] && tok2[0]) {
+        snprintf(out, cap, "%s %s", n1, tok2);
+    } else if (n1[0]) {
+        snprintf(out, cap, "%s", n1);
+    }
+    char clean[64];
+    up_tab_sanitize_title(out, clean, sizeof(clean));
+    snprintf(out, cap, "%s", clean);
+}
+
+/* Short non-streaming query to local Ollama (127.0.0.1:11434) for 1-3 word tab title */
+static int up_tab_try_ollama_title(const char* model, const char* recent_ctx, char* out, size_t cap) {
+    out[0] = '\0';
+#if !defined(UPKIT_WINDOWS)
+    char prompt[768], esc[1536], body[2048];
+    snprintf(prompt, sizeof(prompt),
+        "Name this terminal tab in 1-3 short words (no quotes, no punctuation) based on recent commands: %.360s",
+        recent_ctx);
+    up_json_escape(prompt, esc, sizeof(esc));
+    int blen = snprintf(body, sizeof(body),
+        "{\"model\":\"%s\",\"prompt\":\"%s\",\"stream\":false,\"options\":{\"num_predict\":12}}",
+        model, esc);
+    if (blen <= 0) return 0;
+
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return 0;
+    struct timeval tv;
+    tv.tv_sec = 0; tv.tv_usec = 250000;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(11434);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(fd, (struct sockaddr*)&addr, sizeof(addr)) != 0) { close(fd); return 0; }
+    tv.tv_sec = 2; tv.tv_usec = 0;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+
+    char req[2560];
+    int rlen = snprintf(req, sizeof(req),
+        "POST /api/generate HTTP/1.1\r\nHost: 127.0.0.1:11434\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s",
+        blen, body);
+    if (send(fd, req, (size_t)rlen, 0) <= 0) { close(fd); return 0; }
+    char resp[4096];
+    size_t got = 0;
+    ssize_t n;
+    while (got + 1 < sizeof(resp) && (n = recv(fd, resp + got, sizeof(resp) - 1 - got, 0)) > 0) got += (size_t)n;
+    resp[got] = '\0';
+    close(fd);
+
+    char raw[128];
+    if (up_extract_json_response(resp, raw, sizeof(raw))) {
+        up_tab_sanitize_title(raw, out, cap);
+        return out[0] != '\0';
+    }
+    return 0;
+#else
+    (void)model; (void)recent_ctx; (void)cap;
+    return 0;
+#endif
+}
+
+/* Scan unnamed tabs once and derive concise titles from recent commands when local LLM is installed/enabled */
+static int up_tab_namer_run_once(void) {
+    if (!g_app.agent_ready) return 0;
+    const char* model = g_app.agent_model_id[0] ? g_app.agent_model_id : g_agent_models[0].id;
+    int updated = 0;
+    int64_t now = up_now_ms();
+    for (int wi = 0; wi < UP_MAX_WINDOWS; wi++) {
+        UpWindow* w = &g_app.windows[wi];
+        if (!w->in_use || !w->tabs) continue;
+        for (int ti = 0; ti < w->tab_count; ti++) {
+            UpTab* t = &w->tabs[ti];
+            if (t->custom_title || w->rename_tab_idx == ti) continue;
+            if (t->pane_count <= 0) continue;
+            UpPane* p = t->panes[t->active_pane_idx >= 0 && t->active_pane_idx < t->pane_count ? t->active_pane_idx : 0];
+            if (!p || p->recent_cmd_count <= 0) continue;
+            if (t->last_auto_ms > 0 && (now - t->last_auto_ms) < 2500 && strcmp(t->last_auto_sig, p->recent_cmds[0]) == 0) continue;
+            if (strcmp(t->last_auto_sig, p->recent_cmds[0]) == 0) continue;
+
+            char ctx[512] = "";
+            for (int k = 0; k < p->recent_cmd_count; k++) {
+                if (k > 0) strncat(ctx, " ; ", sizeof(ctx) - strlen(ctx) - 1);
+                strncat(ctx, p->recent_cmds[k], sizeof(ctx) - strlen(ctx) - 1);
+            }
+            char title[64] = {0};
+            if (!up_tab_try_ollama_title(model, ctx, title, sizeof(title))) {
+                up_tab_summarize_local_fallback(ctx, title, sizeof(title));
+            }
+            if (title[0]) {
+                snprintf(t->title, sizeof(t->title), "%s", title);
+                snprintf(t->last_auto_sig, sizeof(t->last_auto_sig), "%s", p->recent_cmds[0]);
+                t->auto_titled = 1;
+                t->last_auto_ms = now;
+                updated++;
+            }
+        }
+    }
+    if (updated > 0 && g_app.on_notify) g_app.on_notify(g_app.notify_userdata);
+    return updated;
+}
+
+#if defined(UPKIT_WINDOWS)
+static DWORD WINAPI up_tab_namer_worker(LPVOID arg) {
+    (void)arg;
+    while (!g_app.tab_namer_stop) {
+        if (g_app.agent_ready && g_app.tab_namer_dirty) {
+            g_app.tab_namer_dirty = 0;
+            up_tab_namer_run_once();
+        }
+        Sleep(400);
+    }
+    return 0;
+}
+#else
+static void* up_tab_namer_worker(void* arg) {
+    (void)arg;
+    while (!g_app.tab_namer_stop) {
+        if (g_app.agent_ready && g_app.tab_namer_dirty) {
+            g_app.tab_namer_dirty = 0;
+            up_tab_namer_run_once();
+        }
+        usleep(400000);
+    }
+    return NULL;
+}
+#endif
+
+static void up_tab_namer_start_worker(void) {
+    if (g_app.tab_namer_started) return;
+    g_app.tab_namer_stop = 0;
+    g_app.tab_namer_started = 1;
+#if defined(UPKIT_WINDOWS)
+    g_app.tab_namer_thread = CreateThread(NULL, 0, up_tab_namer_worker, NULL, 0, NULL);
+#else
+    pthread_create(&g_app.tab_namer_thread, NULL, up_tab_namer_worker, NULL);
+#endif
+}
+
+static void up_tab_namer_stop_worker(void) {
+    if (!g_app.tab_namer_started) return;
+    g_app.tab_namer_stop = 1;
+#if defined(UPKIT_WINDOWS)
+    if (g_app.tab_namer_thread) {
+        WaitForSingleObject(g_app.tab_namer_thread, 800);
+        CloseHandle(g_app.tab_namer_thread);
+        g_app.tab_namer_thread = NULL;
+    }
+#else
+    pthread_join(g_app.tab_namer_thread, NULL);
+#endif
+    g_app.tab_namer_started = 0;
+}
+
 static void up_agent_activate_selected(int run_pending) {
     int idx = (g_app.agent_model_sel >= 0 && g_app.agent_model_sel < UP_AGENT_MODEL_COUNT) ? g_app.agent_model_sel : 0;
     snprintf(g_app.agent_model_id, sizeof(g_app.agent_model_id), "%s", g_agent_models[idx].id);
@@ -1460,6 +1717,8 @@ static void up_agent_activate_selected(int run_pending) {
     g_app.agent_consent_open = 0;
     g_app.session_start_ms = up_now_ms();
     g_app.last_time_bucket = -1;
+    g_app.tab_namer_dirty = 1;
+    up_tab_namer_start_worker();
     if (run_pending && g_app.pending_question[0]) {
         char q[512];
         snprintf(q, sizeof(q), "%s", g_app.pending_question);

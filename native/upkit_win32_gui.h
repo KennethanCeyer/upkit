@@ -37,6 +37,24 @@ static int    g_cell_w = 8;
 static int    g_cell_h = 18;
 static wchar_t g_win_high_surrogate = 0;
 
+typedef struct {
+    int ready;
+    HFONT mono;
+    HFONT mono_b;
+    HFONT cjk;
+    HFONT cjk_b;
+    int cell_w;
+    int cell_h;
+} UpWinFontSet;
+
+static UpWinFontSet g_win_fcache[32];
+static wchar_t g_win_mono_face[LF_FACESIZE] = L"Consolas";
+static wchar_t g_win_cjk_face[LF_FACESIZE] = L"Malgun Gothic";
+static int g_win_faces_probed = 0;
+
+static void up_win_alpha_fill(HDC hdc, int x, int y, int w, int h, uint8_t r, uint8_t g, uint8_t b, uint8_t alpha);
+static void up_win_paint_text_input(HDC hdc, int ix, int iy, int iw, int ih, const UpTextInput* ti, const char* placeholder, int show_ime);
+
 /* Dynamic imm32.dll API for native inline IME composition & candidate positioning */
 #ifndef GCS_COMPSTR
 #define GCS_COMPSTR   0x0008
@@ -108,7 +126,8 @@ static int up_win_cp_to_utf16(uint32_t cp, wchar_t* out) {
 }
 
 /* Draw mixed ASCII + Hangul/CJK/Unicode UTF-8 string aligned strictly to monospace cell_w grid */
-static int up_win_draw_text_clusters(HDC hdc, int x, int y, int cell_w, int cell_h, const char* utf8, int byte_len, COLORREF fg, int bold) {
+static int up_win_draw_text_clusters_font(HDC hdc, HFONT f_mono, HFONT f_mono_b, HFONT f_cjk, HFONT f_cjk_b,
+                                          int x, int y, int cell_w, int cell_h, const char* utf8, int byte_len, COLORREF fg, int bold) {
     if (!utf8 || byte_len <= 0) return 0;
     SetTextColor(hdc, fg);
     SetBkMode(hdc, TRANSPARENT);
@@ -131,8 +150,8 @@ static int up_win_draw_text_clusters(HDC hdc, int x, int y, int cell_w, int cell
                 break;
             }
         }
-        int use_cjk = up_win_is_cjk_cp(cp) && g_font_cjk != NULL;
-        SelectObject(hdc, use_cjk ? (bold ? g_font_cjk_b : g_font_cjk) : (bold ? g_font_mono_b : g_font_mono));
+        int use_cjk = up_win_is_cjk_cp(cp) && f_cjk != NULL;
+        SelectObject(hdc, use_cjk ? (bold ? f_cjk_b : f_cjk) : (bold ? f_mono_b : f_mono));
         int px = x + cols * cell_w;
         int bw = w * cell_w;
         if (use_cjk) {
@@ -144,6 +163,11 @@ static int up_win_draw_text_clusters(HDC hdc, int x, int y, int cell_w, int cell
         cols += w;
     }
     return cols;
+}
+
+static int up_win_draw_text_clusters(HDC hdc, int x, int y, int cell_w, int cell_h, const char* utf8, int byte_len, COLORREF fg, int bold) {
+    return up_win_draw_text_clusters_font(hdc, g_font_mono, g_font_mono_b, g_font_cjk, g_font_cjk_b,
+                                          x, y, cell_w, cell_h, utf8, byte_len, fg, bold);
 }
 
 static COLORREF up_rgb_to_cref(uint32_t rgb) {
@@ -221,48 +245,90 @@ static const wchar_t* up_win_pick_cjk_font(HDC hdc) {
     return L"Malgun Gothic";
 }
 
+static UpWinFontSet* up_win_get_font_set(HDC hdc, int fs) {
+    if (fs < 10) fs = 10;
+    if (fs > 28) fs = 28;
+    UpWinFontSet* s = &g_win_fcache[fs];
+    if (s->ready) return s;
+    HDC use_dc = hdc;
+    int release_dc = 0;
+    if (!use_dc) {
+        use_dc = GetDC(NULL);
+        release_dc = 1;
+    }
+    if (!g_win_faces_probed && use_dc) {
+        wcsncpy(g_win_mono_face, up_win_pick_mono_font(use_dc), LF_FACESIZE - 1);
+        g_win_mono_face[LF_FACESIZE - 1] = L'\0';
+        wcsncpy(g_win_cjk_face, up_win_pick_cjk_font(use_dc), LF_FACESIZE - 1);
+        g_win_cjk_face[LF_FACESIZE - 1] = L'\0';
+        g_win_faces_probed = 1;
+    }
+    s->mono = CreateFontW(-(fs + 2), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                          DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                          CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, g_win_mono_face);
+    s->mono_b = CreateFontW(-(fs + 2), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+                            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                            CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, g_win_mono_face);
+    s->cjk = CreateFontW(-(fs + 1), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                         CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, g_win_cjk_face);
+    s->cjk_b = CreateFontW(-(fs + 1), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                           CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, g_win_cjk_face);
+    s->cell_w = (fs * 6) / 10;
+    if (s->cell_w < 6) s->cell_w = 6;
+    s->cell_h = fs + 5;
+    if (use_dc && s->mono) {
+        HGDIOBJ old = SelectObject(use_dc, s->mono);
+        TEXTMETRICW tm;
+        if (GetTextMetricsW(use_dc, &tm)) {
+            s->cell_w = tm.tmAveCharWidth > 4 ? tm.tmAveCharWidth : 8;
+            s->cell_h = (tm.tmHeight + tm.tmExternalLeading + 2);
+            if (s->cell_h < 12) s->cell_h = 16;
+        }
+        SelectObject(use_dc, old);
+    }
+    if (release_dc && use_dc) ReleaseDC(NULL, use_dc);
+    s->ready = 1;
+    return s;
+}
+
+static void up_win_free_font_cache(void) {
+    for (int i = 0; i < 32; i++) {
+        if (g_win_fcache[i].ready) {
+            if (g_win_fcache[i].mono) DeleteObject(g_win_fcache[i].mono);
+            if (g_win_fcache[i].mono_b) DeleteObject(g_win_fcache[i].mono_b);
+            if (g_win_fcache[i].cjk) DeleteObject(g_win_fcache[i].cjk);
+            if (g_win_fcache[i].cjk_b) DeleteObject(g_win_fcache[i].cjk_b);
+            memset(&g_win_fcache[i], 0, sizeof(g_win_fcache[i]));
+        }
+    }
+    g_font_mono = NULL;
+    g_font_mono_b = NULL;
+    g_font_cjk = NULL;
+    g_font_cjk_b = NULL;
+}
+
 static void up_win_rebuild_fonts(HWND hwnd) {
     if (g_font_ui) DeleteObject(g_font_ui);
     if (g_font_ui_sm) DeleteObject(g_font_ui_sm);
-    if (g_font_mono) DeleteObject(g_font_mono);
-    if (g_font_mono_b) DeleteObject(g_font_mono_b);
-    if (g_font_cjk) DeleteObject(g_font_cjk);
-    if (g_font_cjk_b) DeleteObject(g_font_cjk_b);
 
     HDC hdc = GetDC(hwnd);
-    const wchar_t* monoFace = hdc ? up_win_pick_mono_font(hdc) : L"Consolas";
-    const wchar_t* cjkFace = hdc ? up_win_pick_cjk_font(hdc) : L"Malgun Gothic";
-    int fs = g_app.font_size > 8 ? g_app.font_size : 14;
     g_font_ui = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                             CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
     g_font_ui_sm = CreateFontW(-11, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    g_font_mono = CreateFontW(-(fs + 2), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                              DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                              CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, monoFace);
-    g_font_mono_b = CreateFontW(-(fs + 2), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-                                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, monoFace);
-    g_font_cjk = CreateFontW(-(fs + 1), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                             CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, cjkFace);
-    g_font_cjk_b = CreateFontW(-(fs + 1), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-                               DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                               CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, cjkFace);
-
-    if (hdc) {
-        HGDIOBJ old = SelectObject(hdc, g_font_mono);
-        TEXTMETRICW tm;
-        if (GetTextMetricsW(hdc, &tm)) {
-            g_cell_w = tm.tmAveCharWidth > 4 ? tm.tmAveCharWidth : 8;
-            g_cell_h = (tm.tmHeight + tm.tmExternalLeading + 2);
-            if (g_cell_h < 12) g_cell_h = 16;
-        }
-        SelectObject(hdc, old);
-        ReleaseDC(hwnd, hdc);
-    }
+    int fs = g_app.font_size > 8 ? g_app.font_size : 13;
+    UpWinFontSet* def = up_win_get_font_set(hdc, fs);
+    g_font_mono = def->mono;
+    g_font_mono_b = def->mono_b;
+    g_font_cjk = def->cjk;
+    g_font_cjk_b = def->cjk_b;
+    g_cell_w = def->cell_w;
+    g_cell_h = def->cell_h;
+    if (hdc) ReleaseDC(hwnd, hdc);
 }
 
 /* Signed distance to a rounded box centered at (cx, cy) with half-size (hx, hy) and corner radius r */
@@ -454,34 +520,22 @@ static void up_win_layout_panes(UpWindow* win, int w, int h) {
     int usable_h = h - top;
     if (usable_h < 60) usable_h = 60;
 
+    up_tab_layout_panes(tab, win->zoomed_pane_active, 0, top, usable_w, usable_h);
+
     int n = tab->pane_count;
     int is_multi = (n > 1 && !win->zoomed_pane_active);
     int hdr_h = is_multi ? UP_PANE_HDR_H : 0;
+    HWND hw = (HWND)win->os_win;
+    HDC hdc = hw ? GetDC(hw) : NULL;
     for (int i = 0; i < n; i++) {
         UpPane* p = tab->panes[i];
-        if (!p) continue;
-        if (win->zoomed_pane_active && n > 1) {
-            if (i == tab->active_pane_idx) {
-                p->rect_x = 0; p->rect_y = top; p->rect_w = usable_w; p->rect_h = usable_h;
-            } else {
-                p->rect_x = 0; p->rect_y = top; p->rect_w = 0; p->rect_h = 0;
-                continue;
-            }
-        } else if (tab->split_vertical) {
-            int ph = usable_h / n;
-            p->rect_x = 0;
-            p->rect_y = top + i * ph;
-            p->rect_w = usable_w;
-            p->rect_h = (i == n - 1) ? (usable_h - i * ph) : (ph - 1);
-        } else {
-            int pw = usable_w / n;
-            p->rect_x = i * pw;
-            p->rect_y = top;
-            p->rect_w = (i == n - 1) ? (usable_w - i * pw) : (pw - 1);
-            p->rect_h = usable_h;
-        }
-        int cols = (p->rect_w - 20) / (g_cell_w > 0 ? g_cell_w : 8);
-        int rows = (p->rect_h - hdr_h - 14) / (g_cell_h > 0 ? g_cell_h : 16);
+        if (!p || p->rect_w <= 0 || p->rect_h <= 0) continue;
+        int pfs = p->font_size >= 10 ? p->font_size : g_app.font_size;
+        UpWinFontSet* fset = up_win_get_font_set(hdc, pfs);
+        p->cell_w = fset->cell_w;
+        p->cell_h = fset->cell_h;
+        int cols = (p->rect_w - 20) / (p->cell_w > 0 ? p->cell_w : 8);
+        int rows = (p->rect_h - hdr_h - 14) / (p->cell_h > 0 ? p->cell_h : 16);
         if (cols < 20) cols = 20;
         if (rows < 4) rows = 4;
         if (cols != p->vt.cols || rows != p->vt.rows) {
@@ -491,6 +545,7 @@ static void up_win_layout_panes(UpWindow* win, int w, int h) {
             if (p->sid > 0) upkit_pty_resize(p->sid, cols, rows);
         }
     }
+    if (hdc) ReleaseDC(hw, hdc);
 }
 
 static void up_win_fill_rect(HDC hdc, int x, int y, int w, int h, COLORREF c) {
@@ -697,37 +752,28 @@ static void up_win_paint_titlebar(HDC hdc, UpWindow* win, int w) {
     up_win_fill_rect(hdc, 0, 0, w, UP_TITLEBAR_H, bg_bar);
     up_win_draw_line(hdc, 0, UP_TITLEBAR_H - 1, w, UP_TITLEBAR_H - 1, border, 1);
 
-    /* Far-right native window caption buttons: Minimize, Maximize/Restore, Close */
     int cw = 46;
-    win->cap_btn_w = cw;
-    win->close_x = w - cw;
-    win->max_x = w - cw * 2;
-    win->min_x = w - cw * 3;
-    /* Single ... button directly left of caption buttons */
-    win->more_w = 34;
-    win->more_x = win->min_x - win->more_w - 4;
-
-    /* Tabs on the left directly inside the window titlebar */
-    int max_tabs_right = win->more_x - 80;
-    int x = 8;
-    int avail_w = max_tabs_right - x;
-    int tab_w = (win->tab_count > 0) ? (avail_w / win->tab_count) : 180;
-    if (tab_w > 196) tab_w = 196;
-    if (tab_w < 104) tab_w = 104;
+    up_win_layout_tabbar(win, w, cw);
 
     SetBkMode(hdc, TRANSPARENT);
     SelectObject(hdc, g_font_ui);
 
+    /* Clipped horizontal scrollable tab strip (O(visible) rendering even with 256 tabs) */
+    int saved = SaveDC(hdc);
+    IntersectClipRect(hdc, win->tab_area_x, 0, win->tab_area_x + win->tab_area_w, UP_TITLEBAR_H);
     for (int i = 0; i < win->tab_count; i++) {
         UpTab* tab = &win->tabs[i];
-        tab->tab_x = x;
-        tab->tab_w = tab_w;
+        int x = tab->tab_x;
+        int tab_w = tab->tab_w;
+        if (x + tab_w < win->tab_area_x || x > win->tab_area_x + win->tab_area_w) continue;
+
         int is_act = (i == win->active_tab);
-        int is_hov = (win->hover_zone == 100 + i || win->hover_zone == 200 + i);
-        int is_prs = (win->pressed_zone == 100 + i);
-        if (is_act) {
+        int is_hov = (win->hover_zone == 1000 + i || win->hover_zone == 2000 + i);
+        int is_prs = (win->pressed_zone == 1000 + i);
+        int is_ren = (win->rename_tab_idx == i);
+        if (is_act || is_ren) {
             up_win_fill_rect(hdc, x, 6, tab_w, UP_TITLEBAR_H - 5, is_prs ? bg_press : bg_term);
-            COLORREF tb = is_prs ? pborder : (is_hov ? hborder : border);
+            COLORREF tb = is_ren ? pborder : (is_prs ? pborder : (is_hov ? hborder : border));
             up_win_draw_line(hdc, x, 6, x + tab_w, 6, tb, 1);
             up_win_draw_line(hdc, x, 6, x, UP_TITLEBAR_H, tb, 1);
             up_win_draw_line(hdc, x + tab_w - 1, 6, x + tab_w - 1, UP_TITLEBAR_H, tb, 1);
@@ -739,9 +785,8 @@ static void up_win_paint_titlebar(HDC hdc, UpWindow* win, int w) {
             up_win_draw_line(hdc, x, 6, x + tab_w, 6, hborder, 1);
         }
 
-        COLORREF ic_col = (is_act || is_hov || is_prs) ? fg1 : fg2;
-        if (g_app.alt_hints_visible && i < 9) {
-            /* Crisp Alt-held tab number hint badge (1..9) */
+        COLORREF ic_col = (is_act || is_hov || is_prs || is_ren) ? fg1 : fg2;
+        if (g_app.alt_hints_visible && i < 9 && !is_ren) {
             up_win_fill_rect(hdc, x + 9, 14, 15, 16, up_rgb_to_cref(t->bg_active));
             HPEN bpen = CreatePen(PS_SOLID, 1, fg2);
             HGDIOBJ bop = SelectObject(hdc, bpen);
@@ -758,42 +803,66 @@ static void up_win_paint_titlebar(HDC hdc, UpWindow* win, int w) {
             up_win_draw_shell_icon(hdc, tab->icon_kind, x + 16, 22, ic_col);
         }
 
-        SetTextColor(hdc, (is_act || is_hov || is_prs) ? fg1 : fg2);
-        RECT tr = { x + 28, 10, x + tab_w - 24, UP_TITLEBAR_H - 2 };
-        wchar_t wtitle[128];
-        MultiByteToWideChar(CP_UTF8, 0, tab->title, -1, wtitle, 128);
-        DrawTextW(hdc, wtitle, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        if (is_ren) {
+            up_win_paint_text_input(hdc, x + 24, 9, tab_w - 28, UP_TITLEBAR_H - 12, &win->rename_input, "Tab name...", 1);
+        } else {
+            SelectObject(hdc, g_font_ui);
+            SetTextColor(hdc, (is_act || is_hov || is_prs) ? fg1 : fg2);
+            RECT tr = { x + 28, 10, x + tab_w - 24, UP_TITLEBAR_H - 2 };
+            wchar_t wtitle[128];
+            MultiByteToWideChar(CP_UTF8, 0, tab->title, -1, wtitle, 128);
+            DrawTextW(hdc, wtitle, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
-        /* Subtle tab close x with hover & pressed feedback */
-        if (is_act || is_hov) {
-            int cx = x + tab_w - 14, cy = 22;
-            int x_hov = (win->hover_zone == 200 + i);
-            int x_prs = (win->pressed_zone == 200 + i);
-            COLORREF xfg = ic_col;
-            if (x_prs) {
-                up_win_fill_rect(hdc, cx - 8, cy - 8, 16, 16, RGB(185, 28, 28));
-                xfg = RGB(255, 255, 255);
-            } else if (x_hov) {
-                up_win_fill_rect(hdc, cx - 8, cy - 8, 16, 16, up_rgb_to_cref(t->bg_active));
-                xfg = fg1;
+            if (is_act || is_hov) {
+                int cx = x + tab_w - 14, cy = 22;
+                int x_hov = (win->hover_zone == 2000 + i);
+                int x_prs = (win->pressed_zone == 2000 + i);
+                COLORREF xfg = ic_col;
+                if (x_prs) {
+                    up_win_fill_rect(hdc, cx - 8, cy - 8, 16, 16, RGB(185, 28, 28));
+                    xfg = RGB(255, 255, 255);
+                } else if (x_hov) {
+                    up_win_fill_rect(hdc, cx - 8, cy - 8, 16, 16, up_rgb_to_cref(t->bg_active));
+                    xfg = fg1;
+                }
+                up_win_draw_line(hdc, cx - 3, cy - 3, cx + 4, cy + 4, xfg, 1);
+                up_win_draw_line(hdc, cx + 3, cy - 3, cx - 4, cy + 4, xfg, 1);
             }
-            up_win_draw_line(hdc, cx - 3, cy - 3, cx + 4, cy + 4, xfg, 1);
-            up_win_draw_line(hdc, cx + 3, cy - 3, cx - 4, cy + 4, xfg, 1);
         }
-        x += tab_w + 2;
+    }
+    RestoreDC(hdc, saved);
+
+    /* Overflow tab navigation controls (<, >, v N) when many tabs are open */
+    if (win->tab_overflow) {
+        up_win_draw_btn_box(hdc, win->tab_left_x, 8, win->tab_left_w, 24, t, 0, 0, win->hover_zone == 7, win->pressed_zone == 7);
+        int lcx = win->tab_left_x + win->tab_left_w / 2, lcy = 20;
+        up_win_draw_line(hdc, lcx + 2, lcy - 4, lcx - 2, lcy, fg1, 1);
+        up_win_draw_line(hdc, lcx - 2, lcy, lcx + 3, lcy + 5, fg1, 1);
+
+        up_win_draw_btn_box(hdc, win->tab_right_x, 8, win->tab_right_w, 24, t, 0, 0, win->hover_zone == 8, win->pressed_zone == 8);
+        int rcx = win->tab_right_x + win->tab_right_w / 2, rcy = 20;
+        up_win_draw_line(hdc, rcx - 2, rcy - 4, rcx + 2, rcy, fg1, 1);
+        up_win_draw_line(hdc, rcx + 2, rcy, rcx - 3, rcy + 5, fg1, 1);
+
+        up_win_draw_btn_box(hdc, win->tab_list_x, 8, win->tab_list_w, 24, t, 0, win->tab_list_open, win->hover_zone == 9, win->pressed_zone == 9);
+        wchar_t cntw[16];
+        swprintf(cntw, 16, L"%d", win->tab_count);
+        SelectObject(hdc, g_font_ui_sm);
+        SetTextColor(hdc, fg1);
+        RECT tcr = { win->tab_list_x + 2, 8, win->tab_list_x + win->tab_list_w - 14, 32 };
+        DrawTextW(hdc, cntw, -1, &tcr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        int vcx = win->tab_list_x + win->tab_list_w - 9, vcy = 20;
+        up_win_draw_line(hdc, vcx - 3, vcy - 1, vcx, vcy + 2, fg2, 1);
+        up_win_draw_line(hdc, vcx, vcy + 2, vcx + 4, vcy - 2, fg2, 1);
     }
 
-    /* [+] New Tab button right after tabs */
-    win->plus_x = x + 2;
-    win->plus_w = 28;
+    /* [+] New Tab button */
     up_win_draw_btn_box(hdc, win->plus_x, 8, win->plus_w, 24, t, 0, 0, win->hover_zone == 1, win->pressed_zone == 1);
     int pcx = win->plus_x + 14, pcy = 20;
     up_win_draw_line(hdc, pcx - 4, pcy, pcx + 5, pcy, fg1, 1);
     up_win_draw_line(hdc, pcx, pcy - 4, pcx, pcy + 5, fg1, 1);
 
-    /* Immediately right of [+]: Default Shell OS icon (Windows logo / Ubuntu logo / Terminal) */
-    win->shell_btn_x = win->plus_x + win->plus_w + 2;
-    win->shell_btn_w = 28;
+    /* Immediately right of [+]: Default Shell OS icon */
     up_win_draw_btn_box(hdc, win->shell_btn_x, 8, win->shell_btn_w, 24, t, 0, win->shell_menu_open, win->hover_zone == 2, win->pressed_zone == 2);
     int def_icon = (g_app.default_shell >= 0 && g_app.default_shell < g_app.shell_count)
         ? g_app.shells[g_app.default_shell].icon_kind : 1;
@@ -838,15 +907,27 @@ static void up_win_paint_titlebar(HDC hdc, UpWindow* win, int w) {
 
 static void up_win_paint_pane(HDC hdc, UpWindow* win, UpPane* p, int is_active, int is_multi) {
     const UpTheme* t = up_cur_theme();
+    int win_focused = win ? win->is_focused : 1;
+    int pane_dimmed = (!win_focused || (is_multi && !is_active));
+    int fg_pct = (!win_focused) ? 62 : ((is_multi && !is_active) ? 52 : 100);
+    int pfs = p->font_size >= 10 ? p->font_size : g_app.font_size;
+    UpWinFontSet* fset = up_win_get_font_set(hdc, pfs);
+    int cw_px = fset->cell_w > 0 ? fset->cell_w : g_cell_w;
+    int ch_px = fset->cell_h > 0 ? fset->cell_h : g_cell_h;
+    p->cell_w = cw_px;
+    p->cell_h = ch_px;
+
     COLORREF tbg = up_rgb_to_cref(t->term_bg);
-    COLORREF border = t->is_dark ? RGB(64, 64, 72) : RGB(180, 180, 188);
+    COLORREF active_border = t->is_dark ? RGB(92, 92, 104) : RGB(140, 140, 152);
+    COLORREF inactive_border = t->is_dark ? RGB(34, 34, 40) : RGB(220, 220, 226);
     up_win_fill_rect(hdc, p->rect_x, p->rect_y, p->rect_w, p->rect_h, tbg);
 
     /* Minimal 20px split-pane drag grip bar when multiple panes are visible */
     int hdr_h = is_multi ? UP_PANE_HDR_H : 0;
     if (is_multi) {
-        COLORREF hbg = up_rgb_to_cref(is_active ? t->bg_elevated : t->bg_subtle);
-        COLORREF hfg = up_rgb_to_cref(is_active ? t->text_primary : t->text_secondary);
+        COLORREF hbg = up_rgb_to_cref((is_active && win_focused) ? t->bg_elevated : t->bg_subtle);
+        uint32_t hfg_rgb = (is_active && win_focused) ? t->text_primary : up_blend_rgb(t->text_secondary, t->bg_subtle, 65);
+        COLORREF hfg = up_rgb_to_cref(hfg_rgb);
         COLORREF hsep = t->is_dark ? RGB(38, 38, 44) : RGB(222, 222, 226);
         up_win_fill_rect(hdc, p->rect_x, p->rect_y, p->rect_w, hdr_h, hbg);
         up_win_draw_line(hdc, p->rect_x, p->rect_y + hdr_h - 1, p->rect_x + p->rect_w, p->rect_y + hdr_h - 1, hsep, 1);
@@ -877,58 +958,60 @@ static void up_win_paint_pane(HDC hdc, UpWindow* win, UpPane* p, int is_active, 
     int rows = p->vt.rows;
 
     for (int r = 0; r < rows; r++) {
-        int y = pad_y + r * g_cell_h;
-        if (y + g_cell_h > p->rect_y + p->rect_h) break;
+        int y = pad_y + r * ch_px;
+        if (y + ch_px > p->rect_y + p->rect_h) break;
 
         UpCell* row_cells = NULL;
+        int row_cols = cols;
         int eff = r - p->vt.scroll_offset;
         if (eff < 0) {
             int sb_idx = p->vt.sb_count + eff;
-            if (sb_idx >= 0 && sb_idx < p->vt.sb_count) {
-                int ring = (p->vt.sb_head - p->vt.sb_count + sb_idx + UP_VT_SCROLLBACK * 2) % UP_VT_SCROLLBACK;
-                row_cells = &p->vt.scrollback[ring * UP_VT_MAX_COLS];
-            }
+            int sc = 0;
+            row_cells = up_vt_sb_row(&p->vt, sb_idx, &sc);
+            if (sc < row_cols) row_cols = sc;
         } else if (eff < rows) {
-            row_cells = &p->vt.cells[eff * UP_VT_MAX_COLS];
+            row_cells = up_vt_row(&p->vt, eff);
         }
         if (!row_cells) continue;
 
         /* Batch adjacent ASCII narrow cells via ExtTextOutW dx grid; render wide/Unicode/combining cells with CJK fallback */
         int c = 0;
-        while (c < cols) {
+        while (c < row_cols) {
             /* Skip wide continuation spacer cells */
             if (row_cells[c].width == 0) { c++; continue; }
 
             uint32_t fg = row_cells[c].fg;
             uint32_t bg = row_cells[c].bg;
             uint8_t bold = row_cells[c].bold;
+            uint32_t draw_fg = (fg_pct < 100) ? up_blend_rgb(fg, t->term_bg, fg_pct) : fg;
+            uint32_t draw_bg = (bg != t->term_bg && fg_pct < 100) ? up_blend_rgb(bg, t->term_bg, fg_pct) : bg;
 
             /* Non-ASCII, wide, or combining cluster -> render with CJK/Unicode cluster alignment */
             if (row_cells[c].width > 1 || row_cells[c].ch >= 128 || row_cells[c].comb_len > 0) {
                 int cw = row_cells[c].width > 0 ? row_cells[c].width : 1;
-                int rx = pad_x + c * g_cell_w;
+                int rx = pad_x + c * cw_px;
                 if (bg != t->term_bg) {
-                    up_win_fill_rect(hdc, rx, y, cw * g_cell_w, g_cell_h, up_rgb_to_cref(bg));
+                    up_win_fill_rect(hdc, rx, y, cw * cw_px, ch_px, up_rgb_to_cref(draw_bg));
                 }
                 for (int k = 0; k < cw && (c + k) < cols; k++) {
                     int cc = c + k;
                     int sm = (eff >= 0 && eff < rows) ? up_cell_search_match(win->search_open, eff, cc) : 0;
                     int sel = (eff >= 0 && eff < rows) ? up_cell_in_selection(p, eff, cc) : 0;
-                    if (sm == 2) up_win_fill_rect(hdc, pad_x + cc * g_cell_w, y, g_cell_w, g_cell_h, RGB(234, 179, 8));
-                    else if (sm == 1) up_win_fill_rect(hdc, pad_x + cc * g_cell_w, y, g_cell_w, g_cell_h, t->is_dark ? RGB(92, 74, 24) : RGB(254, 240, 138));
-                    else if (sel) up_win_fill_rect(hdc, pad_x + cc * g_cell_w, y, g_cell_w, g_cell_h, t->is_dark ? RGB(38, 79, 120) : RGB(191, 219, 254));
+                    if (sm == 2) up_win_fill_rect(hdc, pad_x + cc * cw_px, y, cw_px, ch_px, RGB(234, 179, 8));
+                    else if (sm == 1) up_win_fill_rect(hdc, pad_x + cc * cw_px, y, cw_px, ch_px, t->is_dark ? RGB(92, 74, 24) : RGB(254, 240, 138));
+                    else if (sel) up_win_fill_rect(hdc, pad_x + cc * cw_px, y, cw_px, ch_px, t->is_dark ? RGB(38, 79, 120) : RGB(191, 219, 254));
                 }
                 wchar_t wbuf[12];
                 int wn = up_win_cp_to_utf16(row_cells[c].ch, wbuf);
                 for (int ci = 0; ci < row_cells[c].comb_len && ci < 3 && wn < 10; ci++) {
                     wn += up_win_cp_to_utf16(row_cells[c].comb[ci], wbuf + wn);
                 }
-                int use_cjk = up_win_is_cjk_cp(row_cells[c].ch) && g_font_cjk != NULL;
-                SelectObject(hdc, use_cjk ? (bold ? g_font_cjk_b : g_font_cjk) : (bold ? g_font_mono_b : g_font_mono));
-                SetTextColor(hdc, up_rgb_to_cref(fg));
+                int use_cjk = up_win_is_cjk_cp(row_cells[c].ch) && fset->cjk != NULL;
+                SelectObject(hdc, use_cjk ? (bold ? fset->cjk_b : fset->cjk) : (bold ? fset->mono_b : fset->mono));
+                SetTextColor(hdc, up_rgb_to_cref(draw_fg));
                 SetBkMode(hdc, TRANSPARENT);
                 if (use_cjk) {
-                    RECT cr = { rx, y, rx + cw * g_cell_w, y + g_cell_h };
+                    RECT cr = { rx, y, rx + cw * cw_px, y + ch_px };
                     DrawTextW(hdc, wbuf, wn, &cr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
                 } else {
                     TextOutW(hdc, rx, y, wbuf, wn);
@@ -941,89 +1024,90 @@ static void up_win_paint_pane(HDC hdc, UpWindow* win, UpPane* p, int is_active, 
             INT dx_arr[UP_VT_MAX_COLS + 1];
             int rlen = 0;
             int start_c = c;
-            while (c < cols && row_cells[c].width == 1 && row_cells[c].ch < 128 && row_cells[c].comb_len == 0 &&
+            while (c < row_cols && row_cells[c].width == 1 && row_cells[c].ch < 128 && row_cells[c].comb_len == 0 &&
                    row_cells[c].fg == fg && row_cells[c].bg == bg && row_cells[c].bold == bold) {
                 uint32_t cp = row_cells[c].ch;
                 run[rlen] = (cp >= 32 && cp < 128) ? (wchar_t)cp : L' ';
-                dx_arr[rlen] = g_cell_w;
+                dx_arr[rlen] = cw_px;
                 rlen++;
                 c++;
             }
-            int rx = pad_x + start_c * g_cell_w;
+            int rx = pad_x + start_c * cw_px;
             if (bg != t->term_bg) {
-                up_win_fill_rect(hdc, rx, y, rlen * g_cell_w, g_cell_h, up_rgb_to_cref(bg));
+                up_win_fill_rect(hdc, rx, y, rlen * cw_px, ch_px, up_rgb_to_cref(draw_bg));
             }
             /* Draw selection and search highlights cleanly per cell */
             for (int k = 0; k < rlen; k++) {
                 int cc = start_c + k;
                 int sm = (eff >= 0 && eff < rows) ? up_cell_search_match(win->search_open, eff, cc) : 0;
                 int sel = (eff >= 0 && eff < rows) ? up_cell_in_selection(p, eff, cc) : 0;
-                if (sm == 2) up_win_fill_rect(hdc, pad_x + cc * g_cell_w, y, g_cell_w, g_cell_h, RGB(234, 179, 8));
-                else if (sm == 1) up_win_fill_rect(hdc, pad_x + cc * g_cell_w, y, g_cell_w, g_cell_h, t->is_dark ? RGB(92, 74, 24) : RGB(254, 240, 138));
-                else if (sel) up_win_fill_rect(hdc, pad_x + cc * g_cell_w, y, g_cell_w, g_cell_h, t->is_dark ? RGB(38, 79, 120) : RGB(191, 219, 254));
+                if (sm == 2) up_win_fill_rect(hdc, pad_x + cc * cw_px, y, cw_px, ch_px, RGB(234, 179, 8));
+                else if (sm == 1) up_win_fill_rect(hdc, pad_x + cc * cw_px, y, cw_px, ch_px, t->is_dark ? RGB(92, 74, 24) : RGB(254, 240, 138));
+                else if (sel) up_win_fill_rect(hdc, pad_x + cc * cw_px, y, cw_px, ch_px, t->is_dark ? RGB(38, 79, 120) : RGB(191, 219, 254));
             }
             /* Skip drawing pure-space runs with default background */
             int has_ink = 0;
             for (int k = 0; k < rlen; k++) { if (run[k] != L' ') { has_ink = 1; break; } }
             if (has_ink) {
-                SelectObject(hdc, bold ? g_font_mono_b : g_font_mono);
-                SetTextColor(hdc, up_rgb_to_cref(fg));
+                SelectObject(hdc, bold ? fset->mono_b : fset->mono);
+                SetTextColor(hdc, up_rgb_to_cref(draw_fg));
                 SetBkMode(hdc, TRANSPARENT);
                 ExtTextOutW(hdc, rx, y, 0, NULL, run, (UINT)rlen, dx_arr);
             }
         }
         /* Underline Ctrl+hover URL or file path */
         if (eff >= 0 && eff == p->hover_link_row && p->hover_link_c1 >= p->hover_link_c0) {
-            int ux0 = pad_x + p->hover_link_c0 * g_cell_w;
-            int ux1 = pad_x + (p->hover_link_c1 + 1) * g_cell_w;
-            up_win_draw_line(hdc, ux0, y + g_cell_h - 2, ux1, y + g_cell_h - 2, RGB(96, 165, 250), 1);
+            int ux0 = pad_x + p->hover_link_c0 * cw_px;
+            int ux1 = pad_x + (p->hover_link_c1 + 1) * cw_px;
+            up_win_draw_line(hdc, ux0, y + ch_px - 2, ux1, y + ch_px - 2, RGB(96, 165, 250), 1);
         }
     }
 
     /* Inline @ command text + live ghost Auto-Suggestion directly at cursor (no modal panel!) */
-    int ime_in_pane = (is_active && p->vt.scroll_offset == 0 && !win->search_open && !win->fzf_open &&
+    int ime_in_pane = (win_focused && is_active && p->vt.scroll_offset == 0 && !win->search_open && !win->fzf_open &&
                        !win->clip_open && !g_app.agent_consent_open && !g_app.agent_config_open &&
                        g_app.ime_active && g_app.ime_preedit_len > 0);
-    if (is_active && p->vt.scroll_offset == 0 && p->inline_at_active) {
-        int gx = pad_x + p->vt.cur_col * g_cell_w;
-        int gy = pad_y + p->vt.cur_row * g_cell_h;
+    if (win_focused && is_active && p->vt.scroll_offset == 0 && p->inline_at_active) {
+        int gx = pad_x + p->vt.cur_col * cw_px;
+        int gy = pad_y + p->vt.cur_row * ch_px;
         if (p->inline_at_len > 0) {
-            int cols_drawn = up_win_draw_text_clusters(hdc, gx, gy, g_cell_w, g_cell_h,
-                p->inline_at_buf, p->inline_at_len, t->is_dark ? RGB(96, 165, 250) : RGB(37, 99, 235), 1);
-            gx += cols_drawn * g_cell_w;
+            int cols_drawn = up_win_draw_text_clusters_font(hdc, fset->mono, fset->mono_b, fset->cjk, fset->cjk_b,
+                gx, gy, cw_px, ch_px, p->inline_at_buf, p->inline_at_len, t->is_dark ? RGB(96, 165, 250) : RGB(37, 99, 235), 1);
+            gx += cols_drawn * cw_px;
         }
         if (ime_in_pane) {
             int pw = up_utf8_display_width(g_app.ime_preedit, g_app.ime_preedit_len);
             if (pw < 1) pw = 1;
-            up_win_fill_rect(hdc, gx, gy, pw * g_cell_w, g_cell_h, t->is_dark ? RGB(37, 99, 235) : RGB(191, 219, 254));
-            up_win_draw_text_clusters(hdc, gx, gy, g_cell_w, g_cell_h, g_app.ime_preedit, g_app.ime_preedit_len,
+            up_win_fill_rect(hdc, gx, gy, pw * cw_px, ch_px, t->is_dark ? RGB(37, 99, 235) : RGB(191, 219, 254));
+            up_win_draw_text_clusters_font(hdc, fset->mono, fset->mono_b, fset->cjk, fset->cjk_b,
+                gx, gy, cw_px, ch_px, g_app.ime_preedit, g_app.ime_preedit_len,
                 t->is_dark ? RGB(255, 255, 255) : RGB(17, 17, 19), 0);
-            up_win_fill_rect(hdc, gx, gy + g_cell_h - 2, pw * g_cell_w, 2, t->is_dark ? RGB(147, 197, 253) : RGB(37, 99, 235));
-            gx += pw * g_cell_w;
+            up_win_fill_rect(hdc, gx, gy + ch_px - 2, pw * cw_px, 2, t->is_dark ? RGB(147, 197, 253) : RGB(37, 99, 235));
+            gx += pw * cw_px;
         }
-        if (up_cursor_is_visible()) up_win_fill_rect(hdc, gx, gy + 1, 2, g_cell_h - 2, RGB(96, 165, 250));
+        if (up_cursor_is_visible()) up_win_fill_rect(hdc, gx, gy + 1, 2, ch_px - 2, RGB(96, 165, 250));
         char gbuf[128] = {0};
         const char* ghost = up_at_inline_ghost(p, gbuf, sizeof(gbuf));
         if (ghost && ghost[0]) {
             wchar_t wg[128];
             int gn = MultiByteToWideChar(CP_UTF8, 0, ghost, -1, wg, 128);
             if (gn > 1) {
-                SelectObject(hdc, g_font_mono);
+                SelectObject(hdc, fset->mono);
                 SetTextColor(hdc, t->is_dark ? RGB(106, 106, 116) : RGB(161, 161, 170));
                 TextOutW(hdc, gx + 2, gy, wg, gn - 1);
             }
         }
-    } else if (is_active && p->vt.scroll_offset == 0 && !win->search_open && !win->fzf_open && !win->clip_open) {
+    } else if (win_focused && is_active && p->vt.scroll_offset == 0 && !win->search_open && !win->fzf_open && !win->clip_open) {
         const char* ghost = up_pane_autosuggest(p);
         if (ghost && ghost[0]) {
             wchar_t wg[256];
             int wn = MultiByteToWideChar(CP_UTF8, 0, ghost, -1, wg, 256);
             if (wn > 1) {
-                SelectObject(hdc, g_font_mono);
+                SelectObject(hdc, fset->mono);
                 SetTextColor(hdc, t->is_dark ? RGB(106, 106, 116) : RGB(161, 161, 170));
                 SetBkMode(hdc, TRANSPARENT);
-                int gx = pad_x + p->vt.cur_col * g_cell_w;
-                int gy = pad_y + p->vt.cur_row * g_cell_h;
+                int gx = pad_x + p->vt.cur_col * cw_px;
+                int gy = pad_y + p->vt.cur_row * ch_px;
                 TextOutW(hdc, gx, gy, wg, wn - 1);
             }
         }
@@ -1031,30 +1115,31 @@ static void up_win_paint_pane(HDC hdc, UpWindow* win, UpPane* p, int is_active, 
 
     /* Native inline IME preedit right inside the shell: selected-style highlight box + bottom underline */
     if (ime_in_pane && !p->inline_at_active) {
-        int ix = pad_x + p->vt.cur_col * g_cell_w;
-        int iy = pad_y + p->vt.cur_row * g_cell_h;
+        int ix = pad_x + p->vt.cur_col * cw_px;
+        int iy = pad_y + p->vt.cur_row * ch_px;
         int pw = up_utf8_display_width(g_app.ime_preedit, g_app.ime_preedit_len);
         if (pw < 1) pw = 1;
         COLORREF sel_bg = t->is_dark ? RGB(37, 99, 235) : RGB(191, 219, 254);
         COLORREF sel_fg = t->is_dark ? RGB(255, 255, 255) : RGB(17, 17, 19);
         COLORREF ul_col = t->is_dark ? RGB(147, 197, 253) : RGB(37, 99, 235);
-        up_win_fill_rect(hdc, ix, iy, pw * g_cell_w, g_cell_h, sel_bg);
-        up_win_draw_text_clusters(hdc, ix, iy, g_cell_w, g_cell_h, g_app.ime_preedit, g_app.ime_preedit_len, sel_fg, 0);
-        up_win_fill_rect(hdc, ix, iy + g_cell_h - 2, pw * g_cell_w, 2, ul_col);
-    } else if (is_active && p->vt.show_cursor && p->vt.scroll_offset == 0 && !p->inline_at_active &&
+        up_win_fill_rect(hdc, ix, iy, pw * cw_px, ch_px, sel_bg);
+        up_win_draw_text_clusters_font(hdc, fset->mono, fset->mono_b, fset->cjk, fset->cjk_b,
+            ix, iy, cw_px, ch_px, g_app.ime_preedit, g_app.ime_preedit_len, sel_fg, 0);
+        up_win_fill_rect(hdc, ix, iy + ch_px - 2, pw * cw_px, 2, ul_col);
+    } else if (win_focused && is_active && p->vt.show_cursor && p->vt.scroll_offset == 0 && !p->inline_at_active &&
                !win->search_open && !win->fzf_open && up_cursor_is_visible()) {
         /* Crisp native blinking vertical bar cursor when at live bottom */
-        int cx = pad_x + p->vt.cur_col * g_cell_w;
-        int cy = pad_y + p->vt.cur_row * g_cell_h;
-        up_win_fill_rect(hdc, cx, cy + 1, 2, g_cell_h - 2, up_rgb_to_cref(t->term_fg));
+        int cx = pad_x + p->vt.cur_col * cw_px;
+        int cy = pad_y + p->vt.cur_row * ch_px;
+        up_win_fill_rect(hdc, cx, cy + 1, 2, ch_px - 2, up_rgb_to_cref(t->term_fg));
     }
 
     /* Cursor-anchored WYSIWYG rounded-box cropped inline images (multi-image supported) */
     for (int i = 0; i < p->img_count; i++) {
         UpInlineImage* im = &p->imgs[i];
         if (!im->active || !im->bgra) continue;
-        int ix = pad_x + im->anchor_col * g_cell_w;
-        int iy = pad_y + im->anchor_row * g_cell_h - 4;
+        int ix = pad_x + im->anchor_col * cw_px;
+        int iy = pad_y + im->anchor_row * ch_px - 4;
         if (ix + UP_INLINE_THUMB_W > p->rect_x + p->rect_w - 8) ix = p->rect_x + p->rect_w - UP_INLINE_THUMB_W - 8;
         if (iy < p->rect_y + 4) iy = p->rect_y + 4;
         if (iy + UP_INLINE_THUMB_H > p->rect_y + p->rect_h - 6) iy = p->rect_y + p->rect_h - UP_INLINE_THUMB_H - 6;
@@ -1086,8 +1171,17 @@ static void up_win_paint_pane(HDC hdc, UpWindow* win, UpPane* p, int is_active, 
     }
     LeaveCriticalSection(&p->lock);
 
-    if (is_multi && is_active) {
-        HPEN pen = CreatePen(PS_SOLID, 1, border);
+    /* Subtle dimming veil over inactive split panes and unfocused windows so the active pane stands out cleanly */
+    if (pane_dimmed) {
+        uint8_t vr = t->is_dark ? 0 : 244;
+        uint8_t vg = t->is_dark ? 0 : 244;
+        uint8_t vb = t->is_dark ? 0 : 246;
+        uint8_t va = (!win_focused) ? 38 : 64;
+        up_win_alpha_fill(hdc, p->rect_x, p->rect_y + hdr_h, p->rect_w, p->rect_h - hdr_h, vr, vg, vb, va);
+    }
+
+    if (is_multi) {
+        HPEN pen = CreatePen(PS_SOLID, 1, (is_active && win_focused) ? active_border : inactive_border);
         HGDIOBJ op = SelectObject(hdc, pen);
         HGDIOBJ ob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
         Rectangle(hdc, p->rect_x, p->rect_y, p->rect_x + p->rect_w, p->rect_y + p->rect_h);
@@ -1188,10 +1282,12 @@ static void up_win_paint_settings_drawer(HDC hdc, UpWindow* win, int w, int h) {
     DrawTextW(hdc, L"Load Custom .ico", -1, &icf, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     y += 42;
 
-    /* Font size */
+    /* Font size (per active pane / window) */
     SetTextColor(hdc, fg2);
+    UpPane* fsp = up_win_active_pane(win);
+    int cur_fs = (fsp && fsp->font_size >= 10) ? fsp->font_size : g_app.font_size;
     char flbl[64];
-    snprintf(flbl, sizeof(flbl), "Font Size: %d px", g_app.font_size);
+    snprintf(flbl, sizeof(flbl), "Font Size: %d px", cur_fs);
     wchar_t wfl[64];
     MultiByteToWideChar(CP_UTF8, 0, flbl, -1, wfl, 64);
     TextOutW(hdc, dx + 16, y, wfl, (int)wcslen(wfl));
@@ -1284,11 +1380,13 @@ static void up_win_paint_at_bar(HDC hdc, UpWindow* win, int w) {
     int mw = 430;
     if (mw > w - 24) mw = w - 24;
     int mh = n * 28 + 8;
-    int bx = p->rect_x + 10 + p->vt.cur_col * g_cell_w;
-    int by = p->rect_y + hdr_h + 8 + (p->vt.cur_row + 1) * g_cell_h + 4;
+    int pcw = (p->cell_w > 0) ? p->cell_w : g_cell_w;
+    int pch = (p->cell_h > 0) ? p->cell_h : g_cell_h;
+    int bx = p->rect_x + 10 + p->vt.cur_col * pcw;
+    int by = p->rect_y + hdr_h + 8 + (p->vt.cur_row + 1) * pch + 4;
     if (bx + mw > win->win_w - 12) bx = win->win_w - mw - 12;
     if (bx < 10) bx = 10;
-    if (by + mh > win->win_h - 10) by = p->rect_y + hdr_h + 8 + p->vt.cur_row * g_cell_h - mh - 4;
+    if (by + mh > win->win_h - 10) by = p->rect_y + hdr_h + 8 + p->vt.cur_row * pch - mh - 4;
 
     COLORREF border = t->is_dark ? RGB(64, 64, 72) : RGB(200, 200, 208);
     up_win_fill_rect(hdc, bx, by, mw, mh, up_rgb_to_cref(t->bg_subtle));
@@ -2019,6 +2117,120 @@ static void up_win_render_frame(HDC mem, UpWindow* win, int w, int h) {
 
     up_win_paint_settings_drawer(mem, win, w, h);
     up_win_paint_shell_menu(mem, win);
+    /* Custom Tab Right-Click Context Menu */
+    if (win->tab_menu_open && win->tab_menu_idx >= 0 && win->tab_menu_idx < win->tab_count) {
+        int mw = 216, mh = 6 * 30 + 10;
+        int mx = win->tab_menu_x;
+        if (mx + mw > w - 8) mx = w - mw - 8;
+        if (mx < 8) mx = 8;
+        int my = UP_TITLEBAR_H + 3;
+        COLORREF mbg = up_rgb_to_cref(t->bg_subtle);
+        COLORREF mhov = up_rgb_to_cref(t->bg_active);
+        COLORREF mfg1 = up_rgb_to_cref(t->text_primary);
+        COLORREF mfg2 = up_rgb_to_cref(t->text_secondary);
+        COLORREF mdis = up_rgb_to_cref(up_blend_rgb(t->text_secondary, t->bg_subtle, 45));
+        COLORREF mbdr = t->is_dark ? RGB(54, 54, 62) : RGB(212, 212, 218);
+        up_win_fill_rect(mem, mx, my, mw, mh, mbg);
+        HPEN pen = CreatePen(PS_SOLID, 1, mbdr);
+        HGDIOBJ op = SelectObject(mem, pen);
+        HGDIOBJ ob = SelectObject(mem, GetStockObject(NULL_BRUSH));
+        Rectangle(mem, mx, my, mx + mw, my + mh);
+        SelectObject(mem, ob); SelectObject(mem, op); DeleteObject(pen);
+
+        const wchar_t* labels[6] = {
+            L"Rename Tab",
+            L"Duplicate Tab",
+            L"Close Tab",
+            L"Close Other Tabs",
+            L"Close Tabs to the Right",
+            L"Close Tabs to the Left"
+        };
+        const wchar_t* hints[6] = { L"F2", L"", L"Ctrl+W", L"", L"", L"" };
+        int en[6] = {
+            1,
+            win->tab_count < UP_MAX_TABS,
+            1,
+            win->tab_count > 1,
+            win->tab_menu_idx < win->tab_count - 1,
+            win->tab_menu_idx > 0
+        };
+        SetBkMode(mem, TRANSPARENT);
+        for (int i = 0; i < 6; i++) {
+            int iy = my + 5 + i * 30;
+            if (en[i] && win->tab_menu_hover == i) up_win_fill_rect(mem, mx + 5, iy, mw - 10, 26, mhov);
+            SelectObject(mem, g_font_ui);
+            SetTextColor(mem, !en[i] ? mdis : (win->tab_menu_hover == i ? mfg1 : mfg2));
+            RECT lr = { mx + 14, iy, mx + mw - 50, iy + 26 };
+            DrawTextW(mem, labels[i], -1, &lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            if (hints[i][0]) {
+                SelectObject(mem, g_font_ui_sm);
+                SetTextColor(mem, mfg2);
+                RECT hr = { mx + mw - 56, iy, mx + mw - 12, iy + 26 };
+                DrawTextW(mem, hints[i], -1, &hr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+            }
+        }
+    }
+    /* Overflow Tab Switcher Popup (200+ tabs fast navigation) */
+    if (win->tab_list_open && win->tab_count > 0) {
+        int mw = 280, vis = 10, rh = 28;
+        int mh = 38 + vis * rh + 8;
+        int mx = win->tab_list_x > 8 ? (win->tab_list_x + win->tab_list_w - mw) : (w - mw - 16);
+        if (mx < 8) mx = 8;
+        if (mx + mw > w - 8) mx = w - mw - 8;
+        int my = UP_TITLEBAR_H + 3;
+        COLORREF mbg = up_rgb_to_cref(t->bg_subtle);
+        COLORREF mel = up_rgb_to_cref(t->bg_elevated);
+        COLORREF mact = up_rgb_to_cref(t->bg_active);
+        COLORREF mfg1 = up_rgb_to_cref(t->text_primary);
+        COLORREF mfg2 = up_rgb_to_cref(t->text_secondary);
+        COLORREF mbdr = t->is_dark ? RGB(54, 54, 62) : RGB(212, 212, 218);
+        up_win_fill_rect(mem, mx, my, mw, mh, mbg);
+        HPEN pen = CreatePen(PS_SOLID, 1, mbdr);
+        HGDIOBJ op = SelectObject(mem, pen);
+        HGDIOBJ ob = SelectObject(mem, GetStockObject(NULL_BRUSH));
+        Rectangle(mem, mx, my, mx + mw, my + mh);
+        SelectObject(mem, ob); SelectObject(mem, op); DeleteObject(pen);
+
+        up_win_paint_text_input(mem, mx + 4, my + 2, mw - 8, 32, &win->tab_list_filter, "Filter tabs...", 1);
+        up_win_draw_line(mem, mx, my + 36, mx + mw, my + 36, mbdr, 1);
+
+        int matches[UP_MAX_TABS], mc = 0;
+        for (int i = 0; i < win->tab_count && mc < UP_MAX_TABS; i++) {
+            if (win->tab_list_filter.len == 0 || up_fuzzy_score(win->tab_list_filter.buf, win->tabs[i].title) >= 0) {
+                matches[mc++] = i;
+            }
+        }
+        int max_sc = mc > vis ? (mc - vis) : 0;
+        if (win->tab_list_scroll > max_sc) win->tab_list_scroll = max_sc;
+        if (win->tab_list_scroll < 0) win->tab_list_scroll = 0;
+
+        SetBkMode(mem, TRANSPARENT);
+        for (int r = 0; r < vis && (win->tab_list_scroll + r) < mc; r++) {
+            int ti = matches[win->tab_list_scroll + r];
+            int iy = my + 40 + r * rh;
+            int is_act = (ti == win->active_tab);
+            int is_hov = (r == win->tab_list_hover);
+            if (is_hov) up_win_fill_rect(mem, mx + 5, iy, mw - 16, rh - 2, mact);
+            else if (is_act) up_win_fill_rect(mem, mx + 5, iy, mw - 16, rh - 2, mel);
+            up_win_draw_shell_icon(mem, win->tabs[ti].icon_kind, mx + 18, iy + 13, (is_act || is_hov) ? mfg1 : mfg2);
+            wchar_t wt[144];
+            char line[160];
+            snprintf(line, sizeof(line), "%d. %s", ti + 1, win->tabs[ti].title);
+            MultiByteToWideChar(CP_UTF8, 0, line, -1, wt, 144);
+            SelectObject(mem, g_font_ui_sm);
+            SetTextColor(mem, (is_act || is_hov) ? mfg1 : mfg2);
+            RECT tr = { mx + 32, iy, mx + mw - 18, iy + rh - 2 };
+            DrawTextW(mem, wt, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        }
+        if (mc > vis) {
+            int track_h = vis * rh;
+            int thumb_h = (track_h * vis) / mc;
+            if (thumb_h < 18) thumb_h = 18;
+            int thumb_y = my + 40 + (max_sc > 0 ? ((track_h - thumb_h) * win->tab_list_scroll) / max_sc : 0);
+            up_win_fill_rect(mem, mx + mw - 7, my + 40, 4, track_h, mel);
+            up_win_fill_rect(mem, mx + mw - 7, thumb_y, 4, thumb_h, mfg2);
+        }
+    }
     up_win_paint_search_bar(mem, win, w);
     up_win_paint_clip_history(mem, win, w);
     up_win_paint_fzf_overlay(mem, win, w, h);
@@ -2028,6 +2240,25 @@ static void up_win_render_frame(HDC mem, UpWindow* win, int w, int h) {
     up_win_paint_agent_consent(mem, w, h);
     up_win_paint_agent_config(mem, w, h);
     up_win_paint_drag_overlay(mem, win, w, h);
+    /* Subtle monochrome toast banner (split limit / tab limit feedback) */
+    if (win->toast_msg[0] && up_now_ms() < win->toast_until_ms) {
+        int tw = 340, th = 30;
+        if (tw > w - 32) tw = w - 32;
+        int tx = (w - tw) / 2, ty = h - th - 16;
+        up_win_fill_rect(mem, tx, ty, tw, th, up_rgb_to_cref(t->bg_elevated));
+        HPEN pen = CreatePen(PS_SOLID, 1, t->is_dark ? RGB(64, 64, 72) : RGB(200, 200, 208));
+        HGDIOBJ op = SelectObject(mem, pen);
+        HGDIOBJ ob = SelectObject(mem, GetStockObject(NULL_BRUSH));
+        Rectangle(mem, tx, ty, tx + tw, ty + th);
+        SelectObject(mem, ob); SelectObject(mem, op); DeleteObject(pen);
+        wchar_t wmsg[160];
+        MultiByteToWideChar(CP_UTF8, 0, win->toast_msg, -1, wmsg, 160);
+        SetBkMode(mem, TRANSPARENT);
+        SelectObject(mem, g_font_ui_sm);
+        SetTextColor(mem, up_rgb_to_cref(t->text_primary));
+        RECT tr = { tx + 10, ty, tx + tw - 10, ty + th };
+        DrawTextW(mem, wmsg, -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    }
     up_win_draw_agent_aura(mem, w, h);
 }
 
@@ -2215,11 +2446,19 @@ static int up_win_hit_titlebar_zone(UpWindow* win, int x, int y) {
     if (x >= win->more_x && x < win->more_x + win->more_w) return 3;
     if (x >= win->plus_x && x < win->plus_x + win->plus_w) return 1;
     if (x >= win->shell_btn_x && x < win->shell_btn_x + win->shell_btn_w) return 2;
-    for (int i = 0; i < win->tab_count; i++) {
-        UpTab* tab = &win->tabs[i];
-        if (x >= tab->tab_x && x < tab->tab_x + tab->tab_w) {
-            if (x >= tab->tab_x + tab->tab_w - 24) return 200 + i;
-            return 100 + i;
+    if (win->tab_overflow) {
+        if (x >= win->tab_left_x && x < win->tab_left_x + win->tab_left_w) return 7;
+        if (x >= win->tab_right_x && x < win->tab_right_x + win->tab_right_w) return 8;
+        if (x >= win->tab_list_x && x < win->tab_list_x + win->tab_list_w) return 9;
+    }
+    if (x >= win->tab_area_x && x < win->tab_area_x + win->tab_area_w) {
+        for (int i = 0; i < win->tab_count; i++) {
+            UpTab* tab = &win->tabs[i];
+            if (tab->tab_x + tab->tab_w < win->tab_area_x || tab->tab_x > win->tab_area_x + win->tab_area_w) continue;
+            if (x >= tab->tab_x && x < tab->tab_x + tab->tab_w) {
+                if (win->rename_tab_idx != i && x >= tab->tab_x + tab->tab_w - 24) return 2000 + i;
+                return 1000 + i;
+            }
         }
     }
     return 0;
@@ -2319,17 +2558,21 @@ static void up_win_handle_drawer_click(HWND hwnd, UpWindow* win, int x, int y) {
         }
         return;
     }
-    /* Font size A- / A+ row */
+    /* Font size A- / A+ row (independent per active pane / window) */
     int fy = cy + 62;
     if (y >= fy && y < fy + 26) {
-        if (x >= dx + 16 && x < dx + 16 + bw && g_app.font_size > 10) {
-            g_app.font_size--;
-            up_win_rebuild_fonts(hwnd);
-            up_win_invalidate_all();
-        } else if (x >= dx + 22 + bw && x < dx + 22 + bw * 2 && g_app.font_size < 28) {
-            g_app.font_size++;
-            up_win_rebuild_fonts(hwnd);
-            up_win_invalidate_all();
+        UpPane* fp = up_win_active_pane(win);
+        if (fp) {
+            int cur_fs = fp->font_size >= 10 ? fp->font_size : g_app.font_size;
+            if (x >= dx + 16 && x < dx + 16 + bw && cur_fs > 10) {
+                fp->font_size = cur_fs - 1;
+                up_win_layout_panes(win, win->win_w, win->win_h);
+                InvalidateRect(hwnd, NULL, FALSE);
+            } else if (x >= dx + 22 + bw && x < dx + 22 + bw * 2 && cur_fs < 28) {
+                fp->font_size = cur_fs + 1;
+                up_win_layout_panes(win, win->win_w, win->win_h);
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
         }
     }
 }
@@ -2418,7 +2661,20 @@ static void up_win_update_ime_spot(HWND hwnd, UpWindow* win) {
     void* himc = g_win_imm.ImmGetContext(hwnd);
     if (!himc) return;
     int px = 16, py = UP_TITLEBAR_H + 16;
-    if (win->search_open) {
+    if (win->rename_tab_idx >= 0 && win->rename_tab_idx < win->tab_count) {
+        UpTab* rt = &win->tabs[win->rename_tab_idx];
+        int cur_cols = up_utf8_display_width(win->rename_input.buf, win->rename_input.cursor);
+        px = rt->tab_x + 30 + cur_cols * g_cell_w;
+        if (px > rt->tab_x + rt->tab_w - 10) px = rt->tab_x + rt->tab_w - 10;
+        py = UP_TITLEBAR_H + 2;
+    } else if (win->tab_list_open) {
+        int mw = 280;
+        int mx = win->tab_list_x > 8 ? (win->tab_list_x + win->tab_list_w - mw) : (win->win_w - mw - 16);
+        if (mx < 8) mx = 8;
+        int cur_cols = up_utf8_display_width(win->tab_list_filter.buf, win->tab_list_filter.cursor);
+        px = mx + 12 + cur_cols * g_cell_w;
+        py = UP_TITLEBAR_H + 38;
+    } else if (win->search_open) {
         int ix, iy, iw, ih;
         up_win_search_bar_rect(win, win->win_w, NULL, NULL, NULL, NULL, &ix, &iy, &iw, &ih);
         int cur_cols = up_utf8_display_width(g_app.search_input.buf, g_app.search_input.cursor);
@@ -2438,8 +2694,10 @@ static void up_win_update_ime_spot(HWND hwnd, UpWindow* win) {
         UpPane* p = up_win_active_pane(win);
         if (p) {
             int hdr_h = (tab && tab->pane_count > 1 && !win->zoomed_pane_active) ? UP_PANE_HDR_H : 0;
-            px = p->rect_x + 10 + p->vt.cur_col * g_cell_w;
-            py = p->rect_y + hdr_h + 8 + (p->vt.cur_row + 1) * g_cell_h;
+            int pcw = (p->cell_w > 0) ? p->cell_w : g_cell_w;
+            int pch = (p->cell_h > 0) ? p->cell_h : g_cell_h;
+            px = p->rect_x + 10 + p->vt.cur_col * pcw;
+            py = p->rect_y + hdr_h + 8 + (p->vt.cur_row + 1) * pch;
         }
     }
     if (g_win_imm.ImmSetCompositionWindow) {
@@ -2465,6 +2723,19 @@ static void up_win_update_ime_spot(HWND hwnd, UpWindow* win) {
 static void up_win_commit_utf8(HWND hwnd, UpWindow* win, const char* utf8) {
     if (!win || !utf8 || !utf8[0]) return;
     up_cursor_touch_activity();
+    if (win->rename_tab_idx >= 0) {
+        up_ti_insert_utf8(&win->rename_input, utf8);
+        up_win_update_ime_spot(hwnd, win);
+        InvalidateRect(hwnd, NULL, FALSE);
+        return;
+    }
+    if (win->tab_list_open) {
+        up_ti_insert_utf8(&win->tab_list_filter, utf8);
+        win->tab_list_scroll = 0;
+        up_win_update_ime_spot(hwnd, win);
+        InvalidateRect(hwnd, NULL, FALSE);
+        return;
+    }
     UpPane* p = up_win_active_pane(win);
     if (win->fzf_open) {
         up_ti_insert_utf8(&g_app.fzf_input, utf8);
@@ -2647,6 +2918,10 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                     g_app.cursor_blink_on = blink;
                     need_paint = 1;
                 }
+                if (win && win->toast_msg[0] && up_now_ms() >= win->toast_until_ms) {
+                    win->toast_msg[0] = '\0';
+                    need_paint = 1;
+                }
                 if (need_paint) InvalidateRect(hwnd, NULL, FALSE);
             }
             return 0;
@@ -2826,13 +3101,46 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                     InvalidateRect(hwnd, NULL, FALSE);
                 }
             }
+            if (win->tab_menu_open) {
+                int mw = 216, mh = 6 * 30 + 10;
+                int mx = win->tab_menu_x;
+                if (mx + mw > win->win_w - 8) mx = win->win_w - mw - 8;
+                if (mx < 8) mx = 8;
+                int my = UP_TITLEBAR_H + 3;
+                int nh = -1;
+                if (x >= mx && x < mx + mw && y >= my + 5 && y < my + mh - 5) {
+                    int idx = (y - (my + 5)) / 30;
+                    if (idx >= 0 && idx < 6) nh = idx;
+                }
+                if (nh != win->tab_menu_hover) {
+                    win->tab_menu_hover = nh;
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
+            }
+            if (win->tab_list_open) {
+                int mw = 280, vis = 10, rh = 28;
+                int mx = win->tab_list_x > 8 ? (win->tab_list_x + win->tab_list_w - mw) : (win->win_w - mw - 16);
+                if (mx < 8) mx = 8;
+                if (mx + mw > win->win_w - 8) mx = win->win_w - mw - 8;
+                int my = UP_TITLEBAR_H + 3;
+                int nh = -1;
+                if (x >= mx && x < mx + mw && y >= my + 40 && y < my + 40 + vis * rh) {
+                    nh = (y - (my + 40)) / rh;
+                }
+                if (nh != win->tab_list_hover) {
+                    win->tab_list_hover = nh;
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
+            }
             /* Drag selection update & Ctrl+hover URL/path underline */
             UpTab* cur_tab = up_win_active_tab(win);
             UpPane* ap = up_win_active_pane(win);
             int hdr_h = (cur_tab && cur_tab->pane_count > 1 && !win->zoomed_pane_active) ? UP_PANE_HDR_H : 0;
             if (ap && y >= UP_TITLEBAR_H) {
-                int cell_c = (x - (ap->rect_x + 10)) / (g_cell_w > 0 ? g_cell_w : 8);
-                int cell_r = (y - (ap->rect_y + hdr_h + 8)) / (g_cell_h > 0 ? g_cell_h : 16);
+                int pcw = (ap->cell_w > 0) ? ap->cell_w : (g_cell_w > 0 ? g_cell_w : 8);
+                int pch = (ap->cell_h > 0) ? ap->cell_h : (g_cell_h > 0 ? g_cell_h : 16);
+                int cell_c = (x - (ap->rect_x + 10)) / pcw;
+                int cell_r = (y - (ap->rect_y + hdr_h + 8)) / pch;
                 if (ap->sel_dragging) {
                     if (cell_r < 0) cell_r = 0; if (cell_r >= ap->vt.rows) cell_r = ap->vt.rows - 1;
                     if (cell_c < 0) cell_c = 0; if (cell_c >= ap->vt.cols) cell_c = ap->vt.cols - 1;
@@ -2933,9 +3241,19 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                     if (pz == 3) { win->settings_open = !win->settings_open; win->theme_dd_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
                     if (pz == 1) { up_win_create_tab(win, g_app.default_shell, 100, 30); InvalidateRect(hwnd, NULL, FALSE); return 0; }
                     if (pz == 2) { up_win_open_shell_popup(hwnd, win, win->shell_btn_x); return 0; }
+                    if (pz == 7) { up_win_scroll_tabs(win, -160); InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                    if (pz == 8) { up_win_scroll_tabs(win, 160); InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                    if (pz == 9) {
+                        win->tab_list_open = !win->tab_list_open;
+                        win->tab_menu_open = 0;
+                        win->shell_menu_open = 0;
+                        if (win->tab_list_open) { up_ti_clear(&win->tab_list_filter); win->tab_list_scroll = 0; win->tab_list_hover = -1; }
+                        InvalidateRect(hwnd, NULL, FALSE);
+                        return 0;
+                    }
                 }
-                if (pz >= 200 && pz < 200 + win->tab_count && up_win_hit_titlebar_zone(win, x, y) == pz) {
-                    up_win_close_tab_idx(win, pz - 200);
+                if (pz >= 2000 && pz < 2000 + win->tab_count && up_win_hit_titlebar_zone(win, x, y) == pz) {
+                    up_win_close_tab_idx(win, pz - 2000);
                     if (win->tab_count == 0) { PostMessageW(hwnd, WM_CLOSE, 0, 0); return 0; }
                     InvalidateRect(hwnd, NULL, FALSE);
                     return 0;
@@ -2975,8 +3293,7 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                         UpPane* p = up_win_active_pane(win);
                         if (p && p->sid > 0) {
                             const char* cmd = g_app.cmd_history[g_app.fzf_indices[pfr]];
-                            upkit_pty_write(p->sid, cmd);
-                            upkit_pty_write(p->sid, "\r");
+                            up_pane_insert_history_cmd(p, cmd);
                         }
                         win->fzf_open = 0;
                     }
@@ -3011,6 +3328,15 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
         case WM_LBUTTONDBLCLK: {
             if (!win) return 0;
             int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
+            if (y >= 0 && y < UP_TITLEBAR_H) {
+                int z = up_win_hit_titlebar_zone(win, x, y);
+                if (z >= 1000 && z < 1000 + win->tab_count) {
+                    up_win_begin_rename_tab(win, z - 1000);
+                    up_win_update_ime_spot(hwnd, win);
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    return 0;
+                }
+            }
             if (win->search_open) {
                 int ix, iy, iw, ih;
                 up_win_search_bar_rect(win, win->win_w, NULL, NULL, NULL, NULL, &ix, &iy, &iw, &ih);
@@ -3205,6 +3531,64 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 InvalidateRect(hwnd, NULL, FALSE);
                 return 0;
             }
+            if (win->tab_menu_open) {
+                int mw = 216, mh = 6 * 30 + 10;
+                int mx = win->tab_menu_x;
+                if (mx + mw > win->win_w - 8) mx = win->win_w - mw - 8;
+                if (mx < 8) mx = 8;
+                int my = UP_TITLEBAR_H + 3;
+                int tidx = win->tab_menu_idx;
+                win->tab_menu_open = 0;
+                win->tab_menu_hover = -1;
+                if (x >= mx && x < mx + mw && y >= my + 5 && y < my + mh - 5 && tidx >= 0 && tidx < win->tab_count) {
+                    int row = (y - (my + 5)) / 30;
+                    if (row == 0) { up_win_begin_rename_tab(win, tidx); up_win_update_ime_spot(hwnd, win); }
+                    else if (row == 1) { up_win_duplicate_tab(win, tidx, 100, 30); }
+                    else if (row == 2) { up_win_close_tab_idx(win, tidx); if (win->tab_count == 0) { PostMessageW(hwnd, WM_CLOSE, 0, 0); return 0; } }
+                    else if (row == 3 && win->tab_count > 1) { up_win_close_other_tabs(win, tidx); }
+                    else if (row == 4 && tidx < win->tab_count - 1) { up_win_close_tabs_right(win, tidx); }
+                    else if (row == 5 && tidx > 0) { up_win_close_tabs_left(win, tidx); }
+                }
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+            if (win->tab_list_open) {
+                int mw = 280, vis = 10, rh = 28;
+                int mh = 38 + vis * rh + 8;
+                int mx = win->tab_list_x > 8 ? (win->tab_list_x + win->tab_list_w - mw) : (win->win_w - mw - 16);
+                if (mx < 8) mx = 8;
+                if (mx + mw > win->win_w - 8) mx = win->win_w - mw - 8;
+                int my = UP_TITLEBAR_H + 3;
+                if (x >= mx && x < mx + mw && y >= my && y < my + mh) {
+                    if (y >= my + 40 && y < my + 40 + vis * rh) {
+                        int matches[UP_MAX_TABS], mc = 0;
+                        for (int i = 0; i < win->tab_count && mc < UP_MAX_TABS; i++) {
+                            if (win->tab_list_filter.len == 0 || up_fuzzy_score(win->tab_list_filter.buf, win->tabs[i].title) >= 0) matches[mc++] = i;
+                        }
+                        int row = (y - (my + 40)) / rh;
+                        int mi = win->tab_list_scroll + row;
+                        if (mi >= 0 && mi < mc) {
+                            up_win_activate_tab(win, matches[mi]);
+                            up_win_layout_panes(win, win->win_w, win->win_h);
+                        }
+                        win->tab_list_open = 0;
+                    }
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    return 0;
+                }
+                win->tab_list_open = 0;
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+            if (win->rename_tab_idx >= 0) {
+                int rz = up_win_hit_titlebar_zone(win, x, y);
+                if (rz != 1000 + win->rename_tab_idx) {
+                    up_win_commit_rename_tab(win);
+                    InvalidateRect(hwnd, NULL, FALSE);
+                } else {
+                    return 0;
+                }
+            }
             if (win->shell_menu_open) {
                 int mw = 236, hdr_h = 26, mh = hdr_h + g_app.shell_count * 32 + 8;
                 int mx = win->shell_menu_x;
@@ -3235,11 +3619,13 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                     int phdr = (tcur && tcur->pane_count > 1 && !win->zoomed_pane_active) ? UP_PANE_HDR_H : 0;
                     int mw = 430; if (mw > win->win_w - 24) mw = win->win_w - 24;
                     int mh = n * 28 + 8;
-                    int bx = atp->rect_x + 10 + atp->vt.cur_col * g_cell_w;
-                    int by = atp->rect_y + phdr + 8 + (atp->vt.cur_row + 1) * g_cell_h + 4;
+                    int pcw = (atp->cell_w > 0) ? atp->cell_w : g_cell_w;
+                    int pch = (atp->cell_h > 0) ? atp->cell_h : g_cell_h;
+                    int bx = atp->rect_x + 10 + atp->vt.cur_col * pcw;
+                    int by = atp->rect_y + phdr + 8 + (atp->vt.cur_row + 1) * pch + 4;
                     if (bx + mw > win->win_w - 12) bx = win->win_w - mw - 12;
                     if (bx < 10) bx = 10;
-                    if (by + mh > win->win_h - 10) by = atp->rect_y + phdr + 8 + atp->vt.cur_row * g_cell_h - mh - 4;
+                    if (by + mh > win->win_h - 10) by = atp->rect_y + phdr + 8 + atp->vt.cur_row * pch - mh - 4;
                     if (x >= bx && x < bx + mw && y >= by + 4 && y < by + mh) {
                         int idx = (y - (by + 4)) / 28;
                         if (idx >= 0 && idx < n) {
@@ -3265,17 +3651,18 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 InvalidateRect(hwnd, NULL, FALSE);
             }
             int z = up_win_hit_titlebar_zone(win, x, y);
-            if ((z >= 1 && z <= 6) || (z >= 200 && z < 200 + win->tab_count)) {
+            if ((z >= 1 && z <= 9) || (z >= 2000 && z < 2000 + win->tab_count)) {
                 win->pressed_zone = z;
                 SetCapture(hwnd);
                 InvalidateRect(hwnd, NULL, FALSE);
                 return 0;
             }
-            if (z >= 100 && z < 100 + win->tab_count) {
+            if (z >= 1000 && z < 1000 + win->tab_count) {
+                int tidx = z - 1000;
                 win->pressed_zone = z;
-                up_drag_begin_tab(widx, z - 100, x, y);
-                win->active_tab = z - 100;
-                win->zoomed_pane_active = 0;
+                up_drag_begin_tab(widx, tidx, x, y);
+                up_win_activate_tab(win, tidx);
+                up_win_layout_panes(win, win->win_w, win->win_h);
                 SetCapture(hwnd);
                 InvalidateRect(hwnd, NULL, FALSE);
                 return 0;
@@ -3314,8 +3701,10 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                         }
 
                         int pad_x = p->rect_x + 10, pad_y = p->rect_y + hdr_h + 8;
-                        int cell_c = (x - pad_x) / (g_cell_w > 0 ? g_cell_w : 8);
-                        int cell_r = (y - pad_y) / (g_cell_h > 0 ? g_cell_h : 16);
+                        int pcw = (p->cell_w > 0) ? p->cell_w : (g_cell_w > 0 ? g_cell_w : 8);
+                        int pch = (p->cell_h > 0) ? p->cell_h : (g_cell_h > 0 ? g_cell_h : 16);
+                        int cell_c = (x - pad_x) / pcw;
+                        int cell_r = (y - pad_y) / pch;
 
                         /* 1. Ctrl+Click opens URL in browser or local file path via OS handler */
                         if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) {
@@ -3334,8 +3723,8 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                         for (int mi = p->img_count - 1; mi >= 0; mi--) {
                             UpInlineImage* im = &p->imgs[mi];
                             if (!im->active) continue;
-                            int ix = pad_x + im->anchor_col * g_cell_w;
-                            int iy = pad_y + im->anchor_row * g_cell_h - 4;
+                            int ix = pad_x + im->anchor_col * pcw;
+                            int iy = pad_y + im->anchor_row * pch - 4;
                             if (x >= ix && x < ix + UP_INLINE_THUMB_W && y >= iy && y < iy + UP_INLINE_THUMB_H) {
                                 p->lightbox_img_idx = mi;
                                 win->lightbox_open = 1;
@@ -3366,7 +3755,20 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
             int z = up_win_hit_titlebar_zone(win, x, y);
             if (z == 2 || z == 1) {
+                win->tab_menu_open = 0;
+                win->tab_list_open = 0;
                 up_win_open_shell_popup(hwnd, win, win->shell_btn_x);
+                return 0;
+            }
+            if ((z >= 1000 && z < 1000 + win->tab_count) || (z >= 2000 && z < 2000 + win->tab_count)) {
+                int tidx = (z >= 2000) ? (z - 2000) : (z - 1000);
+                win->shell_menu_open = 0;
+                win->tab_list_open = 0;
+                win->tab_menu_open = 1;
+                win->tab_menu_idx = tidx;
+                win->tab_menu_x = x;
+                win->tab_menu_hover = -1;
+                InvalidateRect(hwnd, NULL, FALSE);
                 return 0;
             }
             /* Right-click inside terminal pane: copy selection if active, otherwise paste */
@@ -3381,6 +3783,19 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
         case WM_MOUSEWHEEL: {
             if (!win) return 0;
             int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+            POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            ScreenToClient(hwnd, &pt);
+            if (win->tab_list_open) {
+                win->tab_list_scroll += (delta > 0 ? -2 : 2);
+                if (win->tab_list_scroll < 0) win->tab_list_scroll = 0;
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+            if (pt.y >= 0 && pt.y < UP_TITLEBAR_H && win->tab_overflow) {
+                up_win_scroll_tabs(win, delta > 0 ? -130 : 130);
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
             if (win->settings_open && win->theme_dd_open && g_app.theme_count > 9) {
                 win->theme_dd_scroll += (delta > 0 ? -2 : 2);
                 if (win->theme_dd_scroll < 0) win->theme_dd_scroll = 0;
@@ -3407,7 +3822,31 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             return 0;
         }
 
+        case WM_ACTIVATE:
+            if (win) {
+                int active_now = (LOWORD(wParam) != WA_INACTIVE) ? 1 : 0;
+                win->is_focused = active_now;
+                if (!active_now && g_app.alt_hints_visible) {
+                    g_app.alt_hints_visible = 0;
+                    up_win_invalidate_all();
+                } else {
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
+            }
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+
+        case WM_SETFOCUS:
+            if (win) {
+                win->is_focused = 1;
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
+            return 0;
+
         case WM_KILLFOCUS:
+            if (win) {
+                win->is_focused = 0;
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
             if (g_app.alt_hints_visible) {
                 g_app.alt_hints_visible = 0;
                 up_win_invalidate_all();
@@ -3436,8 +3875,8 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             if (alt && !shift && wParam >= '1' && wParam <= '9') {
                 int idx = (int)(wParam - '1');
                 if (idx >= 0 && idx < win->tab_count) {
-                    win->active_tab = idx;
-                    win->zoomed_pane_active = 0;
+                    up_win_activate_tab(win, idx);
+                    up_win_layout_panes(win, win->win_w, win->win_h);
                     up_mem_record("keybind", "tab:switch");
                     InvalidateRect(hwnd, NULL, FALSE);
                 }
@@ -3446,8 +3885,9 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             if (alt && !shift && (wParam == VK_LEFT || wParam == VK_RIGHT || wParam == VK_UP || wParam == VK_DOWN)) {
                 UpTab* tab = up_win_active_tab(win);
                 if (tab && tab->pane_count > 1) {
-                    int step = (wParam == VK_LEFT || wParam == VK_UP) ? -1 : 1;
-                    tab->active_pane_idx = (tab->active_pane_idx + step + tab->pane_count) % tab->pane_count;
+                    int dx = (wParam == VK_LEFT) ? -1 : ((wParam == VK_RIGHT) ? 1 : 0);
+                    int dy = (wParam == VK_UP) ? -1 : ((wParam == VK_DOWN) ? 1 : 0);
+                    up_tab_focus_direction(tab, dx, dy);
                     up_mem_record("keybind", "pane:focus");
                     InvalidateRect(hwnd, NULL, FALSE);
                 }
@@ -3516,6 +3956,9 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 if (win->clip_open) { win->clip_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
                 if (win->fzf_open) { win->fzf_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
                 if (win->search_open) { win->search_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                if (win->tab_menu_open) { win->tab_menu_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                if (win->tab_list_open) { win->tab_list_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
+                if (win->rename_tab_idx >= 0) { up_win_cancel_rename_tab(win); if (curp) curp->swallow_next_cr = 1; InvalidateRect(hwnd, NULL, FALSE); return 0; }
                 if (win->shell_menu_open) { win->shell_menu_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
                 if (win->lightbox_open) { win->lightbox_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
                 if (win->settings_open) { win->settings_open = 0; InvalidateRect(hwnd, NULL, FALSE); return 0; }
@@ -3536,9 +3979,55 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 if (wParam == VK_RETURN) { g_app.agent_config_open = 0; if (curp) curp->swallow_next_cr = 1; InvalidateRect(hwnd, NULL, FALSE); }
                 return 0;
             }
+            /* Inline Tab Rename keyboard handling (Enter commits, arrows/select/paste work cleanly) */
+            if (win->rename_tab_idx >= 0) {
+                int chg = 0;
+                if (wParam == VK_RETURN) {
+                    if (curp) curp->swallow_next_cr = 1;
+                    up_win_commit_rename_tab(win);
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    return 0;
+                }
+                if (up_win_handle_ti_key(hwnd, &win->rename_input, wParam, ctrl, shift, alt, &chg)) {
+                    up_win_update_ime_spot(hwnd, win);
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    return 0;
+                }
+                return 0;
+            }
+            /* Overflow Tab List filter keyboard handling */
+            if (win->tab_list_open) {
+                int chg = 0;
+                if (wParam == VK_RETURN) {
+                    if (curp) curp->swallow_next_cr = 1;
+                    for (int i = 0; i < win->tab_count; i++) {
+                        if (win->tab_list_filter.len == 0 || up_fuzzy_score(win->tab_list_filter.buf, win->tabs[i].title) >= 0) {
+                            up_win_activate_tab(win, i);
+                            up_win_layout_panes(win, win->win_w, win->win_h);
+                            break;
+                        }
+                    }
+                    win->tab_list_open = 0;
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    return 0;
+                }
+                if (up_win_handle_ti_key(hwnd, &win->tab_list_filter, wParam, ctrl, shift, alt, &chg)) {
+                    if (chg) win->tab_list_scroll = 0;
+                    up_win_update_ime_spot(hwnd, win);
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    return 0;
+                }
+                return 0;
+            }
+            if (wParam == VK_F2 && !ctrl && !alt && !shift) {
+                up_win_begin_rename_tab(win, win->active_tab);
+                up_win_update_ime_spot(hwnd, win);
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
             if (alt && !shift && wParam >= '1' && wParam <= '9') {
                 int idx = (int)(wParam - '1');
-                if (idx >= 0 && idx < win->tab_count) { win->active_tab = idx; win->zoomed_pane_active = 0; InvalidateRect(hwnd, NULL, FALSE); }
+                if (idx >= 0 && idx < win->tab_count) { up_win_activate_tab(win, idx); up_win_layout_panes(win, win->win_w, win->win_h); InvalidateRect(hwnd, NULL, FALSE); }
                 return 0;
             }
             if (alt && !shift && wParam == 'C') {
@@ -3580,8 +4069,9 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             if (shift && !ctrl && wParam == VK_INSERT) { up_win_paste_clipboard(hwnd); return 0; }
             if (ctrl && wParam == VK_TAB) {
                 if (win->tab_count > 1) {
-                    win->active_tab = (win->active_tab + (shift ? -1 : 1) + win->tab_count) % win->tab_count;
-                    win->zoomed_pane_active = 0;
+                    int nxt = (win->active_tab + (shift ? -1 : 1) + win->tab_count) % win->tab_count;
+                    up_win_activate_tab(win, nxt);
+                    up_win_layout_panes(win, win->win_w, win->win_h);
                     InvalidateRect(hwnd, NULL, FALSE);
                 }
                 return 0;
@@ -3596,15 +4086,33 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 return 0;
             }
             if (ctrl && (wParam == VK_OEM_PLUS || wParam == VK_ADD)) {
-                if (g_app.font_size < 28) { g_app.font_size++; up_win_rebuild_fonts(hwnd); up_win_invalidate_all(); }
+                if (curp) {
+                    int cfs = curp->font_size >= 10 ? curp->font_size : g_app.font_size;
+                    if (cfs < 28) {
+                        curp->font_size = cfs + 1;
+                        up_win_layout_panes(win, win->win_w, win->win_h);
+                        InvalidateRect(hwnd, NULL, FALSE);
+                    }
+                }
                 return 0;
             }
             if (ctrl && (wParam == VK_OEM_MINUS || wParam == VK_SUBTRACT)) {
-                if (g_app.font_size > 10) { g_app.font_size--; up_win_rebuild_fonts(hwnd); up_win_invalidate_all(); }
+                if (curp) {
+                    int cfs = curp->font_size >= 10 ? curp->font_size : g_app.font_size;
+                    if (cfs > 10) {
+                        curp->font_size = cfs - 1;
+                        up_win_layout_panes(win, win->win_w, win->win_h);
+                        InvalidateRect(hwnd, NULL, FALSE);
+                    }
+                }
                 return 0;
             }
             if (ctrl && !shift && wParam == '0') {
-                g_app.font_size = 13; up_win_rebuild_fonts(hwnd); up_win_invalidate_all();
+                if (curp) {
+                    curp->font_size = 13;
+                    up_win_layout_panes(win, win->win_w, win->win_h);
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
                 return 0;
             }
             if (ctrl && !shift && wParam == 'L') {
@@ -3720,10 +4228,10 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 if (wParam == VK_UP && g_app.fzf_sel > 0) g_app.fzf_sel--;
                 else if (wParam == VK_DOWN && g_app.fzf_sel + 1 < g_app.fzf_match_count) g_app.fzf_sel++;
                 else if (wParam == VK_RETURN) {
+                    if (curp) curp->swallow_next_cr = 1;
                     if (curp && g_app.fzf_match_count > 0 && curp->sid > 0) {
                         const char* cmd = g_app.cmd_history[g_app.fzf_indices[g_app.fzf_sel]];
-                        upkit_pty_write(curp->sid, cmd);
-                        upkit_pty_write(curp->sid, "\r");
+                        up_pane_insert_history_cmd(curp, cmd);
                     }
                     win->fzf_open = 0;
                 } else if (up_win_handle_ti_key(hwnd, &g_app.fzf_input, wParam, ctrl, shift, alt, &chg)) {
@@ -3826,6 +4334,14 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             if (n <= 0) return 0;
             utf8[n] = '\0';
 
+            if (win->rename_tab_idx >= 0) {
+                if (wc >= 32) up_win_commit_utf8(hwnd, win, utf8);
+                return 0;
+            }
+            if (win->tab_list_open) {
+                if (wc >= 32) up_win_commit_utf8(hwnd, win, utf8);
+                return 0;
+            }
             if (win->clip_open) return 0;
             if (win->fzf_open) {
                 if (wc >= 32) up_win_commit_utf8(hwnd, win, utf8);
@@ -3884,10 +4400,7 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 if (g_win_icon) { DestroyIcon(g_win_icon); g_win_icon = NULL; }
                 if (g_font_ui) { DeleteObject(g_font_ui); g_font_ui = NULL; }
                 if (g_font_ui_sm) { DeleteObject(g_font_ui_sm); g_font_ui_sm = NULL; }
-                if (g_font_mono) { DeleteObject(g_font_mono); g_font_mono = NULL; }
-                if (g_font_mono_b) { DeleteObject(g_font_mono_b); g_font_mono_b = NULL; }
-                if (g_font_cjk) { DeleteObject(g_font_cjk); g_font_cjk = NULL; }
-                if (g_font_cjk_b) { DeleteObject(g_font_cjk_b); g_font_cjk_b = NULL; }
+                up_win_free_font_cache();
                 if (!g_win_capture_mode) PostQuitMessage(0);
             }
             return 0;
@@ -4116,7 +4629,7 @@ static int64_t upkit_win32_capture_e2e(const char* out_dir) {
     SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(win->plus_x + 12, 20));
     up_win_pump_ms(600);
     g_app.alt_hints_visible = 1;
-    win->hover_zone = 100; /* Show clear hover feedback on Tab 1 while Tab 2 is active */
+    win->hover_zone = 1000; /* Show clear hover feedback on Tab 1 while Tab 2 is active */
     win->pressed_zone = 2; /* Show active/pressed feedback on shell switcher button */
     SendMessageW(hwnd, WM_RBUTTONDOWN, MK_RBUTTON, MAKELPARAM(win->shell_btn_x + 12, 20));
     up_win_pump_ms(120);
@@ -4381,6 +4894,123 @@ static int64_t upkit_win32_capture_e2e(const char* out_dir) {
             }
         }
     }
+
+    /* 20. Nested Split Tree (4x Split Down + Split Right on Row 3) + Per-Pane Zoom + Inactive Pane Dimming */
+    up_win_create_tab(win, g_app.default_shell, 110, 30);
+    up_win_split_active_tab(win, 1, 110, 12); /* row 2 */
+    up_win_split_active_tab(win, 1, 110, 12); /* row 3 */
+    up_win_split_active_tab(win, 1, 110, 12); /* row 4 */
+    UpTab* ntab = up_win_active_tab(win);
+    if (ntab && ntab->pane_count == 4) {
+        ntab->active_pane_idx = 2; /* focus row 3 */
+        up_win_split_active_tab(win, 0, 55, 12); /* split row 3 right -> [row1]/[row2]/[row3: col1|col2]/[row4] */
+        up_win_layout_panes(win, win->win_w, win->win_h);
+        if (ntab->pane_count == 5) {
+            /* Assert exact nested geometry: rows 1, 2, 4 span full width; row 3 panes share Y & height side-by-side */
+            UpPane* r1 = ntab->panes[0];
+            UpPane* r2 = ntab->panes[1];
+            UpPane* r3a = ntab->panes[2];
+            UpPane* r4 = ntab->panes[3];
+            UpPane* r3b = ntab->panes[4];
+            int geom_ok = (r1->rect_w == win->win_w && r2->rect_w == win->win_w && r4->rect_w == win->win_w &&
+                           r3a->rect_y == r3b->rect_y && r3a->rect_h == r3b->rect_h &&
+                           r3a->rect_x < r3b->rect_x && r3a->rect_w < win->win_w && r3b->rect_w < win->win_w);
+            if (!geom_ok) fails++;
+
+            /* Zoom ONLY active pane (row 3 right) to 18px while other 4 panes stay 13px */
+            r3b->font_size = 18;
+            up_win_layout_panes(win, win->win_w, win->win_h);
+            up_win_pump_ms(120);
+            const char* labels[5] = {
+                "\r\n[Row 1] Full-width stacked pane (dimmed inactive, 13px)",
+                "\r\n[Row 2] Full-width stacked pane (dimmed inactive, 13px)",
+                "\r\n[Row 3 - Left] Nested column 1 (dimmed inactive, 13px)",
+                "\r\n[Row 4] Full-width stacked pane (dimmed inactive, 13px)",
+                "\r\n[Row 3 - Right] ACTIVE PANE (Zoomed 18px, Bright)"
+            };
+            for (int pi = 0; pi < 5; pi++) {
+                UpPane* pp = ntab->panes[pi];
+                EnterCriticalSection(&pp->lock);
+                up_vt_feed(&pp->vt, labels[pi], strlen(labels[pi]));
+                LeaveCriticalSection(&pp->lock);
+            }
+            /* Also verify Ctrl+Shift+F history insert puts command on current line without executing \r */
+            up_pane_insert_history_cmd(r3b, "git log --oneline -n 5");
+            if (strcmp(r3b->cur_input, "git log --oneline -n 5") != 0) fails++;
+        } else {
+            fails++;
+        }
+    } else {
+        fails++;
+    }
+    win->is_focused = 1;
+    up_win_pump_ms(100);
+    snprintf(pbuf, sizeof(pbuf), "%s/win_20_nested_split_zoom_dim.png", out_dir);
+    if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
+
+    /* 21. Tab Right-Click Context Menu + Inline Rename + Background LLM Auto-Naming */
+    while (win->tab_count > 1) up_win_close_tab_idx(win, win->tab_count - 1);
+    up_win_create_tab_ex(win, g_app.default_shell, 110, 30, 1, 0);
+    up_win_create_tab_ex(win, g_app.default_shell, 110, 30, 1, 0);
+    up_win_create_tab_ex(win, g_app.default_shell, 110, 30, 1, 0);
+    /* Manual inline rename on Tab 0 -> must NEVER be overwritten by LLM auto-namer */
+    up_win_begin_rename_tab(win, 0);
+    up_ti_set(&win->rename_input, "API Server");
+    up_win_commit_rename_tab(win);
+    /* Recent work on unnamed Tab 1 & Tab 2 -> background LLM auto-namer summarizes cleanly */
+    g_app.agent_ready = 1;
+    up_pane_record_recent_cmd(win->tabs[0].panes[0], "cargo test --workspace");
+    up_pane_record_recent_cmd(win->tabs[1].panes[0], "git rebase -i main");
+    up_pane_record_recent_cmd(win->tabs[2].panes[0], "docker compose up -d");
+    up_tab_namer_run_once();
+    if (strcmp(win->tabs[0].title, "API Server") != 0) fails++;
+    if (strcmp(win->tabs[1].title, "git rebase") != 0) fails++;
+    if (strcmp(win->tabs[2].title, "docker compose") != 0) fails++;
+    /* Open Tab Right-Click Context Menu on Tab 1 + show hover on Close Tabs to the Right */
+    up_win_layout_tabbar(win, win->win_w, 46);
+    win->tab_menu_open = 1;
+    win->tab_menu_idx = 1;
+    win->tab_menu_x = win->tabs[1].tab_x + 24;
+    win->tab_menu_hover = 4;
+    up_win_pump_ms(80);
+    snprintf(pbuf, sizeof(pbuf), "%s/win_21_tab_context_rename_llm.png", out_dir);
+    if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
+    win->tab_menu_open = 0;
+    /* Verify Close Tabs to the Right & Close Other Tabs */
+    up_win_close_tabs_right(win, 1); /* closes tab 2 and 3 -> 2 tabs left */
+    if (win->tab_count != 2) fails++;
+    up_win_close_other_tabs(win, 0); /* keeps only tab 0 ("API Server") */
+    if (win->tab_count != 1 || strcmp(win->tabs[0].title, "API Server") != 0) fails++;
+
+    /* 22. Extreme 200-Tab Stress Test (Memory Stability + Scrollable Tab Strip + Overflow Picker + Split Limit Guard) */
+    for (int k = 1; k < 200; k++) {
+        int ti = up_win_create_tab_ex(win, g_app.default_shell, 100, 28, 1, 0);
+        if (ti < 0) { fails++; break; }
+        snprintf(win->tabs[ti].title, sizeof(win->tabs[ti].title), "Worker #%03d", k + 1);
+    }
+    if (win->tab_count != 200) fails++;
+    size_t mem_200 = up_app_estimate_vt_bytes();
+    /* Verify 200 tabs stay well under 64 MB of VT cell memory (previously > 1.07 GB!) */
+    if (mem_200 > 64u * 1024u * 1024u) fails++;
+    up_win_activate_tab(win, 149);
+    up_win_layout_panes(win, win->win_w, win->win_h);
+    /* Hit Split View minimum-width constraint intentionally -> verify blocked + toast shown */
+    int split_blocked = 0;
+    for (int s = 0; s < 14; s++) {
+        up_win_layout_panes(win, win->win_w, win->win_h);
+        if (up_win_split_active_tab(win, 0, 40, 28) < 0) { split_blocked = 1; break; }
+    }
+    if (!split_blocked || !win->toast_msg[0]) fails++;
+    win->tab_list_open = 1;
+    up_ti_set(&win->tab_list_filter, "15");
+    win->tab_list_scroll = 0;
+    win->tab_list_hover = 0;
+    up_win_pump_ms(80);
+    snprintf(pbuf, sizeof(pbuf), "%s/win_22_200_tabs_and_split_limit.png", out_dir);
+    if (up_win_capture_png(hwnd, pbuf) != 0) fails++;
+    win->tab_list_open = 0;
+    up_win_close_other_tabs(win, 0); /* verify clean teardown of 199 tabs with zero crash/leak */
+    if (win->tab_count != 1) fails++;
 
     for (int wi = 0; wi < UP_MAX_WINDOWS; wi++) {
         if (g_app.windows[wi].in_use && g_app.windows[wi].os_win) {

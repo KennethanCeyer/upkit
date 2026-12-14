@@ -105,8 +105,8 @@ func themeMonoLight() -> ThemeSpec {
     return t
 }
 
-func themeUpMinimalDark() -> ThemeSpec {
-    t = ThemeSpec("up-minimal-dark", "Up Minimal Dark", ThemeMode.Dark)
+func themeUpDark() -> ThemeSpec {
+    t = ThemeSpec("up-dark", "Up Dark", ThemeMode.Dark)
     t.bgCanvas = "#09090B"
     t.bgSubtle = "#111114"
     t.bgElevated = "#1A1A1F"
@@ -115,10 +115,10 @@ func themeUpMinimalDark() -> ThemeSpec {
     return t
 }
 
-func themeUpMinimalLight() -> ThemeSpec {
+func themeUpLight() -> ThemeSpec {
     t = themeMonoLight()
-    t.id = "up-minimal-light"
-    t.name = "Up Minimal Light"
+    t.id = "up-light"
+    t.name = "Up Light"
     t.bgSubtle = "#F7F7F8"
     return t
 }
@@ -377,8 +377,8 @@ class ThemeRegistry {
         this.order = list<str>()
         this.register(themeMonoDark())
         this.register(themeMonoLight())
-        this.register(themeUpMinimalDark())
-        this.register(themeUpMinimalLight())
+        this.register(themeUpDark())
+        this.register(themeUpLight())
         this.register(themeMonochromeInk())
         this.register(themeNordSlate())
         this.register(themeBrogrammer())

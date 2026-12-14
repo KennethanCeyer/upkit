@@ -88,7 +88,7 @@ See the [Layout and Widgets Guide](./guides/layout_and_widgets.md) for recursive
 
 ## 5. Applying Themes and Checking Design Compliance
 
-`ThemeRegistry` includes 88 built-in themes, starting with flat monochrome Light and Dark defaults (`mono-dark`, `mono-light`, `up-minimal-dark`, `up-minimal-light`, `monochrome-ink`, `nord-slate`) alongside popular editor and terminal palettes (`brogrammer`, `dracula`, `tokyo-night`, `one-dark`, `catppuccin-mocha`, `solarized-dark`, `gruvbox-dark`, `monokai-pro`, `github-dark`, `nord`, `ayu-dark`, `rose-pine`, `kanagawa`, `everforest`, and more).
+`ThemeRegistry` includes 88 built-in themes, starting with flat monochrome Light and Dark defaults (`mono-dark`, `mono-light`, `up-dark`, `up-light`, `monochrome-ink`, `nord-slate`) alongside popular editor and terminal palettes (`brogrammer`, `dracula`, `tokyo-night`, `one-dark`, `catppuccin-mocha`, `solarized-dark`, `gruvbox-dark`, `monokai-pro`, `github-dark`, `nord`, `ayu-dark`, `rose-pine`, `kanagawa`, `everforest`, and more).
 
 ```up
 import ThemeRegistry, themeEmitCssVariables, designAuditCss from upkit.theme.tokens

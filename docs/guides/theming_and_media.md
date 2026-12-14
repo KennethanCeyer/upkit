@@ -4,7 +4,7 @@ This guide covers switching between `upkit`'s 88 built-in Light and Dark themes,
 
 ## 1. Switching Built-In Themes
 
-`ThemeRegistry` starts with flat monochrome Light and Dark defaults (`mono-dark`, `mono-light`, `up-minimal-dark`, `up-minimal-light`, `monochrome-ink`, `nord-slate`) alongside 82 well-known developer themes (`brogrammer`, `dracula`, `tokyo-night`, `one-dark`, `catppuccin-mocha`, `solarized-dark`, `gruvbox-dark`, `monokai-pro`, `github-dark`, `nord`, `ayu-dark`, `rose-pine`, `kanagawa`, `everforest`, `night-owl`, `vesper`, `oxocarbon-dark`, `flexoki-dark`, and more).
+`ThemeRegistry` starts with flat monochrome Light and Dark defaults (`mono-dark`, `mono-light`, `up-dark`, `up-light`, `monochrome-ink`, `nord-slate`) alongside 82 well-known developer themes (`brogrammer`, `dracula`, `tokyo-night`, `one-dark`, `catppuccin-mocha`, `solarized-dark`, `gruvbox-dark`, `monokai-pro`, `github-dark`, `nord`, `ayu-dark`, `rose-pine`, `kanagawa`, `everforest`, `night-owl`, `vesper`, `oxocarbon-dark`, `flexoki-dark`, and more).
 
 ```up
 import ThemeRegistry, themeEmitCssVariables from upkit.theme.tokens
