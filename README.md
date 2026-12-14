@@ -35,11 +35,11 @@ With `wget`:
 wget -qO- https://raw.githubusercontent.com/KennethanCeyer/upkit/main/install.sh | sh
 ```
 
-To use `upkit` as a dependency in another `up` project, declare it in `upkg.toml`:
+To use `upkit` as a dependency in another `up` project, clone `upkit` beside your repository and declare it in `upkg.toml`:
 
 ```toml
 [dependencies]
-upkit = "github.com/KennethanCeyer/upkit@v0.1.0"
+upkit = "../upkit"
 ```
 
 Then import modules directly from `upkit`:

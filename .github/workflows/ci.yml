@@ -64,7 +64,7 @@ jobs:
           rm -rf /tmp/up-src /tmp/up-boot
 
       - name: Build native bridge library
-        run: ./native/build_native.sh
+        run: bash ./native/build_native.sh
 
       - name: Lint source, tests, and examples
         run: up lint src/ tests/ examples/
