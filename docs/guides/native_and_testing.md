@@ -2,19 +2,27 @@
 
 This guide shows how to build the `upkit` native C bridge, spawn interactive OS pseudo-terminals, evaluate JavaScript plugins in-process, and test your UI headlessly in CI with zero memory leaks.
 
-## 1. Building Native Artifacts
+## 1. Building Native Artifacts and Single-Binary Executables
 
 `native/upkit_native.c` compiles with [`zig cc`](https://ziglang.org/) and zero external GUI or JavaScript headers across Linux, macOS, and Windows.
 
+For release distribution, link your `.up` application and `upkit`'s native layer into one standalone executable with zero external shared libraries:
+
 ```bash
-# Build the native shared library for your current OS
+./scripts/build_single.sh examples/notes_app.up dist/notes-app -O3
+```
+
+For fast `up run` iteration during development, build the shared native library once:
+
+```bash
+# Build the shared library for your current OS
 ./native/build_native.sh
 
 # Package distributable binaries and libraries into dist/
 ./scripts/build_dist.sh
 ```
 
-At runtime, `NativeHost` automatically searches your executable directory, `UPKIT_NATIVE_LIB`, `UPKIT_NATIVE_DIR`, `native/`, and `~/.local/lib/upkit` to locate `libupkit_native.so` (Linux), `libupkit_native.dylib` (macOS), or `upkit_native.dll` (Windows).
+At runtime, `NativeHost` first resolves statically linked symbols inside the current executable (`self` mode from `build_single.sh`), and otherwise falls back to searching your executable directory, `UPKIT_NATIVE_LIB`, `UPKIT_NATIVE_DIR`, `native/`, and `~/.local/lib/upkit` for `libupkit_native.so` (Linux), `libupkit_native.dylib` (macOS), or `upkit_native.dll` (Windows).
 
 ## 2. Spawning Interactive PTY Sessions
 

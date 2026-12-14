@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RESULTS_PATH = ROOT / "benchmarks/results.json"
 ASSETS_DIR = ROOT / "docs/assets"
 
-ORDER = ["upkit", "gtk3_c", "sdl2_c", "webkit2gtk_c", "tkinter_py", "pygame_py", "chromium_node"]
+ORDER = ["upkit", "gtk3_c", "tkinter_py", "pyqt6_py", "avalonia_cs", "webkit2gtk_c", "electron"]
 
 PANELS = [
     ("cold_start_ms", "cold start (1f)", "ms"),

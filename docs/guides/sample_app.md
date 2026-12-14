@@ -54,12 +54,19 @@ func main() {
 }
 ```
 
-## Step 3: Run the Native Desktop Window
+## Step 3: Run or Build a Single Native Binary
 
 Run the bundled example directly from the `upkit` repository to open the live native desktop window:
 
 ```bash
 up run examples/notes_app.up
+```
+
+To compile your app into one standalone native binary (~405 KB on Linux, with no external `libupkit_native.so` file required):
+
+```bash
+./scripts/build_single.sh examples/notes_app.up dist/notes-app -O3
+./dist/notes-app
 ```
 
 To launch in Light mode instead of Dark mode, pass `UPKIT_THEME_MODE=light`:

@@ -710,7 +710,11 @@ UPKIT_EXPORT int64_t upkit_desktop_bench(int64_t frames) {
     g_dgtk.gtk_container_add(win, paned);
     g_dgtk.gtk_widget_show_all(win);
 
-    while (g_dgtk.gtk_events_pending()) g_dgtk.gtk_main_iteration_do(0);
+    for (int i = 0; i < 6; i++) {
+        while (g_dgtk.gtk_events_pending()) g_dgtk.gtk_main_iteration_do(0);
+        if (g_dgtk.gtk_widget_get_allocated_width(win) >= 100) break;
+        usleep(5000);
+    }
 
     int aw = g_dgtk.gtk_widget_get_allocated_width(win);
     int ah = g_dgtk.gtk_widget_get_allocated_height(win);

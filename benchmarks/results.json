@@ -9,59 +9,59 @@
   "toolkits": {
     "upkit": {
       "label": "upkit",
-      "arch": "up (-O3) + native GTK3/Cairo",
-      "cold_start_ms": 329.8,
-      "redraw_60f_ms": 330.0,
-      "peak_rss_mb": 47.0,
-      "footprint_mb": 0.63
+      "arch": "up (-O3) single native binary (GTK3/Cairo)",
+      "cold_start_ms": 355.8,
+      "redraw_60f_ms": 310.0,
+      "peak_rss_mb": 42.0,
+      "footprint_mb": 0.4
     },
     "gtk3_c": {
       "label": "GTK3 (C)",
-      "arch": "gcc (-O3) + GTK3/Cairo",
-      "cold_start_ms": 344.5,
-      "redraw_60f_ms": 287.6,
-      "peak_rss_mb": 39.1,
-      "footprint_mb": 0.02
-    },
-    "sdl2_c": {
-      "label": "SDL2 (C)",
-      "arch": "gcc (-O3) + SDL2",
-      "cold_start_ms": 524.9,
-      "redraw_60f_ms": 569.5,
-      "peak_rss_mb": 119.5,
-      "footprint_mb": 0.02
-    },
-    "webkit2gtk_c": {
-      "label": "WebKit2GTK",
-      "arch": "Tauri/Wails-class WebView (C)",
-      "cold_start_ms": 718.0,
-      "redraw_60f_ms": 966.3,
-      "peak_rss_mb": 221.3,
-      "footprint_mb": 63.1
+      "arch": "gcc (-O3) native GTK3/Cairo baseline",
+      "cold_start_ms": 329.8,
+      "redraw_60f_ms": 309.6,
+      "peak_rss_mb": 39.4,
+      "footprint_mb": 0.01
     },
     "tkinter_py": {
       "label": "Tkinter",
       "arch": "Python 3.13 + Tk/Tcl",
-      "cold_start_ms": 316.9,
-      "redraw_60f_ms": 334.4,
-      "peak_rss_mb": 39.1,
+      "cold_start_ms": 314.1,
+      "redraw_60f_ms": 406.1,
+      "peak_rss_mb": 20.9,
       "footprint_mb": 35.71
     },
-    "pygame_py": {
-      "label": "Pygame",
-      "arch": "Python 3.13 + SDL2",
-      "cold_start_ms": 589.9,
-      "redraw_60f_ms": 633.8,
-      "peak_rss_mb": 44.0,
-      "footprint_mb": 47.84
+    "pyqt6_py": {
+      "label": "PyQt6",
+      "arch": "Python 3.13 + Qt 6.4 (XCB)",
+      "cold_start_ms": 282.1,
+      "redraw_60f_ms": 314.9,
+      "peak_rss_mb": 49.0,
+      "footprint_mb": 223.29
     },
-    "chromium_node": {
-      "label": "Chromium",
-      "arch": "Electron-class Node + Chromium",
-      "cold_start_ms": 880.6,
-      "redraw_60f_ms": 1833.7,
-      "peak_rss_mb": 522.1,
-      "footprint_mb": 538.88
+    "avalonia_cs": {
+      "label": "Avalonia",
+      "arch": ".NET 8 + Avalonia 11 (WPF/XAML family)",
+      "cold_start_ms": 2026.3,
+      "redraw_60f_ms": 1886.2,
+      "peak_rss_mb": 197.4,
+      "footprint_mb": 105.06
+    },
+    "webkit2gtk_c": {
+      "label": "WebKit2GTK",
+      "arch": "Tauri/Wails-class WebView (C)",
+      "cold_start_ms": 999.5,
+      "redraw_60f_ms": 1236.8,
+      "peak_rss_mb": 220.8,
+      "footprint_mb": 63.09
+    },
+    "electron": {
+      "label": "Electron",
+      "arch": "Electron 32.3 (Chromium + Node.js)",
+      "cold_start_ms": 1341.8,
+      "redraw_60f_ms": 2364.6,
+      "peak_rss_mb": 481.2,
+      "footprint_mb": 265.04
     }
   }
 }

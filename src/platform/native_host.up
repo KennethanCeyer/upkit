@@ -48,6 +48,7 @@ class NativeHost {
     symPtyResize: int
     symPtyIsAlive: int
     symPtyExitCode: int
+    symPtyChildPid: int
     symPtyClose: int
     symJsEngine: int
     symJsCreate: int
@@ -84,6 +85,7 @@ class NativeHost {
         this.symPtyResize = 0
         this.symPtyIsAlive = 0
         this.symPtyExitCode = 0
+        this.symPtyChildPid = 0
         this.symPtyClose = 0
         this.symJsEngine = 0
         this.symJsCreate = 0
@@ -108,47 +110,60 @@ class NativeHost {
         this.symDeskRun = 0
         this.symDeskBench = 0
 
+        # 1. Prefer statically/self-linked native symbols inside the current executable (single-binary build)
+        selfDl = dynlib.open("")
+        if selfDl.isValid() && selfDl.sym("upkit_native_abi_version") != 0 {
+            this.libPath = "self"
+            this.bindSymbols(selfDl)
+            return
+        }
+
         if this.libPath == "" {
             this.libPath = platformNativeLibFilename()
         }
         if this.libPath != "" {
             dl = dynlib.open(this.libPath)
             if dl.isValid() {
-                this.symAbi = dl.sym("upkit_native_abi_version")
-                this.symPlatform = dl.sym("upkit_native_platform")
-                this.symPtySpawn = dl.sym("upkit_pty_spawn")
-                this.symPtyWrite = dl.sym("upkit_pty_write")
-                this.symPtyRead = dl.sym("upkit_pty_read")
-                this.symPtyResize = dl.sym("upkit_pty_resize")
-                this.symPtyIsAlive = dl.sym("upkit_pty_is_alive")
-                this.symPtyExitCode = dl.sym("upkit_pty_exit_code")
-                this.symPtyClose = dl.sym("upkit_pty_close")
-                this.symJsEngine = dl.sym("upkit_js_engine_name")
-                this.symJsCreate = dl.sym("upkit_js_create")
-                this.symJsEval = dl.sym("upkit_js_eval")
-                this.symJsDestroy = dl.sym("upkit_js_destroy")
-                this.symWinAvail = dl.sym("upkit_win_available")
-                this.symAppReset = dl.sym("upkit_app_reset")
-                this.symAppAddTheme = dl.sym("upkit_app_add_theme")
-                this.symAppAddShell = dl.sym("upkit_app_add_shell")
-                this.symAppSetTheme = dl.sym("upkit_app_set_theme")
-                this.symAppSetIcon = dl.sym("upkit_app_set_app_icon")
-                this.symAppSetCwd = dl.sym("upkit_app_set_cwd")
-                this.symAppRun = dl.sym("upkit_app_run")
-                this.symAppSmoke = dl.sym("upkit_app_smoke_test")
-                this.symAppCapture = dl.sym("upkit_app_capture_e2e")
-                this.symWinSetIcon = dl.sym("upkit_win_set_icon_file")
-                this.symTrayCreate = dl.sym("upkit_tray_create")
-                this.symTrayTooltip = dl.sym("upkit_tray_set_tooltip")
-                this.symTrayDestroy = dl.sym("upkit_tray_destroy")
-                this.symDeskReset = dl.sym("upkit_desktop_reset")
-                this.symDeskAddItem = dl.sym("upkit_desktop_add_item")
-                this.symDeskRun = dl.sym("upkit_desktop_run")
-                this.symDeskBench = dl.sym("upkit_desktop_bench")
-                this.lib = dl
-                this.loaded = this.symAbi != 0
+                this.bindSymbols(dl)
             }
         }
+    }
+
+    func bindSymbols(dl: DynLib) -> nil {
+        this.symAbi = dl.sym("upkit_native_abi_version")
+        this.symPlatform = dl.sym("upkit_native_platform")
+        this.symPtySpawn = dl.sym("upkit_pty_spawn")
+        this.symPtyWrite = dl.sym("upkit_pty_write")
+        this.symPtyRead = dl.sym("upkit_pty_read")
+        this.symPtyResize = dl.sym("upkit_pty_resize")
+        this.symPtyIsAlive = dl.sym("upkit_pty_is_alive")
+        this.symPtyExitCode = dl.sym("upkit_pty_exit_code")
+        this.symPtyChildPid = dl.sym("upkit_pty_child_pid")
+        this.symPtyClose = dl.sym("upkit_pty_close")
+        this.symJsEngine = dl.sym("upkit_js_engine_name")
+        this.symJsCreate = dl.sym("upkit_js_create")
+        this.symJsEval = dl.sym("upkit_js_eval")
+        this.symJsDestroy = dl.sym("upkit_js_destroy")
+        this.symWinAvail = dl.sym("upkit_win_available")
+        this.symAppReset = dl.sym("upkit_app_reset")
+        this.symAppAddTheme = dl.sym("upkit_app_add_theme")
+        this.symAppAddShell = dl.sym("upkit_app_add_shell")
+        this.symAppSetTheme = dl.sym("upkit_app_set_theme")
+        this.symAppSetIcon = dl.sym("upkit_app_set_app_icon")
+        this.symAppSetCwd = dl.sym("upkit_app_set_cwd")
+        this.symAppRun = dl.sym("upkit_app_run")
+        this.symAppSmoke = dl.sym("upkit_app_smoke_test")
+        this.symAppCapture = dl.sym("upkit_app_capture_e2e")
+        this.symWinSetIcon = dl.sym("upkit_win_set_icon_file")
+        this.symTrayCreate = dl.sym("upkit_tray_create")
+        this.symTrayTooltip = dl.sym("upkit_tray_set_tooltip")
+        this.symTrayDestroy = dl.sym("upkit_tray_destroy")
+        this.symDeskReset = dl.sym("upkit_desktop_reset")
+        this.symDeskAddItem = dl.sym("upkit_desktop_add_item")
+        this.symDeskRun = dl.sym("upkit_desktop_run")
+        this.symDeskBench = dl.sym("upkit_desktop_bench")
+        this.lib = dl
+        this.loaded = this.symAbi != 0
     }
 
     func abiVersion() -> int {
@@ -197,6 +212,12 @@ class NativeHost {
         if !this.loaded || isNil(this.lib) || this.symPtyExitCode == 0 { return -1 }
         dl = expect(this.lib, "native lib")
         return dl.call1(this.symPtyExitCode, sid)
+    }
+
+    func ptyChildPid(sid: int) -> int {
+        if !this.loaded || isNil(this.lib) || this.symPtyChildPid == 0 { return 0 }
+        dl = expect(this.lib, "native lib")
+        return dl.call1(this.symPtyChildPid, sid)
     }
 
     func ptyClose(sid: int) -> int {

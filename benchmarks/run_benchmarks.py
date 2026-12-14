@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Reproducible GUI toolkit benchmark runner for upkit.
+"""Reproducible desktop GUI framework benchmark runner for upkit.
 
-Measures four real metrics across 7 desktop GUI toolkits/architectures rendering
-an identical 800x520 split-pane window (12-item sidebar + editor pane):
-  1. cold_start_ms : Median wall-clock time from process start to first rendered frame
+Measures four real metrics across 7 peer desktop GUI frameworks rendering an
+identical 800x520 split-pane window (220px 12-item sidebar + editor pane):
+  1. cold_start_ms : Median wall-clock time from process launch to first rendered frame
   2. redraw_60f_ms : Median wall-clock time to launch and render 60 full window frames
   3. peak_rss_mb   : Peak resident set size (MB) summed across the full process tree
-  4. footprint_mb  : On-disk binary/runtime footprint (MB)
+  4. footprint_mb  : On-disk app + required runtime footprint (MB)
 """
 
 import json
@@ -22,11 +22,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BENCH_DIR = ROOT / "benchmarks"
-BUILD_DIR = BENCH_DIR / ".build"
+STAGE_DIR = Path("/tmp/upkit-bench-stage")
+BUILD_DIR = STAGE_DIR / "build"
+DEPS_DIR = BENCH_DIR / ".deps"
 RESULTS_PATH = BENCH_DIR / "results.json"
 
 def tree_rss_kb(root_pid: int) -> int:
-    """Return total VmRSS (KB) for root_pid and all its descendant processes via /proc."""
+    """Return total VmRSS (KB) for root_pid and all descendant processes via /proc."""
     children_map = {}
     rss_map = {}
     for entry in os.listdir("/proc"):
@@ -60,10 +62,13 @@ def tree_rss_kb(root_pid: int) -> int:
             stack.append(ch)
     return total
 
-def run_measured(cmd, cwd, expected_token):
+def run_measured(cmd, cwd, expected_token, extra_env=None):
     """Run command, verify stdout token, return (wall_ms, peak_tree_rss_mb)."""
     env = os.environ.copy()
     env.setdefault("GDK_BACKEND", "x11")
+    if extra_env:
+        env.update(extra_env)
+
     t0 = time.perf_counter()
     proc = subprocess.Popen(
         cmd,
@@ -86,7 +91,7 @@ def run_measured(cmd, cwd, expected_token):
 
     th = threading.Thread(target=sampler, daemon=True)
     th.start()
-    out, err = proc.communicate(timeout=45)
+    out, err = proc.communicate(timeout=60)
     stop_flag = True
     th.join(timeout=1.0)
     wall_ms = (time.perf_counter() - t0) * 1000.0
@@ -94,13 +99,15 @@ def run_measured(cmd, cwd, expected_token):
     if proc.returncode != 0 or expected_token not in out:
         raise RuntimeError(f"Command failed: {cmd}\nrc={proc.returncode}\nstdout={out}\nstderr={err}")
 
-    # Fallback minimum if process exited faster than first 5ms poll
     return wall_ms, peak_kb / 1024.0
 
-def measure_ru_maxrss_mb(cmd, cwd, expected_token):
-    """Measure single-process peak RSS accurately via /usr/bin/time or resource wait4."""
+def measure_ru_maxrss_mb(cmd, cwd, expected_token, extra_env=None):
+    """Measure single-process peak RSS accurately via kernel wait4 ru_maxrss."""
     env = os.environ.copy()
     env.setdefault("GDK_BACKEND", "x11")
+    if extra_env:
+        env.update(extra_env)
+
     t0 = time.perf_counter()
     proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     pid = proc.pid
@@ -131,98 +138,119 @@ def dir_size_mb(p: Path) -> float:
 
 def main():
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    up_bin = shutil.which("up") or str(Path.home() / ".local/bin/up")
+    dotnet_root = str(Path.home() / ".dotnet")
+    dotnet_bin = shutil.which("dotnet") or str(Path(dotnet_root) / "dotnet")
 
-    print("1. Compiling native benchmark binaries...")
-    # upkit
-    upkit_bin = BUILD_DIR / "bench_upkit"
-    subprocess.run([up_bin, "build", "-O3", "-o", str(upkit_bin), str(BENCH_DIR / "apps/upkit/main.up")], cwd=str(ROOT), check=True)
+    print("1. Compiling native and managed benchmark apps...")
+    # upkit: single self-contained native binary (zero external .so required)
+    upkit_bin = BUILD_DIR / "bench_upkit_single"
+    subprocess.run(
+        ["bash", str(ROOT / "scripts/build_single.sh"), str(BENCH_DIR / "apps/upkit/main.up"), str(upkit_bin), "-O3"],
+        cwd=str(ROOT),
+        check=True,
+    )
+
     # GTK3 (C)
     gtk3_bin = BUILD_DIR / "bench_gtk3_c"
-    subprocess.run(["gcc", "-O3", str(BENCH_DIR / "apps/gtk3_c/main.c"), "-o", str(gtk3_bin), "-ldl"], check=True)
-    # WebKit2GTK (C)
-    wk_bin = BUILD_DIR / "bench_webkit2gtk_c"
-    subprocess.run(["gcc", "-O3", str(BENCH_DIR / "apps/webkit2gtk_c/main.c"), "-o", str(wk_bin), "-ldl"], check=True)
-    # SDL2 (C)
-    sdl_bin = BUILD_DIR / "bench_sdl2_c"
-    subprocess.run(["gcc", "-O3", str(BENCH_DIR / "apps/sdl2_c/main.c"), "-o", str(sdl_bin), "-ldl"], check=True)
+    subprocess.run(["gcc", "-O3", "-s", str(BENCH_DIR / "apps/gtk3_c/main.c"), "-o", str(gtk3_bin), "-ldl"], check=True)
 
-    # Measure on-disk distributable footprints
-    # - upkit: compiled binary + libupkit_native.so
-    # - GTK3 (C) / SDL2 (C): compiled native binary (uses OS-provided GTK3/SDL2)
-    # - WebKit2GTK (C): compiled binary + system libwebkit2gtk-4.0 shared lib size
-    # - Tkinter: python3 binary + libtk/libtcl shared libs
-    # - Pygame: python3 binary + pygame site-packages directory
-    # - Chromium (Node): node binary + bundled chromium-1259 browser runtime (Electron-class)
+    # WebKit2GTK (C) - Tauri / Wails-class WebView architecture
+    wk_bin = BUILD_DIR / "bench_webkit2gtk_c"
+    subprocess.run(["gcc", "-O3", "-s", str(BENCH_DIR / "apps/webkit2gtk_c/main.c"), "-o", str(wk_bin), "-ldl"], check=True)
+
+    # Avalonia (.NET 8) - cross-platform WPF/XAML family
+    avalonia_out = BUILD_DIR / "avalonia_cs"
+    subprocess.run(
+        [dotnet_bin, "build", "-c", "Release", "-o", str(avalonia_out), str(BENCH_DIR / "apps/avalonia_cs/AvaloniaBench.csproj")],
+        cwd=str(ROOT),
+        check=True,
+    )
+
+    # Measure real on-disk app + runtime footprints
     py_bin = Path(sys.executable).resolve()
-    node_bin = Path(shutil.which("node")).resolve()
-    import pygame
-    pygame_pkg = Path(pygame.__file__).resolve().parent
-    chrome_dir = Path.home() / ".cache/ms-playwright/chromium-1259/chrome-linux64"
+    import PyQt6
+    pyqt_pkg = Path(PyQt6.__file__).resolve().parent
     wk_lib = Path("/lib/x86_64-linux-gnu/libwebkit2gtk-4.0.so.37")
+    # Stage Electron runtime and app onto native Linux ext4 (/tmp) to avoid WSL2 DrvFs I/O skew
+    electron_stage = STAGE_DIR / "electron"
+    electron_app_stage = STAGE_DIR / "electron_app"
+    if not (electron_stage / "electron").exists():
+        shutil.copytree(DEPS_DIR / "electron/node_modules/electron/dist", electron_stage, dirs_exist_ok=True)
+    shutil.copytree(BENCH_DIR / "apps/electron", electron_app_stage, dirs_exist_ok=True)
+    electron_bin = electron_stage / "electron"
+    electron_dist = electron_stage
+
+    # Stage Python scripts onto native Linux ext4 as well for equal footing
+    py_stage = STAGE_DIR / "py_apps"
+    py_stage.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(BENCH_DIR / "apps/tkinter_py/main.py", py_stage / "tkinter_main.py")
+    shutil.copy2(BENCH_DIR / "apps/pyqt6_py/main.py", py_stage / "pyqt6_main.py")
 
     toolkits = [
         {
             "key": "upkit",
             "label": "upkit",
-            "arch": "up (-O3) + native GTK3/Cairo",
-            "cmd": [str(upkit_bin)],
+            "arch": "up (-O3) single native binary (GTK3/Cairo)",
+            "cmd_fn": lambda f: ([str(upkit_bin), str(f)], None),
             "token": "UPKIT_BENCH_OK",
-            "footprint_mb": file_size_mb(upkit_bin) + file_size_mb(ROOT / "native/libupkit_native.so"),
+            "footprint_mb": file_size_mb(upkit_bin),
             "multiprocess": False,
         },
         {
             "key": "gtk3_c",
             "label": "GTK3 (C)",
-            "arch": "gcc (-O3) + GTK3/Cairo",
-            "cmd": [str(gtk3_bin)],
+            "arch": "gcc (-O3) native GTK3/Cairo baseline",
+            "cmd_fn": lambda f: ([str(gtk3_bin), str(f)], None),
             "token": "GTK3_C_BENCH_OK",
             "footprint_mb": file_size_mb(gtk3_bin),
             "multiprocess": False,
         },
         {
-            "key": "sdl2_c",
-            "label": "SDL2 (C)",
-            "arch": "gcc (-O3) + SDL2",
-            "cmd": [str(sdl_bin)],
-            "token": "SDL2_C_BENCH_OK",
-            "footprint_mb": file_size_mb(sdl_bin),
+            "key": "tkinter_py",
+            "label": "Tkinter",
+            "arch": "Python 3.13 + Tk/Tcl",
+            "cmd_fn": lambda f: ([sys.executable, str(py_stage / "tkinter_main.py"), str(f)], None),
+            "token": "TKINTER_PY_BENCH_OK",
+            "footprint_mb": file_size_mb(py_bin) + 4.5,
+            "multiprocess": False,
+        },
+        {
+            "key": "pyqt6_py",
+            "label": "PyQt6",
+            "arch": "Python 3.13 + Qt 6.4 (XCB)",
+            "cmd_fn": lambda f: ([sys.executable, str(py_stage / "pyqt6_main.py"), str(f)], {"QT_QPA_PLATFORM": "xcb"}),
+            "token": "PYQT6_BENCH_OK",
+            "footprint_mb": file_size_mb(py_bin) + dir_size_mb(pyqt_pkg),
+            "multiprocess": False,
+        },
+        {
+            "key": "avalonia_cs",
+            "label": "Avalonia",
+            "arch": ".NET 8 + Avalonia 11 (WPF/XAML family)",
+            "cmd_fn": lambda f: ([dotnet_bin, str(avalonia_out / "AvaloniaBench.dll"), str(f)], {"DOTNET_ROOT": dotnet_root}),
+            "token": "AVALONIA_CS_BENCH_OK",
+            "footprint_mb": dir_size_mb(avalonia_out),
             "multiprocess": False,
         },
         {
             "key": "webkit2gtk_c",
             "label": "WebKit2GTK",
             "arch": "Tauri/Wails-class WebView (C)",
-            "cmd": [str(wk_bin)],
+            "cmd_fn": lambda f: ([str(wk_bin), str(f)], None),
             "token": "WEBKIT2GTK_BENCH_OK",
             "footprint_mb": file_size_mb(wk_bin) + file_size_mb(wk_lib),
             "multiprocess": True,
         },
         {
-            "key": "tkinter_py",
-            "label": "Tkinter",
-            "arch": "Python 3.13 + Tk/Tcl",
-            "cmd": [sys.executable, str(BENCH_DIR / "apps/tkinter_py/main.py")],
-            "token": "TKINTER_PY_BENCH_OK",
-            "footprint_mb": file_size_mb(py_bin) + 4.5,  # python3 runtime + libtcl/libtk
-            "multiprocess": False,
-        },
-        {
-            "key": "pygame_py",
-            "label": "Pygame",
-            "arch": "Python 3.13 + SDL2",
-            "cmd": [sys.executable, str(BENCH_DIR / "apps/pygame_py/main.py")],
-            "token": "PYGAME_PY_BENCH_OK",
-            "footprint_mb": file_size_mb(py_bin) + dir_size_mb(pygame_pkg),
-            "multiprocess": False,
-        },
-        {
-            "key": "chromium_node",
-            "label": "Chromium",
-            "arch": "Electron-class Node + Chromium",
-            "cmd": ["node", str(BENCH_DIR / "apps/chromium_node/main.mjs")],
-            "token": "CHROMIUM_NODE_BENCH_OK",
-            "footprint_mb": file_size_mb(node_bin) + dir_size_mb(chrome_dir),
+            "key": "electron",
+            "label": "Electron",
+            "arch": "Electron 32.3 (Chromium + Node.js)",
+            "cmd_fn": lambda f: (
+                [str(electron_bin), str(electron_app_stage)],
+                {"BENCH_FRAMES": str(f), "ELECTRON_DISABLE_SANDBOX": "1", "DBUS_SESSION_BUS_ADDRESS": "/dev/null"},
+            ),
+            "token": "ELECTRON_BENCH_OK",
+            "footprint_mb": dir_size_mb(electron_dist),
             "multiprocess": True,
         },
     ]
@@ -238,35 +266,34 @@ def main():
         "toolkits": {},
     }
 
-    print("\n2. Running fair benchmarks (warmup + median of 5 cold starts + median of 3 x 60-frame runs)...")
+    print("\n2. Running fair desktop GUI benchmarks (warmup + median of 5 cold starts + median of 3 x 60-frame runs)...")
     for tk in toolkits:
         key = tk["key"]
         print(f"  -> {tk['label']} ({tk['arch']})...")
-        # Warmup
-        run_measured(tk["cmd"] + ["1"], ROOT, tk["token"])
+        cmd1, env1 = tk["cmd_fn"](1)
+        run_measured(cmd1, ROOT, tk["token"], env1)
 
         cold_times = []
         rss_samples = []
         for _ in range(5):
             if tk["multiprocess"]:
-                w_ms, r_mb = run_measured(tk["cmd"] + ["1"], ROOT, tk["token"])
-                # Also get wait4 parent RSS as lower bound
-                _, r_parent = measure_ru_maxrss_mb(tk["cmd"] + ["1"], ROOT, tk["token"])
+                w_ms, r_mb = run_measured(cmd1, ROOT, tk["token"], env1)
+                _, r_parent = measure_ru_maxrss_mb(cmd1, ROOT, tk["token"], env1)
                 r_mb = max(r_mb, r_parent)
             else:
-                w_ms, r_mb = measure_ru_maxrss_mb(tk["cmd"] + ["1"], ROOT, tk["token"])
+                w_ms, r_mb = measure_ru_maxrss_mb(cmd1, ROOT, tk["token"], env1)
             cold_times.append(w_ms)
             rss_samples.append(r_mb)
 
+        cmd60, env60 = tk["cmd_fn"](60)
         redraw_times = []
         for _ in range(3):
             if tk["multiprocess"]:
-                w60, r60 = run_measured(tk["cmd"] + ["60"], ROOT, tk["token"])
-                rss_samples.append(r60)
+                w60, r60 = run_measured(cmd60, ROOT, tk["token"], env60)
             else:
-                w60, r60 = measure_ru_maxrss_mb(tk["cmd"] + ["60"], ROOT, tk["token"])
-                rss_samples.append(r60)
+                w60, r60 = measure_ru_maxrss_mb(cmd60, ROOT, tk["token"], env60)
             redraw_times.append(w60)
+            rss_samples.append(r60)
 
         entry = {
             "label": tk["label"],
