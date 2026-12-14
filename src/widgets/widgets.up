@@ -1,0 +1,483 @@
+# upkit/src/widgets/widgets.up - Complete declarative widget library, validation, fuzzy search, media, and Canvas2D
+
+import NodeKind, UiNode from core.node
+import designIsValidRemixIcon from theme.tokens
+
+# --- Layout & Typography Primitives ---
+
+func uiBox(id: str) -> UiNode {
+    return UiNode(id, NodeKind.Box)
+}
+
+func uiRow(id: str, gapPx: int) -> UiNode {
+    n = UiNode(id, NodeKind.Row)
+    n.setStyle("display", "flex")
+    n.setStyle("flex-direction", "row")
+    n.setStyle("gap", str(gapPx) + "px")
+    return n
+}
+
+func uiColumn(id: str, gapPx: int) -> UiNode {
+    n = UiNode(id, NodeKind.Column)
+    n.setStyle("display", "flex")
+    n.setStyle("flex-direction", "column")
+    n.setStyle("gap", str(gapPx) + "px")
+    return n
+}
+
+func uiSpacer(id: str) -> UiNode {
+    n = UiNode(id, NodeKind.Spacer)
+    n.setStyle("flex", "1")
+    return n
+}
+
+func uiDivider(id: str, vertical: bool) -> UiNode {
+    n = UiNode(id, NodeKind.Divider)
+    if vertical { n.setProp("orientation", "vertical") }
+    else { n.setProp("orientation", "horizontal") }
+    n.setAria("role", "separator")
+    return n
+}
+
+func uiText(id: str, content: str, tone: str) -> UiNode {
+    n = UiNode(id, NodeKind.Text)
+    n.setText(content)
+    n.setProp("tone", tone)
+    return n
+}
+
+func uiHeading(id: str, level: int, content: str) -> UiNode {
+    n = UiNode(id, NodeKind.Heading)
+    n.setText(content)
+    n.setProp("level", str(clamp(level, 1, 6)))
+    n.setAria("role", "heading")
+    return n
+}
+
+func uiCode(id: str, content: str) -> UiNode {
+    n = UiNode(id, NodeKind.Code)
+    n.setText(content)
+    return n
+}
+
+func uiIcon(id: str, remixName: str, sizePx: int) -> UiNode {
+    safeName = remixName
+    if !designIsValidRemixIcon(safeName) {
+        safeName = "ri-checkbox-blank-circle-line"
+    }
+    n = UiNode(id, NodeKind.Icon)
+    n.setProp("icon", safeName)
+    n.setProp("size", str(max(12, sizePx)))
+    n.setAria("aria-hidden", "true")
+    return n
+}
+
+func uiBadge(id: str, label: str) -> UiNode {
+    n = UiNode(id, NodeKind.Badge)
+    n.setText(label)
+    return n
+}
+
+func uiKbd(id: str, shortcutText: str) -> UiNode {
+    n = UiNode(id, NodeKind.Kbd)
+    n.setText(shortcutText)
+    return n
+}
+
+# --- Controls & Form Validation ---
+
+func uiButton(id: str, label: str, variant: str, actionId: str) -> UiNode {
+    n = UiNode(id, NodeKind.Button)
+    n.setText(label)
+    n.setProp("variant", variant)
+    n.setAria("role", "button")
+    n.onEvent("click", actionId)
+    return n
+}
+
+func uiIconButton(id: str, remixIcon: str, ariaLabel: str, actionId: str) -> UiNode {
+    n = UiNode(id, NodeKind.Button)
+    n.setProp("variant", "icon")
+    n.setAria("role", "button")
+    n.setAria("aria-label", ariaLabel)
+    n.onEvent("click", actionId)
+    n.addChild(uiIcon(id + "-ic", remixIcon, 16))
+    return n
+}
+
+func uiToggle(id: str, label: str, checked: bool, actionId: str) -> UiNode {
+    n = UiNode(id, NodeKind.Toggle)
+    n.setText(label)
+    if checked { n.setProp("checked", "true") } else { n.setProp("checked", "false") }
+    n.setAria("role", "switch")
+    if checked { n.setAria("aria-checked", "true") } else { n.setAria("aria-checked", "false") }
+    n.onEvent("change", actionId)
+    return n
+}
+
+func uiCheckbox(id: str, label: str, checked: bool, actionId: str) -> UiNode {
+    n = UiNode(id, NodeKind.Checkbox)
+    n.setText(label)
+    if checked { n.setProp("checked", "true") } else { n.setProp("checked", "false") }
+    n.setAria("role", "checkbox")
+    n.onEvent("change", actionId)
+    return n
+}
+
+func uiSlider(id: str, minVal: float, maxVal: float, curVal: float, stepVal: float, actionId: str) -> UiNode {
+    n = UiNode(id, NodeKind.Slider)
+    n.setProp("min", formatFloat(minVal, 2))
+    n.setProp("max", formatFloat(maxVal, 2))
+    n.setProp("value", formatFloat(clamp(curVal, minVal, maxVal), 2))
+    n.setProp("step", formatFloat(stepVal, 2))
+    n.setAria("role", "slider")
+    n.onEvent("input", actionId)
+    return n
+}
+
+func uiSelect(id: str, selected: str, options: list<str>, actionId: str) -> UiNode {
+    n = UiNode(id, NodeKind.Select)
+    n.setProp("value", selected)
+    n.setProp("options", options.join("|"))
+    n.setAria("role", "combobox")
+    n.onEvent("change", actionId)
+    return n
+}
+
+func uiTextInput(id: str, value: str, placeholder: str, actionId: str) -> UiNode {
+    n = UiNode(id, NodeKind.Input)
+    n.setProp("value", value)
+    n.setProp("placeholder", placeholder)
+    n.setAria("role", "textbox")
+    n.onEvent("input", actionId)
+    return n
+}
+
+func uiTextArea(id: str, value: str, placeholder: str, rows: int, actionId: str) -> UiNode {
+    n = UiNode(id, NodeKind.TextArea)
+    n.setProp("value", value)
+    n.setProp("placeholder", placeholder)
+    n.setProp("rows", str(max(2, rows)))
+    n.onEvent("input", actionId)
+    return n
+}
+
+func uiSearchInput(id: str, query: str, placeholder: str, actionId: str) -> UiNode {
+    row = uiRow(id + "-wrap", 8)
+    row.setProp("class", "upkit-search")
+    row.addChild(uiIcon(id + "-ic", "ri-search-line", 15))
+    inp = uiTextInput(id, query, placeholder, actionId)
+    inp.setProp("type", "search")
+    row.addChild(inp)
+    return row
+}
+
+class ValidationResult {
+    ok: bool
+    message: str
+
+    func init(ok: bool, message: str) {
+        this.ok = ok
+        this.message = message
+    }
+}
+
+func validateRequired(val: str, fieldLabel: str) -> ValidationResult {
+    if len(val.trim()) == 0 {
+        return ValidationResult(false, fieldLabel + " is required")
+    }
+    return ValidationResult(true, "")
+}
+
+func validateLength(val: str, minLen: int, maxLen: int, fieldLabel: str) -> ValidationResult {
+    n = len(val)
+    if n < minLen {
+        return ValidationResult(false, fieldLabel + " must be at least " + str(minLen) + " characters")
+    }
+    if maxLen > 0 && n > maxLen {
+        return ValidationResult(false, fieldLabel + " must be at most " + str(maxLen) + " characters")
+    }
+    return ValidationResult(true, "")
+}
+
+func validateRange(val: int, lo: int, hi: int, fieldLabel: str) -> ValidationResult {
+    if val < lo || val > hi {
+        return ValidationResult(false, fieldLabel + " must be between " + str(lo) + " and " + str(hi))
+    }
+    return ValidationResult(true, "")
+}
+
+# --- Containers, Navigation & Overlays ---
+
+class TabSpec {
+    id: str
+    title: str
+    icon: str
+    closable: bool
+    dirty: bool
+
+    func init(id: str, title: str, icon: str, closable: bool) {
+        this.id = id
+        this.title = title
+        this.icon = icon
+        this.closable = closable
+        this.dirty = false
+    }
+}
+
+func uiTabBar(id: str, tabs: list<TabSpec>, activeId: str, selectAction: str, closeAction: str) -> UiNode {
+    bar = UiNode(id, NodeKind.Tabs)
+    bar.setAria("role", "tablist")
+    bar.setProp("active", activeId)
+    for i in range(len(tabs)) {
+        t = tabs[i]
+        item = uiRow(id + "-tab-" + t.id, 6)
+        item.setProp("class", "upkit-tab")
+        if t.id == activeId { item.setProp("active", "true") }
+        item.setAria("role", "tab")
+        if t.id == activeId { item.setAria("aria-selected", "true") } else { item.setAria("aria-selected", "false") }
+        item.onEvent("click", selectAction + ":" + t.id)
+        if t.icon != "" { item.addChild(uiIcon(id + "-ic-" + t.id, t.icon, 14)) }
+        item.addChild(uiText(id + "-lbl-" + t.id, t.title, "primary"))
+        if t.dirty { item.addChild(uiBadge(id + "-dot-" + t.id, "*")) }
+        if t.closable {
+            btn = uiIconButton(id + "-x-" + t.id, "ri-close-line", "Close " + t.title, closeAction + ":" + t.id)
+            item.addChild(btn)
+        }
+        bar.addChild(item)
+    }
+    return bar
+}
+
+func uiSplitView(id: str, axis: str, ratio: float, first: UiNode, second: UiNode) -> UiNode {
+    n = UiNode(id, NodeKind.Split)
+    n.setProp("axis", axis)
+    n.setProp("ratio", formatFloat(clamp(ratio, 0.1, 0.9), 3))
+    n.addChild(first)
+    n.addChild(second)
+    return n
+}
+
+func uiScrollView(id: str, child: UiNode) -> UiNode {
+    n = UiNode(id, NodeKind.Scroll)
+    n.addChild(child)
+    return n
+}
+
+func uiModal(id: str, title: str, open: bool, closeAction: str, body: UiNode) -> UiNode {
+    n = UiNode(id, NodeKind.Modal)
+    if open { n.setProp("open", "true") } else { n.setProp("open", "false") }
+    n.setProp("title", title)
+    n.setAria("role", "dialog")
+    n.setAria("aria-modal", "true")
+    n.onEvent("close", closeAction)
+    n.addChild(body)
+    return n
+}
+
+func uiDrawer(id: str, title: str, edge: str, open: bool, closeAction: str, body: UiNode) -> UiNode {
+    n = UiNode(id, NodeKind.Drawer)
+    if open { n.setProp("open", "true") } else { n.setProp("open", "false") }
+    n.setProp("title", title)
+    n.setProp("edge", edge)
+    n.setAria("role", "dialog")
+    n.onEvent("close", closeAction)
+    n.addChild(body)
+    return n
+}
+
+func uiToast(id: str, message: str, tone: str) -> UiNode {
+    n = UiNode(id, NodeKind.Toast)
+    n.setText(message)
+    n.setProp("tone", tone)
+    n.setAria("role", "status")
+    return n
+}
+
+func uiProgressBar(id: str, value: float, maxVal: float) -> UiNode {
+    pct = 0.0
+    if maxVal > 0.0 { pct = clamp(value / maxVal, 0.0, 1.0) * 100.0 }
+    n = UiNode(id, NodeKind.Progress)
+    n.setProp("percent", formatFloat(pct, 1))
+    n.setAria("role", "progressbar")
+    return n
+}
+
+func uiEmptyState(id: str, iconName: str, title: str, subtitle: str) -> UiNode {
+    col = uiColumn(id, 8)
+    col.setProp("class", "upkit-empty")
+    col.addChild(uiIcon(id + "-ic", iconName, 24))
+    col.addChild(uiHeading(id + "-h", 3, title))
+    if subtitle != "" { col.addChild(uiText(id + "-sub", subtitle, "secondary")) }
+    return col
+}
+
+# --- Command Palette & Fuzzy Matching ---
+
+class PaletteItem {
+    id: str
+    title: str
+    shortcut: str
+    icon: str
+    category: str
+
+    func init(id: str, title: str, shortcut: str, icon: str, category: str) {
+        this.id = id
+        this.title = title
+        this.shortcut = shortcut
+        this.icon = icon
+        this.category = category
+    }
+}
+
+func fuzzyScore(query: str, target: str) -> int {
+    q = query.trim().toLower()
+    if q == "" { return 100 }
+    t = target.toLower()
+    if t == q { return 1000 }
+    if t.startsWith(q) { return 800 - len(t) }
+    idx = t.indexOf(q)
+    if idx >= 0 { return 600 - idx * 4 }
+    qi = 0
+    score = 0
+    streak = 0
+    for ti in range(len(t)) {
+        if qi < len(q) && t.byteAt(ti) == q.byteAt(qi) {
+            qi += 1
+            streak += 1
+            score += 10 + streak * 5
+        } else {
+            streak = 0
+        }
+    }
+    if qi == len(q) { return score }
+    return 0
+}
+
+func uiCommandPalette(id: str, open: bool, query: str, items: list<PaletteItem>, selectAction: str) -> UiNode {
+    n = UiNode(id, NodeKind.Palette)
+    if open { n.setProp("open", "true") } else { n.setProp("open", "false") }
+    n.setProp("query", query)
+    n.setAria("role", "dialog")
+    for i in range(len(items)) {
+        it = items[i]
+        sc = fuzzyScore(query, it.title + " " + it.category)
+        if sc > 0 {
+            row = uiRow(id + "-item-" + it.id, 8)
+            row.setProp("class", "upkit-palette-item")
+            row.setProp("score", str(sc))
+            row.onEvent("click", selectAction + ":" + it.id)
+            if it.icon != "" { row.addChild(uiIcon(id + "-ic-" + it.id, it.icon, 15)) }
+            row.addChild(uiText(id + "-t-" + it.id, it.title, "primary"))
+            row.addChild(uiSpacer(id + "-sp-" + it.id))
+            if it.shortcut != "" { row.addChild(uiKbd(id + "-k-" + it.id, it.shortcut)) }
+            n.addChild(row)
+        }
+    }
+    return n
+}
+
+# --- Table & Tree Data Widgets ---
+
+func uiTable(id: str, headers: list<str>, rows: list<list<str>>) -> UiNode {
+    n = UiNode(id, NodeKind.Table)
+    n.setProp("headers", headers.join("|"))
+    n.setProp("rowCount", str(len(rows)))
+    n.setAria("role", "table")
+    for r in range(len(rows)) {
+        rowNode = uiRow(id + "-r-" + str(r), 0)
+        rowNode.setAria("role", "row")
+        cells = rows[r]
+        for c in range(len(cells)) {
+            cell = uiText(id + "-c-" + str(r) + "-" + str(c), cells[c], "primary")
+            cell.setAria("role", "cell")
+            rowNode.addChild(cell)
+        }
+        n.addChild(rowNode)
+    }
+    return n
+}
+
+# --- Rich Media Widgets (Image + Lightbox Zoom, Audio Player, Video Player, Canvas2D) ---
+
+func uiImageView(id: str, src: str, alt: str, maxW: int, maxH: int, zoomAction: str) -> UiNode {
+    n = UiNode(id, NodeKind.Image)
+    n.setProp("src", src)
+    n.setProp("alt", alt)
+    n.setProp("maxWidth", str(max(48, maxW)))
+    n.setProp("maxHeight", str(max(48, maxH)))
+    n.setProp("zoomable", "true")
+    n.onEvent("click", zoomAction)
+    return n
+}
+
+func uiMediaLightbox(id: str, open: bool, mediaKind: str, src: str, caption: str, zoomPct: int, closeAction: str) -> UiNode {
+    n = UiNode(id, NodeKind.Lightbox)
+    if open { n.setProp("open", "true") } else { n.setProp("open", "false") }
+    n.setProp("mediaKind", mediaKind)
+    n.setProp("src", src)
+    n.setProp("caption", caption)
+    n.setProp("zoom", str(clamp(zoomPct, 25, 400)))
+    n.setAria("role", "dialog")
+    n.onEvent("close", closeAction)
+    return n
+}
+
+func uiAudioPlayer(id: str, src: str, title: str, durationSec: int, mimeType: str) -> UiNode {
+    n = UiNode(id, NodeKind.Audio)
+    n.setProp("src", src)
+    n.setProp("title", title)
+    n.setProp("duration", str(max(0, durationSec)))
+    n.setProp("mime", mimeType)
+    return n
+}
+
+func uiVideoPlayer(id: str, src: str, title: str, poster: str, mimeType: str, expandAction: str) -> UiNode {
+    n = UiNode(id, NodeKind.Video)
+    n.setProp("src", src)
+    n.setProp("title", title)
+    n.setProp("poster", poster)
+    n.setProp("mime", mimeType)
+    n.onEvent("expand", expandAction)
+    return n
+}
+
+class Canvas2D {
+    width: int
+    height: int
+    cmds: StrBuf
+
+    func init(width: int, height: int) {
+        this.width = max(1, width)
+        this.height = max(1, height)
+        this.cmds = StrBuf()
+    }
+
+    func fillRect(x: int, y: int, w: int, h: int, fill: str, rx: int) -> nil {
+        this.cmds.append("<rect x=\"" + str(x) + "\" y=\"" + str(y) + "\" width=\"" + str(w) + "\" height=\"" + str(h) + "\" rx=\"" + str(rx) + "\" fill=\"" + fill + "\" />")
+    }
+
+    func strokeLine(x1: int, y1: int, x2: int, y2: int, stroke: str, sw: int) -> nil {
+        this.cmds.append("<line x1=\"" + str(x1) + "\" y1=\"" + str(y1) + "\" x2=\"" + str(x2) + "\" y2=\"" + str(y2) + "\" stroke=\"" + stroke + "\" stroke-width=\"" + str(sw) + "\" />")
+    }
+
+    func circle(cx: int, cy: int, r: int, fill: str) -> nil {
+        this.cmds.append("<circle cx=\"" + str(cx) + "\" cy=\"" + str(cy) + "\" r=\"" + str(r) + "\" fill=\"" + fill + "\" />")
+    }
+
+    func label(x: int, y: int, text: str, fill: str, sizePx: int) -> nil {
+        this.cmds.append("<text x=\"" + str(x) + "\" y=\"" + str(y) + "\" fill=\"" + fill + "\" font-size=\"" + str(sizePx) + "\">" + text + "</text>")
+    }
+
+    func toSvg() -> str {
+        return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + str(this.width) + " " + str(this.height) + "\" width=\"" + str(this.width) + "\" height=\"" + str(this.height) + "\">" + this.cmds.str() + "</svg>"
+    }
+
+    func toNode(id: str) -> UiNode {
+        n = UiNode(id, NodeKind.Canvas)
+        n.setProp("svg", this.toSvg())
+        n.setProp("width", str(this.width))
+        n.setProp("height", str(this.height))
+        return n
+    }
+}

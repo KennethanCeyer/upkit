@@ -1,0 +1,206 @@
+# upkit/src/core/reactive.up - Reactive state store, batched updates, and undo/redo history
+
+class StateChange {
+    key: str
+    oldVal: str
+    newVal: str
+    revision: int
+
+    func init(key: str, oldVal: str, newVal: str, revision: int) {
+        this.key = key
+        this.oldVal = oldVal
+        this.newVal = newVal
+        this.revision = revision
+    }
+}
+
+class StateStore {
+    values: Map<str, str>
+    revision: int
+    batchDepth: int
+    dirtyKeys: list<str>
+    dirtySet: Map<str, int>
+    subscribers: Map<str, list<str>>
+    pendingChanges: list<StateChange>
+
+    func init() {
+        this.values = Map<str, str>()
+        this.revision = 0
+        this.batchDepth = 0
+        this.dirtyKeys = list<str>()
+        this.dirtySet = Map<str, int>()
+        this.subscribers = Map<str, list<str>>()
+        this.pendingChanges = list<StateChange>()
+    }
+
+    func get(key: str, fallback: str) -> str {
+        if this.values.has(key) { return this.values[key] }
+        return fallback
+    }
+
+    func getInt(key: str, fallback: int) -> int {
+        if !this.values.has(key) { return fallback }
+        raw = this.values[key].trim()
+        if raw == "" { return fallback }
+        return raw.toInt()
+    }
+
+    func getBool(key: str, fallback: bool) -> bool {
+        if !this.values.has(key) { return fallback }
+        v = this.values[key]
+        return v == "true" || v == "1"
+    }
+
+    func set(key: str, val: str) -> bool {
+        prev = ""
+        existed = this.values.has(key)
+        if existed { prev = this.values[key] }
+        if existed && prev == val { return false }
+        this.values[key] = val
+        this.revision += 1
+        if !this.dirtySet.has(key) {
+            this.dirtySet[key] = 1
+            this.dirtyKeys.push(key)
+        }
+        this.pendingChanges.push(StateChange(key, prev, val, this.revision))
+        return true
+    }
+
+    func setInt(key: str, val: int) -> bool {
+        return this.set(key, str(val))
+    }
+
+    func setBool(key: str, val: bool) -> bool {
+        if val { return this.set(key, "true") }
+        return this.set(key, "false")
+    }
+
+    func subscribe(key: str, listenerId: str) -> nil {
+        if !this.subscribers.has(key) {
+            this.subscribers[key] = list<str>()
+        }
+        ls = this.subscribers[key]
+        for i in range(len(ls)) {
+            if ls[i] == listenerId { return }
+        }
+        ls.push(listenerId)
+    }
+
+    func unsubscribe(key: str, listenerId: str) -> nil {
+        if !this.subscribers.has(key) { return }
+        ls = this.subscribers[key]
+        out = list<str>()
+        for i in range(len(ls)) {
+            if ls[i] != listenerId { out.push(ls[i]) }
+        }
+        this.subscribers[key] = out
+    }
+
+    func beginBatch() -> nil {
+        this.batchDepth += 1
+    }
+
+    func commitBatch() -> list<str> {
+        if this.batchDepth > 0 { this.batchDepth -= 1 }
+        if this.batchDepth > 0 { return list<str>() }
+        return this.flushNotifiedListeners()
+    }
+
+    func flushNotifiedListeners() -> list<str> {
+        notified = list<str>()
+        seen = Map<str, int>()
+        for i in range(len(this.dirtyKeys)) {
+            k = this.dirtyKeys[i]
+            if this.subscribers.has(k) {
+                ls = this.subscribers[k]
+                for j in range(len(ls)) {
+                    lid = ls[j]
+                    if !seen.has(lid) {
+                        seen[lid] = 1
+                        notified.push(lid)
+                    }
+                }
+            }
+            if this.subscribers.has("*") {
+                wild = this.subscribers["*"]
+                for j in range(len(wild)) {
+                    lid = wild[j]
+                    if !seen.has(lid) {
+                        seen[lid] = 1
+                        notified.push(lid)
+                    }
+                }
+            }
+        }
+        this.dirtyKeys.clear()
+        this.dirtySet.clear()
+        return notified
+    }
+
+    func drainChanges() -> list<StateChange> {
+        out = list<StateChange>()
+        for i in range(len(this.pendingChanges)) {
+            c = this.pendingChanges[i]
+            out.push(StateChange(c.key, c.oldVal, c.newVal, c.revision))
+        }
+        this.pendingChanges.clear()
+        return out
+    }
+
+    func snapshot() -> Map<str, str> {
+        return this.values.clone()
+    }
+
+    func restore(snap: Map<str, str>) -> nil {
+        this.values = snap.clone()
+        this.revision += 1
+    }
+}
+
+class HistoryStack {
+    entries: list<str>
+    cursor: int
+    maxSize: int
+
+    func init(maxSize: int) {
+        this.entries = list<str>()
+        this.cursor = -1
+        this.maxSize = max(1, maxSize)
+    }
+
+    func push(stateJson: str) -> nil {
+        while len(this.entries) > this.cursor + 1 {
+            this.entries.pop()
+        }
+        this.entries.push(stateJson)
+        if len(this.entries) > this.maxSize {
+            this.entries.remove(0)
+        }
+        this.cursor = len(this.entries) - 1
+    }
+
+    func canUndo() -> bool {
+        return this.cursor > 0
+    }
+
+    func canRedo() -> bool {
+        return this.cursor >= 0 && this.cursor + 1 < len(this.entries)
+    }
+
+    func undo() -> str {
+        if !this.canUndo() { return "" }
+        this.cursor -= 1
+        return this.entries[this.cursor]
+    }
+
+    func redo() -> str {
+        if !this.canRedo() { return "" }
+        this.cursor += 1
+        return this.entries[this.cursor]
+    }
+
+    func current() -> str {
+        if this.cursor < 0 || this.cursor >= len(this.entries) { return "" }
+        return this.entries[this.cursor]
+    }
+}

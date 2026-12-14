@@ -1,0 +1,179 @@
+# upkit/src/platform/platform.up - Cross-platform OS, config paths, clipboard media, and window spec
+
+import os
+import file
+import path
+import process
+
+enum ClipboardKind {
+    Empty = "empty"
+    Text = "text"
+    Image = "image"
+    Audio = "audio"
+    Video = "video"
+    File = "file"
+}
+
+class ClipboardPayload {
+    kind: str
+    mimeType: str
+    textData: str
+    base64Data: str
+    filePath: str
+    fileName: str
+    byteSize: int
+
+    func init(kind: str, mimeType: str) {
+        this.kind = kind
+        this.mimeType = mimeType
+        this.textData = ""
+        this.base64Data = ""
+        this.filePath = ""
+        this.fileName = ""
+        this.byteSize = 0
+    }
+}
+
+class WindowConfig {
+    title: str
+    width: int
+    height: int
+    minWidth: int
+    minHeight: int
+    frameless: bool
+    opacity: float
+    themeId: str
+
+    func init(title: str, width: int, height: int) {
+        this.title = title
+        this.width = max(320, width)
+        this.height = max(240, height)
+        this.minWidth = 480
+        this.minHeight = 320
+        this.frameless = false
+        this.opacity = 1.0
+        this.themeId = "sungmin-dark"
+    }
+}
+
+func platformCurrentOs() -> str {
+    raw = os.platform().toLower()
+    if raw.contains("darwin") || raw.contains("mac") { return "macos" }
+    if raw.contains("win") { return "windows" }
+    return "linux"
+}
+
+func platformIsWsl() -> bool {
+    if os.env("WSL_DISTRO_NAME") != "" || os.env("WSL_INTEROP") != "" { return true }
+    if file.exists("/proc/version") {
+        ver = file.readAll("/proc/version").toLower()
+        if ver.contains("microsoft") || ver.contains("wsl") { return true }
+    }
+    return false
+}
+
+func platformConfigDir(appName: str) -> str {
+    curOs = platformCurrentOs()
+    if curOs == "windows" {
+        appData = os.env("APPDATA")
+        if appData != "" { return path.join(appData, appName) }
+    }
+    home = os.env("HOME")
+    if curOs == "macos" && home != "" {
+        return path.join(path.join(path.join(home, "Library"), "Application Support"), appName)
+    }
+    xdg = os.env("XDG_CONFIG_HOME")
+    if xdg != "" { return path.join(xdg, appName) }
+    if home != "" { return path.join(path.join(home, ".config"), appName) }
+    return path.join(file.tempDir(), appName)
+}
+
+func platformMediaKindFromExt(extRaw: str) -> str {
+    ext = extRaw.toLower()
+    if ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || ext == ".gif" || ext == ".svg" || ext == ".bmp" {
+        return ClipboardKind.Image
+    }
+    if ext == ".mp3" || ext == ".wav" || ext == ".ogg" || ext == ".flac" || ext == ".m4a" || ext == ".aac" {
+        return ClipboardKind.Audio
+    }
+    if ext == ".mp4" || ext == ".webm" || ext == ".mov" || ext == ".mkv" || ext == ".ogv" {
+        return ClipboardKind.Video
+    }
+    return ClipboardKind.File
+}
+
+func platformMimeFromExt(extRaw: str) -> str {
+    ext = extRaw.toLower()
+    match ext {
+        ".png" => return "image/png"
+        ".jpg", ".jpeg" => return "image/jpeg"
+        ".webp" => return "image/webp"
+        ".gif" => return "image/gif"
+        ".svg" => return "image/svg+xml"
+        ".mp3" => return "audio/mpeg"
+        ".wav" => return "audio/wav"
+        ".ogg" => return "audio/ogg"
+        ".flac" => return "audio/flac"
+        ".m4a" => return "audio/mp4"
+        ".mp4" => return "video/mp4"
+        ".webm" => return "video/webm"
+        ".mov" => return "video/quicktime"
+        ".mkv" => return "video/x-matroska"
+        _ => return "application/octet-stream"
+    }
+}
+
+func platformMediaKindFromMime(mimeRaw: str) -> str {
+    m = mimeRaw.toLower().trim()
+    if m.startsWith("image/") { return ClipboardKind.Image }
+    if m.startsWith("audio/") { return ClipboardKind.Audio }
+    if m.startsWith("video/") { return ClipboardKind.Video }
+    if m == "text/uri-list" { return ClipboardKind.File }
+    if m.startsWith("text/") { return ClipboardKind.Text }
+    return ClipboardKind.Empty
+}
+
+func platformClipboardFromFile(filePath: str) -> ClipboardPayload {
+    ext = path.ext(filePath)
+    kind = platformMediaKindFromExt(ext)
+    mime = platformMimeFromExt(ext)
+    p = ClipboardPayload(kind, mime)
+    p.filePath = filePath
+    p.fileName = path.base(filePath)
+    if file.exists(filePath) {
+        b64 = process.capture("base64 -w 0 '" + filePath + "' 2>/dev/null || base64 '" + filePath + "' 2>/dev/null | tr -d '\\n'").trim()
+        p.base64Data = b64
+        p.byteSize = (len(b64) * 3) // 4
+    }
+    return p
+}
+
+func platformClipboardFromDataUri(uri: str, label: str) -> ClipboardPayload {
+    if !uri.startsWith("data:") {
+        p = ClipboardPayload(ClipboardKind.Text, "text/plain")
+        p.textData = uri
+        return p
+    }
+    semiIdx = uri.indexOf(";")
+    commaIdx = uri.indexOf(",")
+    if semiIdx < 5 || commaIdx < semiIdx {
+        p = ClipboardPayload(ClipboardKind.Text, "text/plain")
+        p.textData = uri
+        return p
+    }
+    mime = uri.slice(5, semiIdx)
+    b64 = uri.slice(commaIdx + 1, len(uri))
+    kind = platformMediaKindFromMime(mime)
+    p = ClipboardPayload(kind, mime)
+    p.base64Data = b64
+    p.fileName = label
+    p.byteSize = (len(b64) * 3) // 4
+    return p
+}
+
+func platformNativeLibFilename() -> str {
+    curOs = platformCurrentOs()
+    if curOs == "macos" { return "libupkit_native.dylib" }
+    if curOs == "windows" { return "upkit_native.dll" }
+    return "libupkit_native.so"
+}

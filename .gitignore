@@ -1,0 +1,7 @@
+native/*.so
+native/*.dylib
+native/*.dll
+*.o
+*.ll
+.up-cache/
+upkit

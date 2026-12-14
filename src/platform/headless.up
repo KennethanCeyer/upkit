@@ -1,0 +1,123 @@
+# upkit/src/platform/headless.up - Deterministic headless E2E driver for upkit applications
+
+import UiNode, UiPatch, uiFindById, uiFindIdsByRole, uiCollectText, uiDiffTrees from core.node
+import StateStore from core.reactive
+import EventKind, UiEvent, ShortcutRegistry, makeKeyEvent, makePasteEvent from core.events
+import ThemeSpec, ThemeRegistry, designAuditCss from theme.tokens
+import renderDocument, renderBaseCss from platform.renderer
+
+class HeadlessDriver {
+    store: StateStore
+    themes: ThemeRegistry
+    shortcuts: ShortcutRegistry
+    activeThemeId: str
+    root: UiNode?
+    eventLog: list<str>
+    lastPatches: list<UiPatch>
+
+    func init(platformName: str) {
+        this.store = StateStore()
+        this.themes = ThemeRegistry()
+        this.shortcuts = ShortcutRegistry(platformName)
+        this.activeThemeId = "sungmin-dark"
+        this.root = nil
+        this.eventLog = list<str>()
+        this.lastPatches = list<UiPatch>()
+    }
+
+    func mount(tree: UiNode) -> int {
+        if !isNil(this.root) {
+            prev = expect(this.root, "prev root")
+            this.lastPatches = uiDiffTrees(prev, tree)
+        } else {
+            this.lastPatches = list<UiPatch>()
+        }
+        this.root = tree
+        return len(this.lastPatches)
+    }
+
+    func setTheme(themeId: str) -> bool {
+        if !this.themes.has(themeId) { return false }
+        this.activeThemeId = themeId
+        this.store.set("theme", themeId)
+        return true
+    }
+
+    func currentTheme() -> ThemeSpec {
+        return this.themes.get(this.activeThemeId)
+    }
+
+    func click(nodeId: str) -> str {
+        if isNil(this.root) { return "" }
+        r = expect(this.root, "root")
+        found = uiFindById(r, nodeId)
+        if isNil(found) { return "" }
+        node = expect(found, "clicked node")
+        if node.events.has("click") {
+            act = node.events["click"]
+            this.eventLog.push("click:" + nodeId + "->" + act)
+            return act
+        }
+        return ""
+    }
+
+    func input(nodeId: str, value: str) -> str {
+        if isNil(this.root) { return "" }
+        r = expect(this.root, "root")
+        found = uiFindById(r, nodeId)
+        if isNil(found) { return "" }
+        node = expect(found, "input node")
+        node.setProp("value", value)
+        if node.events.has("input") {
+            act = node.events["input"]
+            this.eventLog.push("input:" + nodeId + "=" + value)
+            return act
+        }
+        return ""
+    }
+
+    func pressKey(targetId: str, key: str, ctrl: bool, meta: bool, alt: bool, shift: bool, scope: str) -> str {
+        ev = makeKeyEvent(targetId, key, ctrl, meta, alt, shift)
+        act = this.shortcuts.resolve(ev, scope)
+        if act != "" {
+            this.eventLog.push("shortcut:" + act)
+        }
+        return act
+    }
+
+    func paste(targetId: str, mimeType: str, payload: str) -> UiEvent {
+        ev = makePasteEvent(targetId, mimeType, payload)
+        this.eventLog.push("paste:" + mimeType)
+        return ev
+    }
+
+    func queryByRole(role: str) -> list<str> {
+        out = list<str>()
+        if isNil(this.root) { return out }
+        uiFindIdsByRole(expect(this.root, "root"), role, out)
+        return out
+    }
+
+    func textContent() -> str {
+        if isNil(this.root) { return "" }
+        sb = StrBuf()
+        uiCollectText(expect(this.root, "root"), sb)
+        return sb.str()
+    }
+
+    func renderHtml(title: str) -> str {
+        if isNil(this.root) { return "" }
+        return renderDocument(title, expect(this.root, "root"), this.currentTheme())
+    }
+
+    func auditDesignCompliance() -> list<str> {
+        css = renderBaseCss(this.currentTheme())
+        issues = designAuditCss(css)
+        txt = this.textContent()
+        txtIssues = designAuditCss(txt)
+        for i in range(len(txtIssues)) {
+            issues.push(txtIssues[i])
+        }
+        return issues
+    }
+}

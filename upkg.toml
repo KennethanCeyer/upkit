@@ -1,0 +1,7 @@
+[package]
+name = "upkit"
+version = "0.1.0"
+
+[dependencies]
+
+[dev]

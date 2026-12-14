@@ -1,0 +1,286 @@
+# upkit/src/core/layout.up - Flexbox, grid, recursive split-pane, scroll, and hit-test layout engine
+
+enum FlexDirection {
+    Row = "row"
+    Column = "column"
+}
+
+enum JustifyContent {
+    Start = "start"
+    Center = "center"
+    End = "end"
+    SpaceBetween = "space-between"
+}
+
+enum AlignItems {
+    Start = "start"
+    Center = "center"
+    End = "end"
+    Stretch = "stretch"
+}
+
+enum SplitAxis {
+    Horizontal = "horizontal"
+    Vertical = "vertical"
+}
+
+class Rect {
+    x: float
+    y: float
+    width: float
+    height: float
+
+    func init(x: float, y: float, width: float, height: float) {
+        this.x = x
+        this.y = y
+        this.width = max(0.0, width)
+        this.height = max(0.0, height)
+    }
+
+    func right() -> float { return this.x + this.width }
+    func bottom() -> float { return this.y + this.height }
+
+    func contains(px: float, py: float) -> bool {
+        return px >= this.x && px <= this.right() && py >= this.y && py <= this.bottom()
+    }
+
+    func inset(top: float, rightV: float, bottomV: float, left: float) -> Rect {
+        return Rect(
+            this.x + left,
+            this.y + top,
+            max(0.0, this.width - left - rightV),
+            max(0.0, this.height - top - bottomV)
+        )
+    }
+}
+
+class LayoutItem {
+    id: str
+    basis: float
+    grow: float
+    minSize: float
+    maxSize: float
+    crossSize: float
+
+    func init(id: str, basis: float, grow: float, minSize: float, maxSize: float, crossSize: float) {
+        this.id = id
+        this.basis = basis
+        this.grow = grow
+        this.minSize = minSize
+        this.maxSize = maxSize
+        this.crossSize = crossSize
+    }
+}
+
+class ComputedBox {
+    id: str
+    rect: Rect
+
+    func init(id: str, rect: Rect) {
+        this.id = id
+        this.rect = rect
+    }
+}
+
+func layoutComputeFlex(container: Rect, dir: str, justify: str, align: str, gap: float, items: list<LayoutItem>) -> list<ComputedBox> {
+    n = len(items)
+    out = list<ComputedBox>()
+    if n == 0 { return out }
+
+    isRow = dir == FlexDirection.Row
+    mainTotal = container.height
+    crossTotal = container.width
+    if isRow {
+        mainTotal = container.width
+        crossTotal = container.height
+    }
+
+    totalGap = gap * float(max(0, n - 1))
+    availMain = max(0.0, mainTotal - totalGap)
+
+    sizes = list<float>()
+    usedMain = 0.0
+    totalGrow = 0.0
+    for i in range(n) {
+        it = items[i]
+        sz = max(it.minSize, it.basis)
+        if it.maxSize > 0.0 { sz = min(sz, it.maxSize) }
+        sizes.push(sz)
+        usedMain += sz
+        if it.grow > 0.0 { totalGrow += it.grow }
+    }
+
+    freeSpace = max(0.0, availMain - usedMain)
+    if freeSpace > 0.0 && totalGrow > 0.0 {
+        for i in range(n) {
+            it = items[i]
+            if it.grow > 0.0 {
+                extra = freeSpace * (it.grow / totalGrow)
+                sz = sizes[i] + extra
+                if it.maxSize > 0.0 { sz = min(sz, it.maxSize) }
+                sizes[i] = max(it.minSize, sz)
+            }
+        }
+        usedMain = 0.0
+        for i in range(n) { usedMain += sizes[i] }
+        freeSpace = max(0.0, availMain - usedMain)
+    }
+
+    cursor = 0.0
+    stepGap = gap
+    if justify == JustifyContent.Center {
+        cursor = freeSpace / 2.0
+    } else if justify == JustifyContent.End {
+        cursor = freeSpace
+    } else if justify == JustifyContent.SpaceBetween && n > 1 {
+        stepGap = gap + (freeSpace / float(n - 1))
+    }
+
+    for i in range(n) {
+        it = items[i]
+        mainSz = sizes[i]
+        crossSz = crossTotal
+        if align != AlignItems.Stretch && it.crossSize > 0.0 {
+            crossSz = min(crossTotal, it.crossSize)
+        }
+        crossPos = 0.0
+        if align == AlignItems.Center {
+            crossPos = max(0.0, (crossTotal - crossSz) / 2.0)
+        } else if align == AlignItems.End {
+            crossPos = max(0.0, crossTotal - crossSz)
+        }
+        if isRow {
+            out.push(ComputedBox(it.id, Rect(container.x + cursor, container.y + crossPos, mainSz, crossSz)))
+        } else {
+            out.push(ComputedBox(it.id, Rect(container.x + crossPos, container.y + cursor, crossSz, mainSz)))
+        }
+        cursor += mainSz + stepGap
+    }
+    return out
+}
+
+func layoutComputeGrid(container: Rect, cols: int, rowHeight: float, colGap: float, rowGap: float, ids: list<str>) -> list<ComputedBox> {
+    out = list<ComputedBox>()
+    c = max(1, cols)
+    n = len(ids)
+    if n == 0 { return out }
+    cellW = max(0.0, (container.width - colGap * float(c - 1)) / float(c))
+    for i in range(n) {
+        col = i % c
+        row = i // c
+        x = container.x + float(col) * (cellW + colGap)
+        y = container.y + float(row) * (rowHeight + rowGap)
+        out.push(ComputedBox(ids[i], Rect(x, y, cellW, rowHeight)))
+    }
+    return out
+}
+
+class SplitNode {
+    id: str
+    isLeaf: bool
+    paneId: str
+    axis: str
+    ratio: float
+    minPanePx: float
+    first: SplitNode?
+    second: SplitNode?
+
+    func init(id: str, paneId: str) {
+        this.id = id
+        this.isLeaf = true
+        this.paneId = paneId
+        this.axis = SplitAxis.Horizontal
+        this.ratio = 0.5
+        this.minPanePx = 80.0
+        this.first = nil
+        this.second = nil
+    }
+}
+
+func splitMakeBranch(id: str, axis: str, ratio: float, first: SplitNode, second: SplitNode) -> SplitNode {
+    n = SplitNode(id, "")
+    n.isLeaf = false
+    n.axis = axis
+    n.ratio = clamp(ratio, 0.1, 0.9)
+    n.first = first
+    n.second = second
+    return n
+}
+
+func layoutComputeSplitInto(node: SplitNode, bounds: Rect, sashPx: float, out: list<ComputedBox>) -> nil {
+    if node.isLeaf {
+        out.push(ComputedBox(node.paneId, bounds))
+        return
+    }
+    r = clamp(node.ratio, 0.1, 0.9)
+    if node.axis == SplitAxis.Horizontal {
+        usable = max(0.0, bounds.width - sashPx)
+        w1 = clamp(usable * r, min(node.minPanePx, usable * 0.5), max(usable * 0.5, usable - node.minPanePx))
+        w2 = max(0.0, usable - w1)
+        b1 = Rect(bounds.x, bounds.y, w1, bounds.height)
+        b2 = Rect(bounds.x + w1 + sashPx, bounds.y, w2, bounds.height)
+        if !isNil(node.first) {
+            layoutComputeSplitInto(expect(node.first, "first split child"), b1, sashPx, out)
+        }
+        if !isNil(node.second) {
+            layoutComputeSplitInto(expect(node.second, "second split child"), b2, sashPx, out)
+        }
+    } else {
+        usable = max(0.0, bounds.height - sashPx)
+        h1 = clamp(usable * r, min(node.minPanePx, usable * 0.5), max(usable * 0.5, usable - node.minPanePx))
+        h2 = max(0.0, usable - h1)
+        b1 = Rect(bounds.x, bounds.y, bounds.width, h1)
+        b2 = Rect(bounds.x, bounds.y + h1 + sashPx, bounds.width, h2)
+        if !isNil(node.first) {
+            layoutComputeSplitInto(expect(node.first, "first split child"), b1, sashPx, out)
+        }
+        if !isNil(node.second) {
+            layoutComputeSplitInto(expect(node.second, "second split child"), b2, sashPx, out)
+        }
+    }
+}
+
+func layoutComputeSplit(root: SplitNode, bounds: Rect, sashPx: float) -> list<ComputedBox> {
+    out = list<ComputedBox>()
+    layoutComputeSplitInto(root, bounds, sashPx, out)
+    return out
+}
+
+func layoutHitTest(boxes: list<ComputedBox>, px: float, py: float) -> str {
+    i = len(boxes) - 1
+    while i >= 0 {
+        if boxes[i].rect.contains(px, py) {
+            return boxes[i].id
+        }
+        i -= 1
+    }
+    return ""
+}
+
+class VirtualRange {
+    startIdx: int
+    endIdx: int
+    totalHeight: float
+    offsetY: float
+
+    func init(startIdx: int, endIdx: int, totalHeight: float, offsetY: float) {
+        this.startIdx = startIdx
+        this.endIdx = endIdx
+        this.totalHeight = totalHeight
+        this.offsetY = offsetY
+    }
+}
+
+func layoutVirtualWindow(totalItems: int, itemHeight: float, viewportHeight: float, scrollTop: float, overscan: int) -> VirtualRange {
+    if totalItems <= 0 || itemHeight <= 0.0 {
+        return VirtualRange(0, 0, 0.0, 0.0)
+    }
+    totalH = float(totalItems) * itemHeight
+    maxScroll = max(0.0, totalH - viewportHeight)
+    clamped = clamp(scrollTop, 0.0, maxScroll)
+    rawStart = int(floor(clamped / itemHeight)) - overscan
+    startIdx = max(0, rawStart)
+    visCount = int(ceil(viewportHeight / itemHeight)) + overscan * 2 + 1
+    endIdx = min(totalItems, startIdx + visCount)
+    return VirtualRange(startIdx, endIdx, totalH, float(startIdx) * itemHeight)
+}

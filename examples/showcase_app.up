@@ -1,0 +1,30 @@
+# upkit/examples/showcase_app.up - Runnable flat minimalist GUI showcase built with upkit
+
+import os
+import TabSpec, uiColumn, uiRow, uiHeading, uiText, uiButton, uiTabBar, uiSplitView, uiImageView, uiAudioPlayer from src.widgets.widgets
+import HeadlessDriver from src.platform.headless
+
+func main() {
+    drv = HeadlessDriver("linux")
+    tabs = [
+        TabSpec("overview", "Overview", "ri-layout-grid-line", false),
+        TabSpec("media", "Media", "ri-image-line", false)
+    ]
+    leftPane = uiColumn("left", 8)
+    leftPane.addChild(uiHeading("h1", 2, "upkit Showcase"))
+    leftPane.addChild(uiText("desc", "Cross-platform flat UI toolkit written in up.", "secondary"))
+    leftPane.addChild(uiRow("actions", 8).addChild(uiButton("b1", "Primary Action", "primary", "act:primary")).addChild(uiButton("b2", "Toggle Theme", "secondary", "act:theme")))
+
+    rightPane = uiColumn("right", 8)
+    rightPane.addChild(uiImageView("img", "data:image/png;base64,AA==", "Preview", 320, 180, "zoom:img"))
+    rightPane.addChild(uiAudioPlayer("aud", "data:audio/wav;base64,AA==", "Sample Clip", 4, "audio/wav"))
+
+    root = uiColumn("root", 0)
+    root.addChild(uiTabBar("tabs", tabs, "overview", "tab:select", "tab:close"))
+    root.addChild(uiSplitView("split", "horizontal", 0.5, leftPane, rightPane))
+
+    drv.mount(root)
+    html = drv.renderHtml("upkit Showcase")
+    issues = drv.auditDesignCompliance()
+    print("upkit showcase rendered:", len(html), "bytes | design issues:", len(issues))
+}

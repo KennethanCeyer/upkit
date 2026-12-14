@@ -1,0 +1,264 @@
+# upkit/tests/core_test.up - Comprehensive unit & edge-case tests for upkit core modules
+
+import NodeKind, PatchOp, UiNode, uiCountNodes, uiFindById, uiFindIdsByRole, uiCollectText, uiDiffTrees, uiNodeToJson from src.core.node
+import StateStore, HistoryStack from src.core.reactive
+import Rect, LayoutItem, FlexDirection, JustifyContent, AlignItems, SplitAxis, SplitNode, splitMakeBranch, layoutComputeFlex, layoutComputeGrid, layoutComputeSplit, layoutHitTest, layoutVirtualWindow from src.core.layout
+import EventKind, ShortcutRegistry, shortcutNormalizeChord, makeKeyEvent, makePasteEvent from src.core.events
+import Router, FocusManager, I18nCatalog, easeLinear, easeOutCubic, easeInOutQuart, tweenSample from src.core.router
+
+test "ui node tree, queries, JSON, and structural diffing" {
+    root1 = UiNode("root", NodeKind.Column)
+    root1.setKey("root").setAria("role", "main")
+    c1 = UiNode("btn1", NodeKind.Button)
+    c1.setText("Run").setProp("variant", "primary").setStyle("padding", "8px").setAria("role", "button").onEvent("click", "run")
+    c2 = UiNode("lbl1", NodeKind.Text)
+    c2.setText("Idle").setProp("tone", "secondary")
+    root1.addChild(c1).addChild(c2)
+
+    assertEq(uiCountNodes(root1), 3)
+    assertEq(root1.childCount(), 2)
+    assertEq(c1.getProp("variant", ""), "primary")
+    assertEq(c1.getProp("missing", "def"), "def")
+
+    found = uiFindById(root1, "btn1")
+    assertTrue(isSome(found))
+    assertEq(expect(found, "btn1").text, "Run")
+    assertTrue(isNil(uiFindById(root1, "nope")))
+
+    roles = list<str>()
+    uiFindIdsByRole(root1, "button", roles)
+    assertEq(len(roles), 1)
+    assertEq(roles[0], "btn1")
+
+    txtBuf = StrBuf()
+    uiCollectText(root1, txtBuf)
+    assertTrue(txtBuf.str().contains("Run"))
+    assertTrue(txtBuf.str().contains("Idle"))
+
+    jstr = uiNodeToJson(root1).stringify()
+    assertTrue(jstr.contains("\"id\":\"root\""))
+    assertTrue(jstr.contains("\"click\":\"run\""))
+
+    # Diff: text change, prop change/removal, style change, added child
+    root2 = UiNode("root", NodeKind.Column)
+    root2.setKey("root")
+    c1b = UiNode("btn1", NodeKind.Button)
+    c1b.setText("Stop").setStyle("padding", "12px")
+    c2b = UiNode("lbl1", NodeKind.Text)
+    c2b.setText("Idle").setProp("tone", "primary")
+    c3b = UiNode("extra", NodeKind.Badge)
+    c3b.setText("NEW")
+    root2.addChild(c1b).addChild(c2b).addChild(c3b)
+
+    patches = uiDiffTrees(root1, root2)
+    assertTrue(len(patches) >= 4)
+    hasText = false
+    hasInsert = false
+    for i in range(len(patches)) {
+        if patches[i].op == PatchOp.UpdateText { hasText = true }
+        if patches[i].op == PatchOp.InsertChild { hasInsert = true }
+    }
+    assertTrue(hasText)
+    assertTrue(hasInsert)
+
+    # Diff: remove child & kind replace
+    root3 = UiNode("root", NodeKind.Row)
+    pReplace = uiDiffTrees(root1, root3)
+    assertEq(len(pReplace), 1)
+    assertEq(pReplace[0].op, PatchOp.Replace)
+
+    root4 = UiNode("root", NodeKind.Column)
+    pRem = uiDiffTrees(root1, root4)
+    assertTrue(len(pRem) >= 2)
+}
+
+test "reactive StateStore batching, subscriptions, snapshots, and HistoryStack" {
+    st = StateStore()
+    assertEq(st.get("k", "fallback"), "fallback")
+    assertEq(st.getInt("n", 7), 7)
+    assertFalse(st.getBool("flag", false))
+
+    st.subscribe("theme", "ui-root")
+    st.subscribe("theme", "ui-root")
+    st.subscribe("*", "logger")
+    assertTrue(st.set("theme", "sungmin-dark"))
+    assertFalse(st.set("theme", "sungmin-dark"))
+    assertTrue(st.setInt("fontSize", 14))
+    assertEq(st.getInt("fontSize", 12), 14)
+    assertTrue(st.setBool("ligatures", true))
+    assertTrue(st.getBool("ligatures", false))
+    assertTrue(st.setBool("ligatures", false))
+    assertFalse(st.getBool("ligatures", true))
+
+    st.beginBatch()
+    st.beginBatch()
+    st.set("tab", "2")
+    assertEq(len(st.commitBatch()), 0)
+    notified = st.commitBatch()
+    assertTrue(len(notified) >= 2)
+
+    st.unsubscribe("theme", "ui-root")
+    st.set("theme", "sungmin-light")
+    notified2 = st.flushNotifiedListeners()
+    assertEq(len(notified2), 1)
+    assertEq(notified2[0], "logger")
+
+    changes = st.drainChanges()
+    assertTrue(len(changes) >= 4)
+    snap = st.snapshot()
+    st.set("theme", "nord-slate")
+    st.restore(snap)
+    assertEq(st.get("theme", ""), "sungmin-light")
+
+    hist = HistoryStack(3)
+    assertFalse(hist.canUndo())
+    assertFalse(hist.canRedo())
+    assertEq(hist.undo(), "")
+    assertEq(hist.redo(), "")
+    assertEq(hist.current(), "")
+    hist.push("s1")
+    hist.push("s2")
+    hist.push("s3")
+    hist.push("s4")
+    assertEq(hist.current(), "s4")
+    assertTrue(hist.canUndo())
+    assertEq(hist.undo(), "s3")
+    assertEq(hist.undo(), "s2")
+    assertFalse(hist.canUndo())
+    assertTrue(hist.canRedo())
+    assertEq(hist.redo(), "s3")
+    hist.push("s3-branch")
+    assertFalse(hist.canRedo())
+    assertEq(hist.current(), "s3-branch")
+}
+
+test "flexbox, grid, recursive split-view, hit-testing, and virtual window layout" {
+    bounds = Rect(0.0, 0.0, 1000.0, 600.0)
+    assertTrue(bounds.contains(500.0, 300.0))
+    assertFalse(bounds.contains(1200.0, 300.0))
+    inner = bounds.inset(10.0, 20.0, 10.0, 20.0)
+    assertEq(inner.width, 960.0)
+    assertEq(inner.height, 580.0)
+
+    items = [
+        LayoutItem("side", 200.0, 0.0, 160.0, 300.0, 400.0),
+        LayoutItem("main", 100.0, 1.0, 200.0, 0.0, 400.0),
+        LayoutItem("aux", 100.0, 1.0, 100.0, 250.0, 400.0)
+    ]
+    rowBoxes = layoutComputeFlex(bounds, FlexDirection.Row, JustifyContent.Start, AlignItems.Stretch, 10.0, items)
+    assertEq(len(rowBoxes), 3)
+    assertEq(rowBoxes[0].rect.width, 200.0)
+    assertTrue(rowBoxes[1].rect.width > 400.0)
+    assertEq(rowBoxes[2].rect.width, 250.0)
+    assertEq(layoutHitTest(rowBoxes, 50.0, 50.0), "side")
+    assertEq(layoutHitTest(rowBoxes, 9999.0, 50.0), "")
+
+    # Column + center/end/space-between edge cases
+    cItems = [LayoutItem("a", 40.0, 0.0, 0.0, 0.0, 100.0), LayoutItem("b", 40.0, 0.0, 0.0, 0.0, 100.0)]
+    bCenter = layoutComputeFlex(bounds, FlexDirection.Column, JustifyContent.Center, AlignItems.Center, 8.0, cItems)
+    assertTrue(bCenter[0].rect.y > 200.0)
+    bEnd = layoutComputeFlex(bounds, FlexDirection.Column, JustifyContent.End, AlignItems.End, 8.0, cItems)
+    assertTrue(bEnd[1].rect.bottom() <= 600.1)
+    bBetween = layoutComputeFlex(bounds, FlexDirection.Column, JustifyContent.SpaceBetween, AlignItems.Start, 0.0, cItems)
+    assertEq(bBetween[0].rect.y, 0.0)
+    assertEq(bBetween[1].rect.y, 560.0)
+    assertEq(len(layoutComputeFlex(bounds, FlexDirection.Row, JustifyContent.Start, AlignItems.Stretch, 0.0, list<LayoutItem>())), 0)
+
+    # Grid layout
+    gBoxes = layoutComputeGrid(bounds, 3, 100.0, 10.0, 10.0, ["g0", "g1", "g2", "g3"])
+    assertEq(len(gBoxes), 4)
+    assertEq(gBoxes[3].rect.y, 110.0)
+
+    # Recursive split tree: Horizontal(left, Vertical(topRight, bottomRight))
+    leafL = SplitNode("n1", "pane-left")
+    leafTR = SplitNode("n2", "pane-tr")
+    leafBR = SplitNode("n3", "pane-br")
+    rightBranch = splitMakeBranch("b2", SplitAxis.Vertical, 0.5, leafTR, leafBR)
+    rootSplit = splitMakeBranch("b1", SplitAxis.Horizontal, 0.4, leafL, rightBranch)
+    sBoxes = layoutComputeSplit(rootSplit, bounds, 4.0)
+    assertEq(len(sBoxes), 3)
+    assertEq(layoutHitTest(sBoxes, 100.0, 300.0), "pane-left")
+    assertEq(layoutHitTest(sBoxes, 700.0, 100.0), "pane-tr")
+    assertEq(layoutHitTest(sBoxes, 700.0, 500.0), "pane-br")
+
+    # Virtual list windowing
+    vr = layoutVirtualWindow(10000, 20.0, 400.0, 2000.0, 3)
+    assertEq(vr.startIdx, 97)
+    assertTrue(vr.endIdx > 120)
+    assertEq(vr.totalHeight, 200000.0)
+    vrEmpty = layoutVirtualWindow(0, 20.0, 400.0, 0.0, 2)
+    assertEq(vrEmpty.endIdx, 0)
+}
+
+test "shortcuts, router, focus manager, i18n, and animation curves" {
+    assertEq(shortcutNormalizeChord("Mod+Shift+D", "macos"), "meta+shift+d")
+    assertEq(shortcutNormalizeChord("Mod+Shift+D", "linux"), "ctrl+shift+d")
+    assertEq(shortcutNormalizeChord("Alt+K", "windows"), "alt+k")
+
+    regMac = ShortcutRegistry("macos")
+    regMac.register("Mod+T", "tab:new", "New Tab", "global")
+    regMac.register("Mod+D", "pane:splitH", "Split Right", "terminal")
+    assertEq(regMac.displayChord("Mod+Shift+D"), "Cmd+Shift+D")
+
+    evTab = makeKeyEvent("root", "t", false, true, false, false)
+    assertEq(regMac.resolve(evTab, "terminal"), "tab:new")
+    evSplit = makeKeyEvent("term", "d", false, true, false, false)
+    assertEq(regMac.resolve(evSplit, "terminal"), "pane:splitH")
+    assertEq(regMac.resolve(evSplit, "settings"), "")
+
+    regLin = ShortcutRegistry("linux")
+    assertEq(regLin.displayChord("Mod+Alt+W"), "Ctrl+Alt+W")
+    pEv = makePasteEvent("term", "image/png", "abc")
+    assertEq(pEv.kind, EventKind.Paste)
+    assertEq(pEv.mimeType, "image/png")
+
+    # Router
+    rt = Router("/")
+    rt.register("/")
+    rt.register("/tab/:id/pane/:paneId")
+    m1 = rt.navigate("/tab/2/pane/p9")
+    assertTrue(m1.matched)
+    assertEq(m1.params["id"], "2")
+    assertEq(m1.params["paneId"], "p9")
+    assertTrue(rt.canBack())
+    assertEq(rt.back(), "/")
+    assertTrue(rt.canForward())
+    assertEq(rt.forward(), "/tab/2/pane/p9")
+    mMiss = rt.replace("/unknown/path")
+    assertFalse(mMiss.matched)
+
+    # Focus manager & modal focus trap
+    fm = FocusManager()
+    fm.setOrder(["a", "b", "c"])
+    assertEq(fm.focusedId, "a")
+    assertEq(fm.focusNext(), "b")
+    assertEq(fm.focusPrev(), "a")
+    assertTrue(fm.focus("c"))
+    assertFalse(fm.focus("missing"))
+    fm.pushTrap(["m1", "m2"])
+    assertEq(fm.focusedId, "m1")
+    assertEq(fm.focusNext(), "m2")
+    assertEq(fm.focusNext(), "m1")
+    fm.popTrap()
+    assertEq(fm.focusedId, "a")
+
+    # I18n
+    cat = I18nCatalog("ko", "en")
+    cat.define("en", "tabs.count", "{n} tabs open")
+    cat.define("ko", "tabs.count", "탭 {n}개 열림")
+    cat.define("en", "only.en", "Fallback {v}")
+    params = {"n": "4", "v": "ok"}
+    assertEq(cat.translate("tabs.count", params), "탭 4개 열림")
+    assertEq(cat.translate("only.en", params), "Fallback ok")
+    cat.setLocale("en")
+    assertEq(cat.translate("tabs.count", params), "4 tabs open")
+
+    # Animation curves
+    assertEq(easeLinear(0.5), 0.5)
+    assertTrue(easeOutCubic(0.5) > 0.5)
+    assertTrue(easeInOutQuart(0.25) < 0.25)
+    assertTrue(easeInOutQuart(0.75) > 0.75)
+    assertEq(tweenSample(0.0, 100.0, 0.2, true), 0.0)
+    assertEq(tweenSample(0.0, 100.0, 0.8, true), 100.0)
+    assertTrue(tweenSample(0.0, 100.0, 0.5, false) > 50.0)
+}

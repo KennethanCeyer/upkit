@@ -1,0 +1,134 @@
+# upkit/tests/widgets_theme_test.up - Tests for design-style themes, widgets, validation, fuzzy palette, and Canvas2D
+
+import ThemeMode, ThemeRegistry, themeEmitCssVariables, designHasEmoji, designIsValidRemixIcon, designAuditCss from src.theme.tokens
+import TabSpec, PaletteItem, Canvas2D, uiBox, uiRow, uiColumn, uiSpacer, uiDivider, uiText, uiHeading, uiCode, uiIcon, uiBadge, uiKbd, uiButton, uiIconButton, uiToggle, uiCheckbox, uiSlider, uiSelect, uiTextInput, uiTextArea, uiSearchInput, uiTabBar, uiSplitView, uiScrollView, uiModal, uiDrawer, uiToast, uiProgressBar, uiEmptyState, uiCommandPalette, uiTable, uiImageView, uiMediaLightbox, uiAudioPlayer, uiVideoPlayer, fuzzyScore, validateRequired, validateLength, validateRange from src.widgets.widgets
+
+test "theme registry, JSON import, and design-style static compliance audit" {
+    reg = ThemeRegistry()
+    ids = reg.listIds()
+    assertGe(len(ids), 6)
+    assertTrue(reg.has("sungmin-dark"))
+    assertTrue(reg.has("sungmin-light"))
+    assertTrue(reg.has("up-minimal-dark"))
+    assertTrue(reg.has("up-minimal-light"))
+    assertTrue(reg.has("monochrome-ink"))
+    assertTrue(reg.has("nord-slate"))
+
+    light = reg.get("sungmin-light")
+    assertEq(light.mode, ThemeMode.Light)
+    assertEq(light.bgCanvas, "#FFFFFF")
+
+    dark = reg.get("missing-falls-back")
+    assertEq(dark.mode, ThemeMode.Dark)
+
+    css = themeEmitCssVariables(dark)
+    assertTrue(css.contains("--font-sans"))
+    assertTrue(css.contains("Gilroy"))
+    assertTrue(css.contains("Pretendard"))
+    assertTrue(css.contains("Roboto Mono"))
+    assertEq(len(designAuditCss(css)), 0)
+
+    # Custom JSON theme loading + malformed JSON safety
+    custom = reg.loadFromJson("{\"id\":\"slate-custom\",\"name\":\"Slate Custom\",\"mode\":\"light\",\"bgCanvas\":\"#FAFAFA\"}")
+    assertTrue(isSome(custom))
+    assertEq(expect(custom, "custom").bgCanvas, "#FAFAFA")
+    assertTrue(isNil(reg.loadFromJson("not-json")))
+    assertTrue(isNil(reg.loadFromJson("{\"noId\":true}")))
+
+    # Static audit catches drop shadows and emojis
+    assertTrue(designHasEmoji("hello 🚀"))
+    assertFalse(designHasEmoji("clean monochrome ui"))
+    assertTrue(designIsValidRemixIcon("ri-terminal-box-line"))
+    assertFalse(designIsValidRemixIcon("fa-home"))
+    badCss = "box-shadow: 0 4px 12px rgba(0,0,0,0.2); filter: drop-shadow(0 2px 4px #000); text-shadow: 1px 1px #000;"
+    issues = designAuditCss(badCss)
+    assertEq(len(issues), 3)
+}
+
+test "declarative widgets, form validation, fuzzy palette, media, and Canvas2D" {
+    root = uiColumn("app", 8)
+    hdr = uiRow("hdr", 8)
+    hdr.addChild(uiHeading("title", 1, "upkit"))
+    hdr.addChild(uiBadge("ver", "0.1"))
+    hdr.addChild(uiSpacer("sp"))
+    hdr.addChild(uiKbd("k", "Ctrl+K"))
+    hdr.addChild(uiIconButton("themeBtn", "ri-contrast-line", "Toggle theme", "theme:toggle"))
+    root.addChild(hdr)
+    root.addChild(uiDivider("div1", false))
+    root.addChild(uiDivider("div2", true))
+    root.addChild(uiBox("b0"))
+    root.addChild(uiText("t0", "Minimal UI", "secondary"))
+    root.addChild(uiCode("c0", "up run main.up"))
+
+    # Invalid icon safely falls back to Remix Icon
+    icOk = uiIcon("i1", "ri-add-line", 16)
+    assertEq(icOk.getProp("icon", ""), "ri-add-line")
+    icBad = uiIcon("i2", "bad-icon", 8)
+    assertEq(icBad.getProp("icon", ""), "ri-checkbox-blank-circle-line")
+    assertEq(icBad.getProp("size", ""), "12")
+
+    # Controls
+    root.addChild(uiButton("b1", "Save", "primary", "save"))
+    root.addChild(uiToggle("tg1", "Dark Mode", true, "toggle:dark"))
+    root.addChild(uiCheckbox("cb1", "Confirm", false, "check:ok"))
+    root.addChild(uiSlider("sl1", 10.0, 24.0, 14.0, 1.0, "font:size"))
+    root.addChild(uiSelect("sel1", "zsh", ["zsh", "bash", "pwsh"], "shell:pick"))
+    root.addChild(uiTextInput("in1", "hello", "Type...", "in:change"))
+    root.addChild(uiTextArea("ta1", "notes", "Write...", 4, "ta:change"))
+    root.addChild(uiSearchInput("srch", "", "Search...", "srch:change"))
+
+    # Validators
+    assertTrue(validateRequired("ok", "Name").ok)
+    assertFalse(validateRequired("   ", "Name").ok)
+    assertTrue(validateLength("abcd", 2, 8, "User").ok)
+    assertFalse(validateLength("a", 2, 8, "User").ok)
+    assertFalse(validateLength("toolongname", 2, 5, "User").ok)
+    assertTrue(validateRange(14, 10, 24, "Font").ok)
+    assertFalse(validateRange(40, 10, 24, "Font").ok)
+
+    # Tabs, Split, Scroll, Overlays, Data
+    t1 = TabSpec("t1", "zsh", "ri-terminal-box-line", true)
+    t1.dirty = true
+    t2 = TabSpec("t2", "pwsh", "ri-terminal-line", true)
+    tabBar = uiTabBar("tabs", [t1, t2], "t1", "tab:select", "tab:close")
+    assertEq(tabBar.childCount(), 2)
+    split = uiSplitView("spv", "horizontal", 0.5, uiBox("left"), uiBox("right"))
+    assertEq(split.childCount(), 2)
+    root.addChild(tabBar)
+    root.addChild(uiScrollView("scr", split))
+    root.addChild(uiModal("mod", "Settings", true, "modal:close", uiBox("mbody")))
+    root.addChild(uiDrawer("drw", "Preferences", "right", true, "drawer:close", uiBox("dbody")))
+    root.addChild(uiToast("tst", "Saved", "success"))
+    root.addChild(uiProgressBar("prg", 75.0, 100.0))
+    root.addChild(uiEmptyState("emp", "ri-inbox-line", "No tabs", "Press Ctrl+T"))
+    root.addChild(uiTable("tbl", ["Shell", "OS"], [["zsh", "linux"], ["pwsh", "windows"]]))
+
+    # Fuzzy search & command palette
+    assertEq(fuzzyScore("", "New Tab"), 100)
+    assertTrue(fuzzyScore("split", "Split Right") > fuzzyScore("sr", "Split Right"))
+    assertEq(fuzzyScore("zzz", "New Tab"), 0)
+    pItems = [
+        PaletteItem("new-tab", "New Tab", "Ctrl+T", "ri-add-line", "Tabs"),
+        PaletteItem("split-r", "Split Pane Right", "Ctrl+D", "ri-layout-column-line", "Panes")
+    ]
+    pal = uiCommandPalette("pal", true, "split", pItems, "cmd")
+    assertEq(pal.childCount(), 1)
+
+    # Media widgets & Canvas2D
+    root.addChild(uiImageView("img1", "data:image/png;base64,AA==", "screenshot.png", 400, 240, "lightbox:open:img1"))
+    root.addChild(uiAudioPlayer("aud1", "data:audio/wav;base64,AA==", "voice.wav", 12, "audio/wav"))
+    root.addChild(uiVideoPlayer("vid1", "data:video/mp4;base64,AA==", "demo.mp4", "", "video/mp4", "lightbox:open:vid1"))
+    root.addChild(uiMediaLightbox("lb1", true, "image", "data:image/png;base64,AA==", "screenshot.png", 150, "lightbox:close"))
+
+    cv = Canvas2D(200, 80)
+    cv.fillRect(0, 0, 200, 80, "#141416", 8)
+    cv.strokeLine(8, 40, 192, 40, "#F4F4F5", 2)
+    cv.circle(100, 40, 12, "#F4F4F5")
+    cv.label(12, 24, "upkit", "#F4F4F5", 12)
+    svg = cv.toSvg()
+    assertTrue(svg.contains("<svg"))
+    assertTrue(svg.contains("<rect"))
+    assertTrue(svg.contains("<circle"))
+    root.addChild(cv.toNode("cv1"))
+    assertTrue(root.childCount() > 15)
+}

@@ -1,0 +1,246 @@
+# upkit/src/platform/native_host.up - Native FFI bridge for PTY, fastest JS runtime (JSC FTL / V8), and desktop window
+
+import os
+import file
+import path
+import dynlib
+import process
+import time
+import platformNativeLibFilename from platform.platform
+
+func nativeLocateLibrary(searchHint: str) -> str {
+    fname = platformNativeLibFilename()
+    envPath = os.env("UPKIT_NATIVE_LIB")
+    if envPath != "" && file.exists(envPath) { return envPath }
+    candidates = [
+        path.join(searchHint, fname),
+        path.join(path.join(searchHint, "native"), fname),
+        path.join("native", fname),
+        path.join("../upkit/native", fname),
+        path.join(path.join(os.env("HOME"), "Desktop/upkit/native"), fname)
+    ]
+    for i in range(len(candidates)) {
+        c = candidates[i]
+        if c != "" && file.exists(c) { return c }
+    }
+    return ""
+}
+
+class NativeHost {
+    libPath: str
+    loaded: bool
+    lib: DynLib?
+    symAbi: int
+    symPlatform: int
+    symPtySpawn: int
+    symPtyWrite: int
+    symPtyRead: int
+    symPtyResize: int
+    symPtyIsAlive: int
+    symPtyExitCode: int
+    symPtyClose: int
+    symJsEngine: int
+    symJsCreate: int
+    symJsEval: int
+    symJsDestroy: int
+    symWinAvail: int
+    symWinOpen: int
+
+    func init(searchHint: str) {
+        this.libPath = nativeLocateLibrary(searchHint)
+        this.loaded = false
+        this.lib = nil
+        this.symAbi = 0
+        this.symPlatform = 0
+        this.symPtySpawn = 0
+        this.symPtyWrite = 0
+        this.symPtyRead = 0
+        this.symPtyResize = 0
+        this.symPtyIsAlive = 0
+        this.symPtyExitCode = 0
+        this.symPtyClose = 0
+        this.symJsEngine = 0
+        this.symJsCreate = 0
+        this.symJsEval = 0
+        this.symJsDestroy = 0
+        this.symWinAvail = 0
+        this.symWinOpen = 0
+
+        if this.libPath != "" {
+            dl = dynlib.open(this.libPath)
+            if dl.isValid() {
+                this.symAbi = dl.sym("upkit_native_abi_version")
+                this.symPlatform = dl.sym("upkit_native_platform")
+                this.symPtySpawn = dl.sym("upkit_pty_spawn")
+                this.symPtyWrite = dl.sym("upkit_pty_write")
+                this.symPtyRead = dl.sym("upkit_pty_read")
+                this.symPtyResize = dl.sym("upkit_pty_resize")
+                this.symPtyIsAlive = dl.sym("upkit_pty_is_alive")
+                this.symPtyExitCode = dl.sym("upkit_pty_exit_code")
+                this.symPtyClose = dl.sym("upkit_pty_close")
+                this.symJsEngine = dl.sym("upkit_js_engine_name")
+                this.symJsCreate = dl.sym("upkit_js_create")
+                this.symJsEval = dl.sym("upkit_js_eval")
+                this.symJsDestroy = dl.sym("upkit_js_destroy")
+                this.symWinAvail = dl.sym("upkit_win_available")
+                this.symWinOpen = dl.sym("upkit_win_open_url")
+                this.lib = dl
+                this.loaded = this.symAbi != 0
+            }
+        }
+    }
+
+    func abiVersion() -> int {
+        if !this.loaded || isNil(this.lib) { return 0 }
+        dl = expect(this.lib, "native lib")
+        return dl.call0(this.symAbi)
+    }
+
+    func nativePlatform() -> str {
+        if !this.loaded || isNil(this.lib) { return os.platform() }
+        dl = expect(this.lib, "native lib")
+        return dl.call0Str(this.symPlatform)
+    }
+
+    func ptySpawn(shellCmd: str, cwd: str) -> int {
+        if !this.loaded || isNil(this.lib) || this.symPtySpawn == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.callStr2(this.symPtySpawn, shellCmd, cwd)
+    }
+
+    func ptyWrite(sid: int, data: str) -> int {
+        if !this.loaded || isNil(this.lib) || this.symPtyWrite == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.callI64Str1(this.symPtyWrite, sid, data)
+    }
+
+    func ptyRead(sid: int) -> str {
+        if !this.loaded || isNil(this.lib) || this.symPtyRead == 0 { return "" }
+        dl = expect(this.lib, "native lib")
+        return dl.call1Str(this.symPtyRead, sid)
+    }
+
+    func ptyResize(sid: int, cols: int, rows: int) -> int {
+        if !this.loaded || isNil(this.lib) || this.symPtyResize == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.call3(this.symPtyResize, sid, cols, rows)
+    }
+
+    func ptyIsAlive(sid: int) -> bool {
+        if !this.loaded || isNil(this.lib) || this.symPtyIsAlive == 0 { return false }
+        dl = expect(this.lib, "native lib")
+        return dl.call1(this.symPtyIsAlive, sid) == 1
+    }
+
+    func ptyExitCode(sid: int) -> int {
+        if !this.loaded || isNil(this.lib) || this.symPtyExitCode == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.call1(this.symPtyExitCode, sid)
+    }
+
+    func ptyClose(sid: int) -> int {
+        if !this.loaded || isNil(this.lib) || this.symPtyClose == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.call1(this.symPtyClose, sid)
+    }
+
+    func jsEngineName() -> str {
+        if this.loaded && !isNil(this.lib) && this.symJsEngine != 0 {
+            dl = expect(this.lib, "native lib")
+            return dl.call0Str(this.symJsEngine)
+        }
+        return "V8-Worker"
+    }
+
+    func jsCreate() -> int {
+        if !this.loaded || isNil(this.lib) || this.symJsCreate == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.call0(this.symJsCreate)
+    }
+
+    func jsEvalInProcess(ctxId: int, code: str) -> str {
+        if !this.loaded || isNil(this.lib) || this.symJsEval == 0 { return "{\"__error\":\"native jsc unavailable\"}" }
+        dl = expect(this.lib, "native lib")
+        return dl.callI64Str1Str(this.symJsEval, ctxId, code)
+    }
+
+    func jsDestroy(ctxId: int) -> int {
+        if !this.loaded || isNil(this.lib) || this.symJsDestroy == 0 { return -1 }
+        dl = expect(this.lib, "native lib")
+        return dl.call1(this.symJsDestroy, ctxId)
+    }
+
+    func windowAvailable() -> bool {
+        if !this.loaded || isNil(this.lib) || this.symWinAvail == 0 { return false }
+        dl = expect(this.lib, "native lib")
+        return dl.call0(this.symWinAvail) == 1
+    }
+}
+
+class JsEvalResult {
+    ok: bool
+    engine: str
+    output: str
+    error: str
+    elapsedUs: int
+
+    func init(ok: bool, engine: str, output: str, error: str, elapsedUs: int) {
+        this.ok = ok
+        this.engine = engine
+        this.output = output
+        this.error = error
+        this.elapsedUs = elapsedUs
+    }
+}
+
+class FastJsRuntime {
+    host: NativeHost
+    engineName: str
+    ctxId: int
+    useInProcessJsc: bool
+
+    func init(searchHint: str) {
+        this.host = NativeHost(searchHint)
+        this.engineName = this.host.jsEngineName()
+        this.ctxId = -1
+        this.useInProcessJsc = false
+        if this.engineName == "JavaScriptCore-FTL" {
+            cid = this.host.jsCreate()
+            if cid > 0 {
+                this.ctxId = cid
+                this.useInProcessJsc = true
+            }
+        }
+    }
+
+    func eval(code: str) -> JsEvalResult {
+        t0 = time.nowUs()
+        if this.useInProcessJsc && this.ctxId > 0 {
+            raw = this.host.jsEvalInProcess(this.ctxId, code)
+            dt = max(0, time.nowUs() - t0)
+            if raw.startsWith("{\"__error\":") {
+                return JsEvalResult(false, this.engineName, "", raw, dt)
+            }
+            return JsEvalResult(true, this.engineName, raw, "", dt)
+        }
+        # Fallback to V8 (Node.js) when in-process JSC is not available on the host OS
+        tmpScript = path.join(file.tempDir(), "upkit_v8_" + str(os.pid()) + "_" + str(t0) + ".js")
+        wrapped = "try { const __r = (function(){\n" + code + "\n})(); process.stdout.write(typeof __r === 'string' ? __r : JSON.stringify(__r ?? '')); } catch (e) { process.stdout.write(JSON.stringify({__error: String(e)})); }"
+        file.writeAll(tmpScript, wrapped)
+        out = process.capture("node '" + tmpScript + "' 2>/dev/null")
+        file.remove(tmpScript)
+        dt = max(0, time.nowUs() - t0)
+        if out.startsWith("{\"__error\":") {
+            return JsEvalResult(false, "V8-Worker", "", out, dt)
+        }
+        return JsEvalResult(true, "V8-Worker", out, "", dt)
+    }
+
+    func shutdown() -> nil {
+        if this.useInProcessJsc && this.ctxId > 0 {
+            this.host.jsDestroy(this.ctxId)
+            this.ctxId = -1
+            this.useInProcessJsc = false
+        }
+    }
+}

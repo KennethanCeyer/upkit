@@ -1,0 +1,260 @@
+# upkit/src/theme/tokens.up - Flat monochrome design system tokens, themes, and compliance audit
+
+import json
+
+enum ThemeMode {
+    Light = "light"
+    Dark = "dark"
+    System = "system"
+}
+
+class ThemeSpec {
+    id: str
+    name: str
+    mode: str
+    bgCanvas: str
+    bgSubtle: str
+    bgElevated: str
+    bgActive: str
+    textPrimary: str
+    textSecondary: str
+    textTertiary: str
+    borderSubtle: str
+    borderFocus: str
+    accent: str
+    accentSoft: str
+    accentContrast: str
+    statusSuccess: str
+    statusWarning: str
+    statusDanger: str
+    statusDangerSoft: str
+    termBg: str
+    termFg: str
+    termCursor: str
+    termSelection: str
+    ansiPalette: list<str>
+
+    func init(id: str, name: str, mode: str) {
+        this.id = id
+        this.name = name
+        this.mode = mode
+        this.bgCanvas = "#0B0B0C"
+        this.bgSubtle = "#141416"
+        this.bgElevated = "#1D1D20"
+        this.bgActive = "#27272B"
+        this.textPrimary = "#F4F4F5"
+        this.textSecondary = "#A1A1AA"
+        this.textTertiary = "#6E6E77"
+        this.borderSubtle = "rgba(244, 244, 245, 0.08)"
+        this.borderFocus = "rgba(244, 244, 245, 0.28)"
+        this.accent = "#F4F4F5"
+        this.accentSoft = "rgba(244, 244, 245, 0.10)"
+        this.accentContrast = "#0B0B0C"
+        this.statusSuccess = "#E4E4E7"
+        this.statusWarning = "#D4D4D8"
+        this.statusDanger = "#E5A0A0"
+        this.statusDangerSoft = "rgba(229, 160, 160, 0.09)"
+        this.termBg = "#0B0B0C"
+        this.termFg = "#F4F4F5"
+        this.termCursor = "#F4F4F5"
+        this.termSelection = "rgba(244, 244, 245, 0.16)"
+        this.ansiPalette = [
+            "#18181B", "#E06C75", "#98C379", "#E5C07B",
+            "#61AFEF", "#C678DD", "#56B6C2", "#D4D4D8",
+            "#52525B", "#F08C94", "#B5DCA0", "#F0D49B",
+            "#84C3F5", "#D79BE8", "#7CCDD6", "#FAFAFA"
+        ]
+    }
+}
+
+func themeSungminDark() -> ThemeSpec {
+    t = ThemeSpec("sungmin-dark", "Sungmin Dark", ThemeMode.Dark)
+    return t
+}
+
+func themeSungminLight() -> ThemeSpec {
+    t = ThemeSpec("sungmin-light", "Sungmin Light", ThemeMode.Light)
+    t.bgCanvas = "#FFFFFF"
+    t.bgSubtle = "#F5F5F6"
+    t.bgElevated = "#EAEBED"
+    t.bgActive = "#DFE1E5"
+    t.textPrimary = "#111113"
+    t.textSecondary = "#5E5E66"
+    t.textTertiary = "#8E8E96"
+    t.borderSubtle = "rgba(17, 17, 19, 0.08)"
+    t.borderFocus = "rgba(17, 17, 19, 0.28)"
+    t.accent = "#111113"
+    t.accentSoft = "rgba(17, 17, 19, 0.07)"
+    t.accentContrast = "#FFFFFF"
+    t.statusSuccess = "#27272A"
+    t.statusWarning = "#3F3F46"
+    t.statusDanger = "#991B1B"
+    t.statusDangerSoft = "rgba(153, 27, 27, 0.06)"
+    t.termBg = "#FFFFFF"
+    t.termFg = "#111113"
+    t.termCursor = "#111113"
+    t.termSelection = "rgba(17, 17, 19, 0.12)"
+    t.ansiPalette = [
+        "#111113", "#B91C1C", "#15803D", "#A16207",
+        "#1D4ED8", "#7E22CE", "#0E7490", "#52525B",
+        "#71717A", "#DC2626", "#16A34A", "#CA8A04",
+        "#2563EB", "#9333EA", "#0891B2", "#18181B"
+    ]
+    return t
+}
+
+func themeUpMinimalDark() -> ThemeSpec {
+    t = ThemeSpec("up-minimal-dark", "Up Minimal Dark", ThemeMode.Dark)
+    t.bgCanvas = "#09090B"
+    t.bgSubtle = "#111114"
+    t.bgElevated = "#1A1A1F"
+    t.bgActive = "#242429"
+    t.termBg = "#09090B"
+    return t
+}
+
+func themeUpMinimalLight() -> ThemeSpec {
+    t = themeSungminLight()
+    t.id = "up-minimal-light"
+    t.name = "Up Minimal Light"
+    t.bgSubtle = "#F7F7F8"
+    return t
+}
+
+func themeMonochromeInk() -> ThemeSpec {
+    t = ThemeSpec("monochrome-ink", "Monochrome Ink", ThemeMode.Dark)
+    t.ansiPalette = [
+        "#141416", "#D4D4D8", "#E4E4E7", "#A1A1AA",
+        "#F4F4F5", "#C4C4CC", "#D8D8DF", "#F4F4F5",
+        "#52525B", "#E5A0A0", "#F4F4F5", "#D4D4D8",
+        "#FFFFFF", "#E4E4E7", "#ECECF0", "#FFFFFF"
+    ]
+    return t
+}
+
+func themeNordSlate() -> ThemeSpec {
+    t = ThemeSpec("nord-slate", "Nord Slate", ThemeMode.Dark)
+    t.bgCanvas = "#111317"
+    t.bgSubtle = "#181B20"
+    t.bgElevated = "#20242B"
+    t.bgActive = "#2A2F38"
+    t.termBg = "#111317"
+    t.termFg = "#ECEFF4"
+    t.termCursor = "#ECEFF4"
+    return t
+}
+
+class ThemeRegistry {
+    themes: Map<str, ThemeSpec>
+    order: list<str>
+
+    func init() {
+        this.themes = Map<str, ThemeSpec>()
+        this.order = list<str>()
+        this.register(themeSungminDark())
+        this.register(themeSungminLight())
+        this.register(themeUpMinimalDark())
+        this.register(themeUpMinimalLight())
+        this.register(themeMonochromeInk())
+        this.register(themeNordSlate())
+    }
+
+    func register(spec: ThemeSpec) -> nil {
+        if !this.themes.has(spec.id) {
+            this.order.push(spec.id)
+        }
+        this.themes[spec.id] = spec
+    }
+
+    func get(id: str) -> ThemeSpec {
+        if this.themes.has(id) { return this.themes[id] }
+        return themeSungminDark()
+    }
+
+    func has(id: str) -> bool {
+        return this.themes.has(id)
+    }
+
+    func listIds() -> list<str> {
+        return this.order.clone()
+    }
+
+    func loadFromJson(raw: str) -> ThemeSpec? {
+        doc = json.parse(raw)
+        if !doc.isValid() || doc.kind() != "object" { return nil }
+        if !doc.has("id") { return nil }
+        id = doc.get("id").asStr()
+        name = id
+        if doc.has("name") { name = doc.get("name").asStr() }
+        mode = ThemeMode.Dark
+        if doc.has("mode") { mode = doc.get("mode").asStr() }
+        t = ThemeSpec(id, name, mode)
+        if mode == ThemeMode.Light { t = themeSungminLight(); t.id = id; t.name = name }
+        if doc.has("bgCanvas") { t.bgCanvas = doc.get("bgCanvas").asStr() }
+        if doc.has("bgSubtle") { t.bgSubtle = doc.get("bgSubtle").asStr() }
+        if doc.has("bgElevated") { t.bgElevated = doc.get("bgElevated").asStr() }
+        if doc.has("bgActive") { t.bgActive = doc.get("bgActive").asStr() }
+        if doc.has("textPrimary") { t.textPrimary = doc.get("textPrimary").asStr() }
+        if doc.has("textSecondary") { t.textSecondary = doc.get("textSecondary").asStr() }
+        if doc.has("termBg") { t.termBg = doc.get("termBg").asStr() }
+        if doc.has("termFg") { t.termFg = doc.get("termFg").asStr() }
+        this.register(t)
+        return t
+    }
+}
+
+func themeEmitCssVariables(t: ThemeSpec) -> str {
+    q = "\""
+    part1 = "[data-theme=" + q + t.mode + q + "] {\n" + """  --font-sans: 'Gilroy', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 9999px;
+"""
+    part2 = "  --bg-canvas: " + t.bgCanvas + ";\n  --bg-subtle: " + t.bgSubtle + ";\n  --bg-elevated: " + t.bgElevated + ";\n  --bg-active: " + t.bgActive + ";\n"
+    part3 = "  --text-primary: " + t.textPrimary + ";\n  --text-secondary: " + t.textSecondary + ";\n  --text-tertiary: " + t.textTertiary + ";\n"
+    part4 = "  --border-subtle: " + t.borderSubtle + ";\n  --border-focus: " + t.borderFocus + ";\n  --accent: " + t.accent + ";\n  --accent-soft: " + t.accentSoft + ";\n  --accent-contrast: " + t.accentContrast + ";\n"
+    part5 = "  --status-success: " + t.statusSuccess + ";\n  --status-warning: " + t.statusWarning + ";\n  --status-danger: " + t.statusDanger + ";\n  --status-danger-soft: " + t.statusDangerSoft + ";\n  --term-bg: " + t.termBg + ";\n  --term-fg: " + t.termFg + ";\n  --term-cursor: " + t.termCursor + ";\n  --term-selection: " + t.termSelection + ";\n}"
+    return part1 + part2 + part3 + part4 + part5
+}
+
+func designHasEmoji(text: str) -> bool {
+    chs = text.chars()
+    for i in range(len(chs)) {
+        cp = ord(chs[i])
+        if (cp >= 127744 && cp <= 129791) || (cp >= 9728 && cp <= 10175) {
+            return true
+        }
+    }
+    return false
+}
+
+func designIsValidRemixIcon(iconName: str) -> bool {
+    return iconName.startsWith("ri-") && len(iconName) > 3 && !designHasEmoji(iconName)
+}
+
+func designAuditCss(cssText: str) -> list<str> {
+    issues = list<str>()
+    lower = cssText.toLower()
+    if lower.contains("box-shadow:") && !lower.contains("box-shadow: none") {
+        issues.push("forbidden box-shadow detected; flat design requires zero drop shadows")
+    }
+    if lower.contains("drop-shadow(") {
+        issues.push("forbidden filter drop-shadow detected")
+    }
+    if lower.contains("text-shadow:") && !lower.contains("text-shadow: none") {
+        issues.push("forbidden text-shadow detected")
+    }
+    if designHasEmoji(cssText) {
+        issues.push("forbidden emoji character detected in UI source")
+    }
+    return issues
+}

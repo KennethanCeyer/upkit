@@ -1,0 +1,343 @@
+# upkit/src/platform/renderer.up - Flat minimal HTML/CSS/DOM renderer strictly compliant with design-style
+
+import NodeKind, UiNode from core.node
+import ThemeSpec, themeEmitCssVariables from theme.tokens
+
+func htmlEscape(s: str) -> str {
+    out = s.replace("&", "&amp;")
+    out = out.replace("<", "&lt;")
+    out = out.replace(">", "&gt;")
+    out = out.replace("\"", "&quot;")
+    return out
+}
+
+func renderStylesAttr(styles: Map<str, str>) -> str {
+    keys = styles.keys()
+    if len(keys) == 0 { return "" }
+    sb = StrBuf()
+    sb.append(" style=\"")
+    for i in range(len(keys)) {
+        k = keys[i]
+        sb.append(k)
+        sb.append(":")
+        sb.append(htmlEscape(styles[k]))
+        sb.append(";")
+    }
+    sb.append("\"")
+    return sb.str()
+}
+
+func renderAriaAttrs(aria: Map<str, str>) -> str {
+    keys = aria.keys()
+    if len(keys) == 0 { return "" }
+    sb = StrBuf()
+    for i in range(len(keys)) {
+        k = keys[i]
+        sb.append(" ")
+        sb.append(k)
+        sb.append("=\"")
+        sb.append(htmlEscape(aria[k]))
+        sb.append("\"")
+    }
+    return sb.str()
+}
+
+func renderEventAttrs(events: Map<str, str>) -> str {
+    keys = events.keys()
+    if len(keys) == 0 { return "" }
+    sb = StrBuf()
+    for i in range(len(keys)) {
+        k = keys[i]
+        sb.append(" data-on-")
+        sb.append(k)
+        sb.append("=\"")
+        sb.append(htmlEscape(events[k]))
+        sb.append("\"")
+    }
+    return sb.str()
+}
+
+func renderNodeHtml(n: UiNode, sb: StrBuf) -> nil {
+    st = renderStylesAttr(n.styles)
+    ar = renderAriaAttrs(n.aria)
+    ev = renderEventAttrs(n.events)
+    idAttr = " id=\"" + htmlEscape(n.id) + "\""
+
+    if n.kind == NodeKind.Icon {
+        ic = n.getProp("icon", "ri-checkbox-blank-circle-line")
+        sz = n.getProp("size", "16")
+        sb.append("<i" + idAttr + " class=\"" + htmlEscape(ic) + "\" style=\"font-size:" + sz + "px;\"" + ar + "></i>")
+        return
+    }
+    if n.kind == NodeKind.Text {
+        tone = n.getProp("tone", "primary")
+        sb.append("<span" + idAttr + " class=\"upkit-text upkit-tone-" + htmlEscape(tone) + "\"" + st + ar + ">" + htmlEscape(n.text) + "</span>")
+        return
+    }
+    if n.kind == NodeKind.Heading {
+        lvl = n.getProp("level", "2")
+        sb.append("<h" + lvl + idAttr + " class=\"upkit-heading\"" + st + ar + ">" + htmlEscape(n.text) + "</h" + lvl + ">")
+        return
+    }
+    if n.kind == NodeKind.Code {
+        sb.append("<code" + idAttr + " class=\"upkit-code\"" + st + ar + ">" + htmlEscape(n.text) + "</code>")
+        return
+    }
+    if n.kind == NodeKind.Kbd {
+        sb.append("<kbd" + idAttr + " class=\"upkit-kbd\"" + st + ">" + htmlEscape(n.text) + "</kbd>")
+        return
+    }
+    if n.kind == NodeKind.Badge {
+        sb.append("<span" + idAttr + " class=\"upkit-badge\"" + st + ">" + htmlEscape(n.text) + "</span>")
+        return
+    }
+    if n.kind == NodeKind.Divider {
+        ori = n.getProp("orientation", "horizontal")
+        sb.append("<div" + idAttr + " class=\"upkit-divider upkit-divider-" + ori + "\"" + ar + "></div>")
+        return
+    }
+    if n.kind == NodeKind.Spacer {
+        sb.append("<div" + idAttr + " class=\"upkit-spacer\"" + st + "></div>")
+        return
+    }
+    if n.kind == NodeKind.Button {
+        variant = n.getProp("variant", "secondary")
+        sb.append("<button" + idAttr + " type=\"button\" class=\"upkit-btn upkit-btn-" + htmlEscape(variant) + "\"" + st + ar + ev + ">")
+        if n.text != "" { sb.append(htmlEscape(n.text)) }
+        for i in range(len(n.children)) { renderNodeHtml(n.children[i], sb) }
+        sb.append("</button>")
+        return
+    }
+    if n.kind == NodeKind.Input {
+        val = htmlEscape(n.getProp("value", ""))
+        ph = htmlEscape(n.getProp("placeholder", ""))
+        tp = htmlEscape(n.getProp("type", "text"))
+        sb.append("<input" + idAttr + " type=\"" + tp + "\" class=\"upkit-input\" value=\"" + val + "\" placeholder=\"" + ph + "\"" + st + ar + ev + " />")
+        return
+    }
+    if n.kind == NodeKind.Toggle {
+        chk = ""
+        if n.getProp("checked", "false") == "true" { chk = " checked" }
+        sb.append("<label" + idAttr + " class=\"upkit-toggle\"" + ar + ev + "><input type=\"checkbox\"" + chk + " /><span>" + htmlEscape(n.text) + "</span></label>")
+        return
+    }
+    if n.kind == NodeKind.Image {
+        src = htmlEscape(n.getProp("src", ""))
+        alt = htmlEscape(n.getProp("alt", "image"))
+        mw = n.getProp("maxWidth", "420")
+        mh = n.getProp("maxHeight", "260")
+        sb.append("<div" + idAttr + " class=\"upkit-media-card upkit-image-card\"" + ev + "><img src=\"" + src + "\" alt=\"" + alt + "\" style=\"max-width:" + mw + "px;max-height:" + mh + "px;\" /><span class=\"upkit-media-hint\"><i class=\"ri-zoom-in-line\"></i> " + alt + "</span></div>")
+        return
+    }
+    if n.kind == NodeKind.Audio {
+        src = htmlEscape(n.getProp("src", ""))
+        title = htmlEscape(n.getProp("title", "Audio"))
+        sb.append("<div" + idAttr + " class=\"upkit-media-card upkit-audio-card\"><div class=\"upkit-media-meta\"><i class=\"ri-volume-up-line\"></i><span>" + title + "</span></div><audio controls src=\"" + src + "\"></audio></div>")
+        return
+    }
+    if n.kind == NodeKind.Video {
+        src = htmlEscape(n.getProp("src", ""))
+        title = htmlEscape(n.getProp("title", "Video"))
+        sb.append("<div" + idAttr + " class=\"upkit-media-card upkit-video-card\"" + ev + "><div class=\"upkit-media-meta\"><i class=\"ri-film-line\"></i><span>" + title + "</span></div><video controls src=\"" + src + "\"></video></div>")
+        return
+    }
+    if n.kind == NodeKind.Lightbox {
+        if n.getProp("open", "false") != "true" { return }
+        mk = n.getProp("mediaKind", "image")
+        src = htmlEscape(n.getProp("src", ""))
+        cap = htmlEscape(n.getProp("caption", ""))
+        zm = n.getProp("zoom", "100")
+        sb.append("<div" + idAttr + " class=\"upkit-lightbox\" data-zoom=\"" + zm + "\"" + ar + ev + "><div class=\"upkit-lightbox-bar\"><span>" + cap + "</span><span class=\"upkit-mono\">" + zm + "%</span><button type=\"button\" class=\"upkit-btn upkit-btn-icon\" data-on-click=\"lightbox:close\"><i class=\"ri-close-line\"></i></button></div><div class=\"upkit-lightbox-stage\">")
+        if mk == "video" {
+            sb.append("<video controls autoplay src=\"" + src + "\"></video>")
+        } else if mk == "audio" {
+            sb.append("<audio controls autoplay src=\"" + src + "\"></audio>")
+        } else {
+            sb.append("<img src=\"" + src + "\" alt=\"" + cap + "\" style=\"transform:scale(calc(" + zm + " / 100));\" />")
+        }
+        sb.append("</div></div>")
+        return
+    }
+    if n.kind == NodeKind.Canvas {
+        sb.append("<div" + idAttr + " class=\"upkit-canvas\"" + st + ">" + n.getProp("svg", "") + "</div>")
+        return
+    }
+
+    cls = "upkit-" + n.kind
+    extraCls = n.getProp("class", "")
+    if extraCls != "" { cls = cls + " " + extraCls }
+    activeAttr = ""
+    if n.getProp("active", "") == "true" { activeAttr = " data-active=\"true\"" }
+    sb.append("<div" + idAttr + " class=\"" + htmlEscape(cls) + "\"" + activeAttr + st + ar + ev + ">")
+    if n.text != "" { sb.append(htmlEscape(n.text)) }
+    for i in range(len(n.children)) {
+        renderNodeHtml(n.children[i], sb)
+    }
+    sb.append("</div>")
+}
+
+func renderBaseCss(t: ThemeSpec) -> str {
+    varsCss = themeEmitCssVariables(t)
+    return varsCss + """
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  height: 100%;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+.upkit-mono, .upkit-code, .upkit-kbd {
+  font-family: var(--font-mono);
+  font-feature-settings: "tnum";
+}
+.upkit-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.upkit-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.upkit-tab[data-active="true"] {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+.upkit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 6px 12px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  cursor: pointer;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+.upkit-btn-primary {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.upkit-btn-ghost, .upkit-btn-icon {
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 4px 6px;
+}
+.upkit-btn-ghost:hover, .upkit-btn-icon:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+.upkit-input {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  outline: none;
+}
+.upkit-input:focus {
+  border-color: var(--border-focus);
+}
+.upkit-kbd {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+.upkit-media-card {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  margin: var(--space-2) 0;
+}
+.upkit-image-card img {
+  border-radius: 6px;
+  cursor: zoom-in;
+  display: block;
+}
+.upkit-media-hint, .upkit-media-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.upkit-lightbox {
+  position: fixed;
+  inset: 0;
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  z-index: 9999;
+}
+.upkit-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.upkit-lightbox-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  padding: var(--space-6);
+}
+.upkit-divider-horizontal { height: 1px; background: var(--border-subtle); width: 100%; }
+.upkit-divider-vertical { width: 1px; background: var(--border-subtle); height: 100%; }
+"""
+}
+
+func renderDocument(title: str, root: UiNode, theme: ThemeSpec) -> str {
+    body = StrBuf()
+    renderNodeHtml(root, body)
+    css = renderBaseCss(theme)
+    safeTitle = htmlEscape(title)
+    bodyHtml = body.str()
+    q = "\""
+    head = "<!doctype html>\n<html lang=" + q + "en" + q + " data-theme=" + q + theme.mode + q + ">\n<head>\n<meta charset=" + q + "utf-8" + q + " />\n<meta name=" + q + "viewport" + q + " content=" + q + "width=device-width, initial-scale=1" + q + " />\n<title>" + safeTitle + "</title>\n<link rel=" + q + "stylesheet" + q + " href=" + q + "https://cdn.jsdelivr.net/npm/remixicon@4.6.0/fonts/remixicon.css" + q + " />\n<style>" + css + "</style>\n</head>\n<body>\n"
+    scriptTail = """
+<script>
+window.upkit = {
+  send(action, payload) {
+    return fetch('/api/event', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({action: action, payload: payload || ''})
+    }).then(r => r.json()).catch(() => ({}));
+  }
+};
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-on-click]');
+  if (el) window.upkit.send(el.getAttribute('data-on-click'), el.id);
+});
+</script>
+</body>
+</html>"""
+    return head + bodyHtml + scriptTail
+}

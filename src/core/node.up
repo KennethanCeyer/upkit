@@ -1,0 +1,270 @@
+# upkit/src/core/node.up - Retained virtual UI node tree, ARIA metadata, and structural diffing
+
+import json
+
+enum NodeKind {
+    Box = "box"
+    Row = "row"
+    Column = "column"
+    Text = "text"
+    Heading = "heading"
+    Code = "code"
+    Icon = "icon"
+    Button = "button"
+    Input = "input"
+    TextArea = "textarea"
+    Toggle = "toggle"
+    Checkbox = "checkbox"
+    Slider = "slider"
+    Select = "select"
+    Tabs = "tabs"
+    Split = "split"
+    Scroll = "scroll"
+    VirtualList = "virtuallist"
+    Modal = "modal"
+    Drawer = "drawer"
+    Popover = "popover"
+    Menu = "menu"
+    Palette = "palette"
+    Toast = "toast"
+    Table = "table"
+    Tree = "tree"
+    Image = "image"
+    Audio = "audio"
+    Video = "video"
+    Lightbox = "lightbox"
+    Canvas = "canvas"
+    Terminal = "terminal"
+    Divider = "divider"
+    Spacer = "spacer"
+    Badge = "badge"
+    Kbd = "kbd"
+    Progress = "progress"
+}
+
+enum PatchOp {
+    Replace = "replace"
+    UpdateProps = "updateProps"
+    UpdateStyles = "updateStyles"
+    UpdateText = "updateText"
+    InsertChild = "insertChild"
+    RemoveChild = "removeChild"
+}
+
+class UiPatch {
+    op: str
+    targetId: str
+    key: str
+    value: str
+    index: int
+
+    func init(op: str, targetId: str, key: str, value: str, index: int) {
+        this.op = op
+        this.targetId = targetId
+        this.key = key
+        this.value = value
+        this.index = index
+    }
+}
+
+class UiNode {
+    id: str
+    kind: str
+    nodeKey: str
+    text: str
+    props: Map<str, str>
+    styles: Map<str, str>
+    aria: Map<str, str>
+    events: Map<str, str>
+    children: list<UiNode>
+
+    func init(id: str, kind: str) {
+        this.id = id
+        this.kind = kind
+        this.nodeKey = id
+        this.text = ""
+        this.props = Map<str, str>()
+        this.styles = Map<str, str>()
+        this.aria = Map<str, str>()
+        this.events = Map<str, str>()
+        this.children = list<UiNode>()
+    }
+
+    func setKey(k: str) -> UiNode {
+        this.nodeKey = k
+        return this
+    }
+
+    func setText(t: str) -> UiNode {
+        this.text = t
+        return this
+    }
+
+    func setProp(k: str, v: str) -> UiNode {
+        this.props[k] = v
+        return this
+    }
+
+    func getProp(k: str, fallback: str) -> str {
+        if this.props.has(k) { return this.props[k] }
+        return fallback
+    }
+
+    func setStyle(k: str, v: str) -> UiNode {
+        this.styles[k] = v
+        return this
+    }
+
+    func setAria(k: str, v: str) -> UiNode {
+        this.aria[k] = v
+        return this
+    }
+
+    func onEvent(eventName: str, actionId: str) -> UiNode {
+        this.events[eventName] = actionId
+        return this
+    }
+
+    func addChild(child: UiNode) -> UiNode {
+        this.children.push(child)
+        return this
+    }
+
+    func childCount() -> int {
+        return len(this.children)
+    }
+}
+
+func uiCountNodes(root: UiNode) -> int {
+    total = 1
+    for i in range(len(root.children)) {
+        total += uiCountNodes(root.children[i])
+    }
+    return total
+}
+
+func uiFindById(root: UiNode, targetId: str) -> UiNode? {
+    if root.id == targetId { return root }
+    for i in range(len(root.children)) {
+        found = uiFindById(root.children[i], targetId)
+        if !isNil(found) { return found }
+    }
+    return nil
+}
+
+func uiFindIdsByRole(root: UiNode, role: str, out: list<str>) -> nil {
+    if root.aria.has("role") && root.aria["role"] == role {
+        out.push(root.id)
+    }
+    for i in range(len(root.children)) {
+        uiFindIdsByRole(root.children[i], role, out)
+    }
+}
+
+func uiCollectText(root: UiNode, acc: StrBuf) -> nil {
+    if root.text != "" {
+        if len(acc.str()) > 0 { acc.append(" ") }
+        acc.append(root.text)
+    }
+    for i in range(len(root.children)) {
+        uiCollectText(root.children[i], acc)
+    }
+}
+
+func uiDiffMaps(op: str, targetId: str, oldMap: Map<str, str>, newMap: Map<str, str>, patches: list<UiPatch>) -> nil {
+    newKeys = newMap.keys()
+    for i in range(len(newKeys)) {
+        k = newKeys[i]
+        nv = newMap[k]
+        if !oldMap.has(k) || oldMap[k] != nv {
+            patches.push(UiPatch(op, targetId, k, nv, -1))
+        }
+    }
+    oldKeys = oldMap.keys()
+    for i in range(len(oldKeys)) {
+        k = oldKeys[i]
+        if !newMap.has(k) {
+            patches.push(UiPatch(op, targetId, k, "", -1))
+        }
+    }
+}
+
+func uiDiffNodes(prev: UiNode, next: UiNode, patches: list<UiPatch>) -> nil {
+    if prev.kind != next.kind || prev.nodeKey != next.nodeKey {
+        patches.push(UiPatch(PatchOp.Replace, prev.id, next.kind, next.id, -1))
+        return
+    }
+    if prev.text != next.text {
+        patches.push(UiPatch(PatchOp.UpdateText, next.id, "text", next.text, -1))
+    }
+    uiDiffMaps(PatchOp.UpdateProps, next.id, prev.props, next.props, patches)
+    uiDiffMaps(PatchOp.UpdateStyles, next.id, prev.styles, next.styles, patches)
+
+    minLen = min(len(prev.children), len(next.children))
+    for i in range(minLen) {
+        uiDiffNodes(prev.children[i], next.children[i], patches)
+    }
+    if len(next.children) > minLen {
+        for i in range(minLen, len(next.children)) {
+            patches.push(UiPatch(PatchOp.InsertChild, next.id, next.children[i].id, next.children[i].kind, i))
+        }
+    }
+    if len(prev.children) > minLen {
+        for i in range(minLen, len(prev.children)) {
+            patches.push(UiPatch(PatchOp.RemoveChild, prev.id, prev.children[i].id, "", i))
+        }
+    }
+}
+
+func uiDiffTrees(prev: UiNode, next: UiNode) -> list<UiPatch> {
+    patches = list<UiPatch>()
+    uiDiffNodes(prev, next, patches)
+    return patches
+}
+
+func uiNodeToJson(node: UiNode) -> Json {
+    obj = json.object()
+    obj.setStr("id", node.id)
+    obj.setStr("kind", node.kind)
+    obj.setStr("key", node.nodeKey)
+    if node.text != "" { obj.setStr("text", node.text) }
+
+    pObj = json.object()
+    pKeys = node.props.keys()
+    for i in range(len(pKeys)) {
+        k = pKeys[i]
+        pObj.setStr(k, node.props[k])
+    }
+    obj.set("props", pObj)
+
+    sObj = json.object()
+    sKeys = node.styles.keys()
+    for i in range(len(sKeys)) {
+        k = sKeys[i]
+        sObj.setStr(k, node.styles[k])
+    }
+    obj.set("styles", sObj)
+
+    aObj = json.object()
+    aKeys = node.aria.keys()
+    for i in range(len(aKeys)) {
+        k = aKeys[i]
+        aObj.setStr(k, node.aria[k])
+    }
+    obj.set("aria", aObj)
+
+    eObj = json.object()
+    eKeys = node.events.keys()
+    for i in range(len(eKeys)) {
+        k = eKeys[i]
+        eObj.setStr(k, node.events[k])
+    }
+    obj.set("events", eObj)
+
+    kids = json.array()
+    for i in range(len(node.children)) {
+        kids.push(uiNodeToJson(node.children[i]))
+    }
+    obj.set("children", kids)
+    return obj
+}

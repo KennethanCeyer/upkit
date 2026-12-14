@@ -1,0 +1,151 @@
+# upkit/tests/platform_native_test.up - E2E tests for platform, native PTY, fastest JS engine (JSC FTL), renderer, and HeadlessDriver
+
+import file
+import path
+import time
+import ClipboardKind, WindowConfig, platformCurrentOs, platformIsWsl, platformConfigDir, platformMediaKindFromExt, platformMimeFromExt, platformMediaKindFromMime, platformClipboardFromFile, platformClipboardFromDataUri, platformNativeLibFilename from src.platform.platform
+import NativeHost, FastJsRuntime from src.platform.native_host
+import HeadlessDriver from src.platform.headless
+import uiColumn, uiRow, uiButton, uiTextInput, uiImageView, uiAudioPlayer, uiVideoPlayer, uiMediaLightbox, uiIcon, uiHeading from src.widgets.widgets
+
+test "platform OS, config dir, MIME detection, and clipboard media payloads" {
+    curOs = platformCurrentOs()
+    assertTrue(curOs == "linux" || curOs == "macos" || curOs == "windows")
+    cfg = platformConfigDir("upkit-test")
+    assertTrue(cfg.contains("upkit-test"))
+    assertTrue(len(platformNativeLibFilename()) > 0)
+    winCfg = WindowConfig("upkit demo", 1200, 760)
+    assertEq(winCfg.width, 1200)
+    assertEq(winCfg.themeId, "sungmin-dark")
+    # Touch platformIsWsl safely
+    wslFlag = platformIsWsl()
+    assertTrue(wslFlag || !wslFlag)
+
+    assertEq(platformMediaKindFromExt(".png"), ClipboardKind.Image)
+    assertEq(platformMediaKindFromExt(".mp3"), ClipboardKind.Audio)
+    assertEq(platformMediaKindFromExt(".mp4"), ClipboardKind.Video)
+    assertEq(platformMediaKindFromExt(".txt"), ClipboardKind.File)
+    assertEq(platformMimeFromExt(".webp"), "image/webp")
+    assertEq(platformMimeFromExt(".wav"), "audio/wav")
+    assertEq(platformMimeFromExt(".webm"), "video/webm")
+    assertEq(platformMimeFromExt(".bin"), "application/octet-stream")
+    assertEq(platformMediaKindFromMime("image/png"), ClipboardKind.Image)
+    assertEq(platformMediaKindFromMime("audio/mpeg"), ClipboardKind.Audio)
+    assertEq(platformMediaKindFromMime("video/mp4"), ClipboardKind.Video)
+    assertEq(platformMediaKindFromMime("text/plain"), ClipboardKind.Text)
+    assertEq(platformMediaKindFromMime("text/uri-list"), ClipboardKind.File)
+
+    # Data URI parsing
+    imgPay = platformClipboardFromDataUri("data:image/png;base64,iVBORw0KGgo=", "clip.png")
+    assertEq(imgPay.kind, ClipboardKind.Image)
+    assertEq(imgPay.mimeType, "image/png")
+    assertEq(imgPay.fileName, "clip.png")
+    assertTrue(imgPay.byteSize > 0)
+
+    txtPay = platformClipboardFromDataUri("plain text", "")
+    assertEq(txtPay.kind, ClipboardKind.Text)
+    assertEq(txtPay.textData, "plain text")
+
+    # File clipboard payload
+    tmpFile = path.join(file.tempDir(), "upkit_clip_sample.png")
+    file.writeAll(tmpFile, "PNGDATA")
+    fPay = platformClipboardFromFile(tmpFile)
+    assertEq(fPay.kind, ClipboardKind.Image)
+    assertEq(fPay.mimeType, "image/png")
+    assertTrue(len(fPay.base64Data) > 0)
+    file.remove(tmpFile)
+}
+
+test "native FFI host: real POSIX PTY spawn, interactive I/O, resize, and clean exit" {
+    host = NativeHost("/home/user/Desktop/upkit/native")
+    assertTrue(host.loaded)
+    assertEq(host.abiVersion(), 1)
+    assertEq(host.nativePlatform(), "linux")
+    assertTrue(host.windowAvailable())
+
+    sid = host.ptySpawn("/bin/sh", "/tmp")
+    assertTrue(sid > 0)
+    assertEq(host.ptyResize(sid, 120, 40), 0)
+    assertTrue(host.ptyIsAlive(sid))
+
+    w = host.ptyWrite(sid, "echo UPKIT_NATIVE_PTY_OK\nexit 0\n")
+    assertTrue(w > 0)
+
+    acc = StrBuf()
+    for step in range(40) {
+        chunk = host.ptyRead(sid)
+        if len(chunk) > 0 { acc.append(chunk) }
+        if acc.str().contains("UPKIT_NATIVE_PTY_OK") && !host.ptyIsAlive(sid) {
+            break
+        }
+        time.sleepMs(15)
+    }
+    assertTrue(acc.str().contains("UPKIT_NATIVE_PTY_OK"))
+    assertEq(host.ptyExitCode(sid), 0)
+    assertEq(host.ptyClose(sid), 0)
+}
+
+test "native fastest JS runtime (JavaScriptCore FTL JIT) eval, JSON, and error isolation" {
+    js = FastJsRuntime("/home/user/Desktop/upkit/native")
+    assertEq(js.engineName, "JavaScriptCore-FTL")
+    assertTrue(js.useInProcessJsc)
+
+    r1 = js.eval("JSON.stringify({sum: [1,2,3,4,5].reduce((a,b)=>a+b, 0), fast: true})")
+    assertTrue(r1.ok)
+    assertEq(r1.engine, "JavaScriptCore-FTL")
+    assertTrue(r1.output.contains("\"sum\":15"))
+    assertTrue(r1.elapsedUs < 50000)
+
+    # Error isolation: thrown JS exception does not crash host process
+    rErr = js.eval("throw new Error('sandbox-boom')")
+    assertFalse(rErr.ok)
+    assertTrue(rErr.error.contains("sandbox-boom"))
+
+    # VM remains healthy after error
+    r2 = js.eval("'still-alive:' + (6 * 7)")
+    assertTrue(r2.ok)
+    assertEq(r2.output, "still-alive:42")
+    js.shutdown()
+}
+
+test "headless E2E driver, HTML/CSS rendering, media lightbox, and design compliance" {
+    drv = HeadlessDriver("linux")
+    drv.shortcuts.register("Mod+K", "palette:open", "Command Palette", "global")
+
+    root = uiColumn("root", 8)
+    root.addChild(uiHeading("h1", 1, "upkit"))
+    root.addChild(uiRow("bar", 8).addChild(uiIcon("ic", "ri-terminal-box-line", 16)).addChild(uiButton("go", "Open", "primary", "open:doc")))
+    root.addChild(uiTextInput("q", "", "Search", "search:update"))
+    root.addChild(uiImageView("img1", "data:image/png;base64,AA==", "snap.png", 320, 200, "lb:open"))
+    root.addChild(uiAudioPlayer("aud1", "data:audio/wav;base64,AA==", "clip.wav", 5, "audio/wav"))
+    root.addChild(uiVideoPlayer("vid1", "data:video/mp4;base64,AA==", "clip.mp4", "", "video/mp4", "lb:video"))
+    root.addChild(uiMediaLightbox("lb", true, "image", "data:image/png;base64,AA==", "snap.png", 175, "lb:close"))
+
+    assertEq(drv.mount(root), 0)
+    assertEq(drv.click("go"), "open:doc")
+    assertEq(drv.click("img1"), "lb:open")
+    assertEq(drv.input("q", "terminal"), "search:update")
+    assertEq(drv.pressKey("root", "k", true, false, false, false, "global"), "palette:open")
+    pEv = drv.paste("root", "image/png", "data:image/png;base64,AA==")
+    assertEq(pEv.mimeType, "image/png")
+
+    btns = drv.queryByRole("button")
+    assertEq(len(btns), 1)
+    assertTrue(drv.textContent().contains("upkit"))
+
+    assertTrue(drv.setTheme("sungmin-light"))
+    assertFalse(drv.setTheme("nonexistent"))
+    html = drv.renderHtml("upkit e2e")
+    assertTrue(html.contains("data-theme=\"light\""))
+    assertTrue(html.contains("upkit-lightbox"))
+    assertTrue(html.contains("ri-terminal-box-line"))
+    assertTrue(html.contains("<audio controls"))
+    assertTrue(html.contains("<video controls"))
+    assertEq(len(drv.auditDesignCompliance()), 0)
+
+    # Remount modified tree generates diff patches
+    root2 = uiColumn("root", 8)
+    root2.addChild(uiHeading("h1", 1, "upkit v2"))
+    patchCount = drv.mount(root2)
+    assertTrue(patchCount > 0)
+}

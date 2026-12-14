@@ -1,0 +1,229 @@
+# upkit/src/core/router.up - Multi-view navigation router, focus manager, i18n, and animation curves
+
+class RouteMatch {
+    pattern: str
+    path: str
+    matched: bool
+    params: Map<str, str>
+
+    func init(pattern: str, path: str, matched: bool) {
+        this.pattern = pattern
+        this.path = path
+        this.matched = matched
+        this.params = Map<str, str>()
+    }
+}
+
+func routeMatchPattern(pattern: str, path: str) -> RouteMatch {
+    pSegs = pattern.split("/")
+    aSegs = path.split("/")
+    res = RouteMatch(pattern, path, false)
+    if len(pSegs) != len(aSegs) { return res }
+    for i in range(len(pSegs)) {
+        ps = pSegs[i]
+        asg = aSegs[i]
+        if ps.startsWith(":") {
+            pname = ps.readN(1, len(ps) - 1).toStr()
+            res.params[pname] = asg
+        } else if ps != asg {
+            return res
+        }
+    }
+    res.matched = true
+    return res
+}
+
+class Router {
+    routes: list<str>
+    history: list<str>
+    cursor: int
+
+    func init(initialPath: str) {
+        this.routes = list<str>()
+        this.history = list<str>()
+        this.history.push(initialPath)
+        this.cursor = 0
+    }
+
+    func register(pattern: str) -> nil {
+        this.routes.push(pattern)
+    }
+
+    func currentPath() -> str {
+        return this.history[this.cursor]
+    }
+
+    func navigate(path: str) -> RouteMatch {
+        while len(this.history) > this.cursor + 1 {
+            this.history.pop()
+        }
+        this.history.push(path)
+        this.cursor = len(this.history) - 1
+        return this.resolve(path)
+    }
+
+    func replace(path: str) -> RouteMatch {
+        this.history[this.cursor] = path
+        return this.resolve(path)
+    }
+
+    func canBack() -> bool { return this.cursor > 0 }
+    func canForward() -> bool { return this.cursor + 1 < len(this.history) }
+
+    func back() -> str {
+        if this.canBack() { this.cursor -= 1 }
+        return this.currentPath()
+    }
+
+    func forward() -> str {
+        if this.canForward() { this.cursor += 1 }
+        return this.currentPath()
+    }
+
+    func resolve(path: str) -> RouteMatch {
+        for i in range(len(this.routes)) {
+            m = routeMatchPattern(this.routes[i], path)
+            if m.matched { return m }
+        }
+        return RouteMatch("", path, false)
+    }
+}
+
+class FocusManager {
+    order: list<str>
+    focusedId: str
+    trapStack: list<list<str>>
+
+    func init() {
+        this.order = list<str>()
+        this.focusedId = ""
+        this.trapStack = list<list<str>>()
+    }
+
+    func setOrder(ids: list<str>) -> nil {
+        this.order = ids.clone()
+        if this.focusedId == "" && len(this.order) > 0 {
+            this.focusedId = this.order[0]
+        }
+    }
+
+    func activeList() -> list<str> {
+        if len(this.trapStack) > 0 {
+            return this.trapStack[len(this.trapStack) - 1]
+        }
+        return this.order
+    }
+
+    func focus(id: str) -> bool {
+        ls = this.activeList()
+        for i in range(len(ls)) {
+            if ls[i] == id {
+                this.focusedId = id
+                return true
+            }
+        }
+        return false
+    }
+
+    func focusNext() -> str {
+        ls = this.activeList()
+        n = len(ls)
+        if n == 0 { return "" }
+        idx = -1
+        for i in range(n) {
+            if ls[i] == this.focusedId { idx = i }
+        }
+        nextIdx = (idx + 1) % n
+        this.focusedId = ls[nextIdx]
+        return this.focusedId
+    }
+
+    func focusPrev() -> str {
+        ls = this.activeList()
+        n = len(ls)
+        if n == 0 { return "" }
+        idx = 0
+        for i in range(n) {
+            if ls[i] == this.focusedId { idx = i }
+        }
+        prevIdx = (idx - 1 + n) % n
+        this.focusedId = ls[prevIdx]
+        return this.focusedId
+    }
+
+    func pushTrap(ids: list<str>) -> nil {
+        this.trapStack.push(ids.clone())
+        if len(ids) > 0 { this.focusedId = ids[0] }
+    }
+
+    func popTrap() -> nil {
+        if len(this.trapStack) > 0 {
+            this.trapStack.pop()
+        }
+        ls = this.activeList()
+        if len(ls) > 0 { this.focusedId = ls[0] }
+    }
+}
+
+class I18nCatalog {
+    locale: str
+    fallbackLocale: str
+    messages: Map<str, str>
+
+    func init(locale: str, fallbackLocale: str) {
+        this.locale = locale
+        this.fallbackLocale = fallbackLocale
+        this.messages = Map<str, str>()
+    }
+
+    func setLocale(locale: str) -> nil {
+        this.locale = locale
+    }
+
+    func define(locale: str, key: str, text: str) -> nil {
+        this.messages[locale + "|" + key] = text
+    }
+
+    func translate(key: str, params: Map<str, str>) -> str {
+        k1 = this.locale + "|" + key
+        k2 = this.fallbackLocale + "|" + key
+        raw = key
+        if this.messages.has(k1) {
+            raw = this.messages[k1]
+        } else if this.messages.has(k2) {
+            raw = this.messages[k2]
+        }
+        pkeys = params.keys()
+        out = raw
+        for i in range(len(pkeys)) {
+            pk = pkeys[i]
+            out = out.replace("{" + pk + "}", params[pk])
+        }
+        return out
+    }
+}
+
+func easeLinear(t: float) -> float {
+    return clamp(t, 0.0, 1.0)
+}
+
+func easeOutCubic(t: float) -> float {
+    u = 1.0 - clamp(t, 0.0, 1.0)
+    return 1.0 - (u * u * u)
+}
+
+func easeInOutQuart(t: float) -> float {
+    c = clamp(t, 0.0, 1.0)
+    if c < 0.5 { return 8.0 * c * c * c * c }
+    u = -2.0 * c + 2.0
+    return 1.0 - (u * u * u * u) / 2.0
+}
+
+func tweenSample(fromVal: float, toVal: float, progress: float, reducedMotion: bool) -> float {
+    if reducedMotion {
+        if progress >= 0.5 { return toVal }
+        return fromVal
+    }
+    e = easeOutCubic(progress)
+    return fromVal + (toVal - fromVal) * e
+}

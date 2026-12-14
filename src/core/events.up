@@ -1,0 +1,180 @@
+# upkit/src/core/events.up - Cross-platform input events, clipboard payloads, and shortcut registry
+
+enum EventKind {
+    Click = "click"
+    DoubleClick = "dblclick"
+    ContextMenu = "contextmenu"
+    Input = "input"
+    Change = "change"
+    Submit = "submit"
+    KeyDown = "keydown"
+    KeyUp = "keyup"
+    MouseDown = "mousedown"
+    MouseMove = "mousemove"
+    MouseUp = "mouseup"
+    Wheel = "wheel"
+    Paste = "paste"
+    Drop = "drop"
+    Resize = "resize"
+    Focus = "focus"
+    Blur = "blur"
+    Custom = "custom"
+}
+
+class UiEvent {
+    kind: str
+    targetId: str
+    actionId: str
+    value: str
+    key: str
+    ctrl: bool
+    meta: bool
+    alt: bool
+    shift: bool
+    x: float
+    y: float
+    mimeType: str
+
+    func init(kind: str, targetId: str, actionId: str, value: str) {
+        this.kind = kind
+        this.targetId = targetId
+        this.actionId = actionId
+        this.value = value
+        this.key = ""
+        this.ctrl = false
+        this.meta = false
+        this.alt = false
+        this.shift = false
+        this.x = 0.0
+        this.y = 0.0
+        this.mimeType = "text/plain"
+    }
+}
+
+func makeKeyEvent(targetId: str, key: str, ctrl: bool, meta: bool, alt: bool, shift: bool) -> UiEvent {
+    ev = UiEvent(EventKind.KeyDown, targetId, "", "")
+    ev.key = key
+    ev.ctrl = ctrl
+    ev.meta = meta
+    ev.alt = alt
+    ev.shift = shift
+    return ev
+}
+
+func makePasteEvent(targetId: str, mimeType: str, payload: str) -> UiEvent {
+    ev = UiEvent(EventKind.Paste, targetId, "paste", payload)
+    ev.mimeType = mimeType
+    return ev
+}
+
+class ShortcutBinding {
+    chord: str
+    actionId: str
+    description: str
+    scope: str
+
+    func init(chord: str, actionId: str, description: str, scope: str) {
+        this.chord = chord
+        this.actionId = actionId
+        this.description = description
+        this.scope = scope
+    }
+}
+
+func shortcutNormalizeChord(raw: str, platformName: str) -> str {
+    parts = raw.split("+")
+    hasCtrl = false
+    hasMeta = false
+    hasAlt = false
+    hasShift = false
+    mainKey = ""
+    isMac = platformName == "macos" || platformName == "darwin"
+
+    for i in range(len(parts)) {
+        tok = parts[i].trim().toLower()
+        if tok == "" { continue }
+        if tok == "mod" || tok == "cmdorctrl" {
+            if isMac { hasMeta = true } else { hasCtrl = true }
+        } else if tok == "ctrl" || tok == "control" {
+            hasCtrl = true
+        } else if tok == "meta" || tok == "cmd" || tok == "super" {
+            hasMeta = true
+        } else if tok == "alt" || tok == "option" {
+            hasAlt = true
+        } else if tok == "shift" {
+            hasShift = true
+        } else {
+            mainKey = tok
+        }
+    }
+
+    sb = StrBuf()
+    if hasCtrl { sb.append("ctrl+") }
+    if hasMeta { sb.append("meta+") }
+    if hasAlt { sb.append("alt+") }
+    if hasShift { sb.append("shift+") }
+    sb.append(mainKey)
+    return sb.str()
+}
+
+func shortcutFromKeyEvent(ev: UiEvent) -> str {
+    sb = StrBuf()
+    if ev.ctrl { sb.append("ctrl+") }
+    if ev.meta { sb.append("meta+") }
+    if ev.alt { sb.append("alt+") }
+    if ev.shift { sb.append("shift+") }
+    sb.append(ev.key.trim().toLower())
+    return sb.str()
+}
+
+class ShortcutRegistry {
+    platformName: str
+    bindings: list<ShortcutBinding>
+    lookup: Map<str, str>
+
+    func init(platformName: str) {
+        this.platformName = platformName
+        this.bindings = list<ShortcutBinding>()
+        this.lookup = Map<str, str>()
+    }
+
+    func register(chord: str, actionId: str, description: str, scope: str) -> nil {
+        norm = shortcutNormalizeChord(chord, this.platformName)
+        key = scope + "|" + norm
+        this.lookup[key] = actionId
+        this.bindings.push(ShortcutBinding(norm, actionId, description, scope))
+    }
+
+    func resolve(ev: UiEvent, activeScope: str) -> str {
+        norm = shortcutFromKeyEvent(ev)
+        scopedKey = activeScope + "|" + norm
+        if this.lookup.has(scopedKey) { return this.lookup[scopedKey] }
+        globalKey = "global|" + norm
+        if this.lookup.has(globalKey) { return this.lookup[globalKey] }
+        return ""
+    }
+
+    func displayChord(raw: str) -> str {
+        isMac = this.platformName == "macos" || this.platformName == "darwin"
+        parts = raw.split("+")
+        out = list<str>()
+        for i in range(len(parts)) {
+            t = parts[i].trim()
+            tl = t.toLower()
+            if tl == "mod" || tl == "cmdorctrl" {
+                if isMac { out.push("Cmd") } else { out.push("Ctrl") }
+            } else if tl == "shift" {
+                out.push("Shift")
+            } else if tl == "alt" || tl == "option" {
+                if isMac { out.push("Opt") } else { out.push("Alt") }
+            } else if tl == "ctrl" {
+                out.push("Ctrl")
+            } else if tl == "meta" || tl == "cmd" {
+                out.push("Cmd")
+            } else {
+                out.push(t.toUpper())
+            }
+        }
+        return out.join("+")
+    }
+}
