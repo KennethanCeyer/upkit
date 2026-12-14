@@ -1,77 +1,225 @@
 <p align="center">
-  <img src="./docs/assets/logo_dark.svg#gh-dark-mode-only" width="360" alt="upkit logo" />
-  <img src="./docs/assets/logo_light.svg#gh-light-mode-only" width="360" alt="upkit logo" />
+  <img src="./docs/assets/logo_dark.svg#gh-dark-mode-only" width="440" alt="upkit logo" />
+  <img src="./docs/assets/logo_light.svg#gh-light-mode-only" width="440" alt="upkit logo" />
 </p>
 
 <p align="center">
-  A cross-platform GUI toolkit written in <code>up</code> for Windows, Linux, and macOS.
+  A cross-platform GUI toolkit written in <code>up</code> for building desktop applications on Windows, Linux, and macOS.
 </p>
 
-`upkit` provides a unified component tree, reactive state store, layout engine, theme system, rich media widgets, native PTY bridge, and embedded JavaScript runtime for Windows, Linux, and macOS.
+`upkit` gives `up` developers everything needed to build responsive desktop applications from a single codebase. It combines declarative widgets, reactive state management, layout geometry, 88 built-in Light and Dark themes, rich media viewers, native OS pseudo-terminals, an embedded JavaScript engine, and a headless test driver. Because `upkit` follows `up`'s lexical scope memory model, widget trees, layout buffers, and native bridge resources are freed deterministically without garbage collection pauses.
 
-Because `upkit` follows `up`'s lexical scope memory model, widget trees, layout allocations, and native bridge handles are reclaimed deterministically with zero garbage collection pauses and zero reference counting overhead.
-
-## Core Modules
-
-`upkit` is organized into five cohesive layers that can be composed or tested independently.
-
-- **Core Engine (`src/core/`)**: Virtual UI tree (`UiNode`), structural diffing (`uiDiffTrees`), batched reactive state with undo/redo (`StateStore`, `HistoryStack`), Flexbox, Grid, recursive split panes, and virtual scroll windowing (`layout.up`), cross-platform `Mod` shortcut normalization (`ShortcutRegistry`), URL routing, focus traps, localization (`I18nCatalog`), and easing curves.
-- **Design System & Themes (`src/theme/`)**: Flat monochrome Light and Dark tokens with zero drop shadows, 4px spacing rhythm, `Gilroy` + `Pretendard` + `Roboto Mono` typography, and Remix Icons (`ri-*`) enforcement. Ships 88 built-in themes (`Mono Dark/Light`, `Up Minimal Dark/Light`, `Monochrome Ink`, `Nord Slate`, `Brogrammer`, `Dracula`, `Tokyo Night`, `One Dark/Light`, `Catppuccin Mocha/Macchiato/Frappe/Latte`, `Solarized Dark/Light`, `Gruvbox Dark/Light`, `Monokai Pro/Classic/Soda`, `GitHub Dark/Dimmed/HC/Light`, `Nord`, `Ayu Dark/Mirage/Light`, `Rose Pine/Moon/Dawn`, `Kanagawa/Dragon/Lotus`, `Everforest`, `Night Owl`, `Cobalt2`, `Material Ocean/Darker`, `SynthWave 84`, `Palenight`, `Horizon Dark`, `Vesper`, `Oxocarbon Dark`, `Poimandres`, `Flexoki`, `Alabaster`, `PaperColor`, `Cyberdream`, `Campbell`, `Ubuntu`, `Zenburn`, `Tomorrow Night`, `Snazzy`, `Cyberpunk`, and more), full `.colortheme` file import/export, JSON theme loading, and static CSS/UI compliance auditing (`designAuditCss`).
-- **Widget Library (`src/widgets/`)**: 40+ declarative widgets including layout primitives, form controls with validators, tabs, recursive split views, modals, slide-over drawers, fuzzy-search command palettes, tables, inline image zoom lightboxes, audio and video players, and SVG `Canvas2D`.
-- **Cross-Platform Native Host (`native/`, `src/platform/`)**: Compiles `native/upkit_native.c` with `zig cc` and zero external GUI or JS headers. Exposes POSIX `forkpty` (Linux/macOS) and Win32 `CreatePseudoConsole` ConPTY (Windows), in-process JavaScriptCore FTL JIT (with V8 fallback), and native WebView hosting (GTK3/WebKit2GTK on Linux, AppKit/WKWebView on macOS, Win32/WebView2 on Windows) through `up`'s `alwaysinline` `dynlib` FFI (~1.96 ns per call).
-- **Headless E2E Driver (`src/platform/headless.up`)**: Mounts UI trees, computes patches, simulates clicks, inputs, shortcuts, and clipboard media pastes, queries ARIA roles, renders Light/Dark HTML, and runs static design-style compliance audits without requiring a display server.
+The sections below walk through installing the native bridge, writing your first screens with representative code snippets, and seeing how a full desktop application uses `upkit` in practice.
 
 ## Installation
 
-Install the prebuilt native runtime bridge (`libupkit_native`) into `~/.local/lib/upkit` in one command with `curl` or `wget` (requires `zig` and `git`):
+Getting started with `upkit` takes two steps: installing the native runtime library on your machine and declaring `upkit` in your project manifest.
+
+### 1. Install the Native Runtime Bridge
+
+Install the prebuilt native bridge library (`libupkit_native.so` on Linux, `libupkit_native.dylib` on macOS, or `upkit_native.dll` on Windows) into `~/.local/lib/upkit` with one command. Building the bridge requires `zig` and `git`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upkit/main/install.sh | sh
 ```
 
-With `wget`:
+If you prefer `wget`, run the same installer with:
 
 ```bash
 wget -qO- https://raw.githubusercontent.com/KennethanCeyer/upkit/main/install.sh | sh
 ```
 
-To use `upkit` as a dependency in another `up` project, clone `upkit` beside your repository and declare it in `upkg.toml`:
+### 2. Add `upkit` to Your Project
+
+Clone `upkit` next to your application repository and add it under `[dependencies]` in your `upkg.toml` file:
 
 ```toml
 [dependencies]
 upkit = "../upkit"
 ```
 
-Then import modules directly from `upkit`:
+### 3. Run the Bundled Showcase and Tests
 
-```up
-import UiNode from upkit.core.node
-import ThemeRegistry from upkit.theme.tokens
-import uiColumn, uiHeading, uiButton from upkit.widgets.widgets
-```
-
-## Quick Start
-
-Clone the repository, build the native bridge library, run the test suite, lint the codebase, and run the showcase example:
+To verify your local setup right away, clone `upkit`, compile the native bridge, run the test suite, and launch the showcase example:
 
 ```bash
 git clone https://github.com/KennethanCeyer/upkit.git
 cd upkit
 ./native/build_native.sh
 up test tests/
-up lint src/ tests/ examples/
 up run examples/showcase_app.up
 ```
 
+With the library installed and verified, you can start assembling screens, state, and native integrations in your own `up` files.
+
+## Usage Guide
+
+Each example below shows a common task using `upkit`'s public modules. You can copy these patterns directly into your application and combine them as your interface grows.
+
+### Build a Screen with Tabs and Split Panes
+
+Construct your interface by composing widget builders into a `UiNode` tree. Every builder assigns accessibility roles and validates Remix Icon (`ri-*`) names automatically.
+
+```up
+import TabSpec, uiColumn, uiRow, uiHeading, uiText, uiButton, uiTabBar, uiSplitView from upkit.widgets.widgets
+import HeadlessDriver from upkit.platform.headless
+
+func main() {
+    tabs = [
+        TabSpec("overview", "Overview", "ri-layout-grid-line", false),
+        TabSpec("logs", "Logs", "ri-terminal-box-line", true)
+    ]
+
+    leftPane = uiColumn("left", 8)
+    leftPane.addChild(uiHeading("title", 2, "Workspace"))
+    leftPane.addChild(uiText("subtitle", "Cross-platform desktop UI in up.", "secondary"))
+    leftPane.addChild(
+        uiRow("actions", 8)
+            .addChild(uiButton("runBtn", "Run Task", "primary", "task:run"))
+            .addChild(uiButton("themeBtn", "Switch Theme", "secondary", "theme:toggle"))
+    )
+
+    rightPane = uiColumn("right", 8)
+    rightPane.addChild(uiHeading("outputTitle", 3, "Output"))
+    rightPane.addChild(uiText("outputBody", "Ready.", "secondary"))
+
+    root = uiColumn("root", 0)
+    root.addChild(uiTabBar("tabs", tabs, "overview", "tab:select", "tab:close"))
+    root.addChild(uiSplitView("split", "horizontal", 0.45, leftPane, rightPane))
+
+    drv = HeadlessDriver("linux")
+    drv.mount(root)
+    html = drv.renderHtml("Workspace")
+    print("Rendered HTML bytes:", len(html))
+}
+```
+
+### Manage Reactive State and Themes
+
+Store UI state in `StateStore` and batch related updates so listeners only fire once per change. Pair it with `ThemeRegistry` to switch across 88 built-in themes or load custom `.colortheme` files from disk.
+
+```up
+import StateStore, HistoryStack from upkit.core.reactive
+import ThemeRegistry, themeEmitCssVariables from upkit.theme.tokens
+
+func configureApp() {
+    store = StateStore()
+    store.subscribe("theme", "renderer")
+
+    store.beginBatch()
+    store.set("theme", "mono-dark")
+    store.setInt("fontSize", 14)
+    notified = store.commitBatch()
+    print("Notified listeners:", len(notified))
+
+    history = HistoryStack(50)
+    history.push("draft v1")
+    history.push("draft v2")
+    prev = history.undo()
+    print("Reverted to:", prev)
+
+    themes = ThemeRegistry()
+    themes.loadColorThemeFile("./themes/custom.colortheme")
+    active = themes.get(store.get("theme", "mono-dark"))
+    css = themeEmitCssVariables(active)
+    print("Active theme:", active.name, "CSS bytes:", len(css))
+}
+```
+
+### Spawn a Native PTY or Run Embedded JavaScript
+
+Applications that host interactive shells or user plugins can talk directly to the OS through `NativeHost` and `FastJsRuntime` without writing C boilerplate.
+
+```up
+import time
+import NativeHost, FastJsRuntime from upkit.platform.native_host
+
+func runNativeTools() {
+    host = NativeHost("native")
+    sid = host.ptySpawn("/bin/sh", "/tmp")
+    host.ptyResize(sid, 120, 40)
+    host.ptyWrite(sid, "echo hello from upkit\nexit 0\n")
+    time.sleepMs(50)
+    print(host.ptyRead(sid))
+    host.ptyClose(sid)
+
+    js = FastJsRuntime("native")
+    res = js.eval("JSON.stringify({ total: 12 + 8, engine: 'ready' })")
+    if res.ok {
+        print("Plugin result:", res.output)
+    }
+    js.shutdown()
+}
+```
+
+### Test Interactions Without a Display Server
+
+`HeadlessDriver` lets you mount screens, click buttons, dispatch platform-normalized keyboard shortcuts (`Mod+K` maps to `Cmd+K` on macOS and `Ctrl+K` on Windows and Linux), and audit rendered CSS in CI without opening a desktop window.
+
+```up
+import HeadlessDriver from upkit.platform.headless
+import uiColumn, uiButton from upkit.widgets.widgets
+
+func verifyInteractions() {
+    drv = HeadlessDriver("macos")
+    drv.shortcuts.register("Mod+K", "palette:open", "Command Palette", "global")
+
+    root = uiColumn("root", 8)
+    root.addChild(uiButton("save", "Save", "primary", "doc:save"))
+    drv.mount(root)
+
+    clickAction = drv.click("save")
+    keyAction = drv.pressKey("root", "k", false, true, false, false, "global")
+    issues = drv.auditDesignCompliance()
+
+    print("Click:", clickAction, "Shortcut:", keyAction, "Design issues:", len(issues))
+}
+```
+
+These four patterns cover the core building blocks of an `upkit` app. To see how they fit together in a shipping desktop program, look at `upterm` next.
+
+## Use Case: upterm
+
+[upterm](https://github.com/KennethanCeyer/upterm) is a cross-platform desktop terminal emulator built on `upkit` for Windows, Linux, and macOS. It demonstrates how `upkit`'s widgets, layout math, theme engine, native PTY bridge, and embedded JavaScript runtime work together in a real application.
+
+<p align="center">
+  <img src="./docs/assets/usecase_upterm_dark.png#gh-dark-mode-only" width="820" alt="upterm desktop terminal built with upkit in dark mode" />
+  <img src="./docs/assets/usecase_upterm_light.png#gh-light-mode-only" width="820" alt="upterm desktop terminal built with upkit in light mode" />
+</p>
+
+Every visible area of `upterm` maps directly to a reusable capability in `upkit`:
+
+- **Multi-tab workspace and recursive split panes:** `upterm` uses `uiTabBar`, `uiSplitView`, and `layoutComputeSplit` to arrange nested horizontal and vertical terminal panes, resize split ratios smoothly, and focus active panes.
+- **Native shells across operating systems:** Each pane connects to `zsh`, `bash`, `fish`, PowerShell, CMD, or WSL through `NativeHost`'s POSIX `forkpty` and Windows ConPTY bindings.
+- **Adaptive monochrome UI and 88 themes:** `ThemeRegistry` drives the Light and Dark interface tokens (`mono-dark` and `mono-light`) alongside 86 additional color palettes and user-supplied `.colortheme` files.
+- **Inline media previews and zoom lightbox:** Pasting or attaching images, audio clips, or videos renders flat preview cards inside the terminal scrollback via `uiImageView`, `uiAudioPlayer`, `uiVideoPlayer`, and `uiMediaLightbox`.
+- **JavaScript plugins and custom `@` commands:** Extensions such as `@calc`, `youtube-preview`, and `json-inspector` run in-process through `FastJsRuntime` (JavaScriptCore FTL JIT with automatic V8 fallback) with exception isolation so a failing plugin never terminates the terminal.
+
+Seeing `upterm` in action illustrates the range of features available out of the box. The summary below groups `upkit`'s capabilities by what they help you build.
+
+## Key Capabilities
+
+`upkit` organizes its toolkit into focused layers that you can adopt together or use individually.
+
+- **Declarative Widgets and Forms:** Over 40 ready-to-use widgets covering layouts (`uiRow`, `uiColumn`, `uiSplitView`, `uiScrollView`), navigation (`uiTabBar`, `uiDrawer`, `uiModal`, `uiCommandPalette` with fuzzy matching), data tables (`uiTable`), form inputs with built-in validators (`validateRequired`, `validateLength`, `validateRange`), inline media players, and vector `Canvas2D`.
+- **Deterministic Layout Engine:** Pure `up` layout solvers for Flexbox (`layoutComputeFlex`), uniform grids (`layoutComputeGrid`), nested split trees (`layoutComputeSplit`), pointer hit-testing (`layoutHitTest`), and virtualized scroll windows (`layoutVirtualWindow`) for large logs or lists.
+- **Reactive State, Routing, and Shortcuts:** `StateStore` with batched updates and snapshots, `HistoryStack` for undo/redo, URL `Router`, `FocusManager`, `I18nCatalog`, animation easing helpers, and cross-platform `ShortcutRegistry` (`Mod` normalization).
+- **Theme System and Design Auditing:** Adaptive Light and Dark monochrome tokens with zero drop shadows, 4px spacing tokens, Remix Icon validation, 88 built-in developer palettes, `.colortheme` and JSON import/export, and `designAuditCss` to catch style regressions automatically.
+- **Cross-Platform Native Host and Headless Testing:** A self-contained C bridge compiled with `zig cc` exposing POSIX and Windows PTYs, native desktop windows (GTK3/WebKit2GTK on Linux, AppKit/WKWebView on macOS, Win32/WebView2 on Windows), in-process JavaScriptCore FTL JIT, and `HeadlessDriver` for fast E2E tests.
+
+When you are ready to go deeper into a specific area, explore the topic guides listed below.
+
 ## Documentation
 
-| Guide | What it covers |
+| Guide | What you will learn |
 | --- | --- |
-| [Developer Guide](./docs/GUIDE.md) | Architecture overview, UI trees, reactive state, layouts, shortcuts, and native integration |
-| [API Reference](./docs/REFERENCE.md) | Complete module, class, enum, and function signatures across `core`, `theme`, `widgets`, and `platform` |
-| [Layout & Widgets](./docs/guides/layout_and_widgets.md) | Flexbox, Grid, recursive `SplitNode`, virtual scrolling, form validation, and command palette |
-| [Theming & Media](./docs/guides/theming_and_media.md) | Light/Dark tokens, `.colortheme` files, built-in palettes, clipboard media, and lightbox zoom |
-| [Native Host & Testing](./docs/guides/native_and_testing.md) | `NativeHost`, PTY control, `FastJsRuntime`, and `HeadlessDriver` E2E verification |
+| [Developer Guide](./docs/GUIDE.md) | Step-by-step walkthrough covering screens, reactive state, layouts, theming, native host, and testing |
+| [Layout and Widgets](./docs/guides/layout_and_widgets.md) | Flexbox, Grid, recursive `SplitNode` panes, virtual scroll windows, form validation, and command palettes |
+| [Theming and Media](./docs/guides/theming_and_media.md) | Switching Light and Dark modes, `.colortheme` import/export, clipboard media classification, and lightbox zoom |
+| [Native Host and Testing](./docs/guides/native_and_testing.md) | Building native libraries, spawning PTYs, running embedded JavaScript, and writing headless E2E tests |
+| [API Reference](./docs/REFERENCE.md) | Complete index of exported modules, classes, enums, and functions |
+
+Before deploying an application that embeds PTYs or JavaScript plugins, review the security boundaries outlined in the next section.
 
 ## Security and Limitations
 
