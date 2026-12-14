@@ -19,11 +19,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-3-0 libcairo2 libjavascriptcoregtk-4.1-0
 
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.24'
-
       - name: Install Zig 0.13.0
         run: |
           mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
@@ -33,35 +28,10 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/zig" version
 
-      - name: Resolve up compiler commit
-        id: up_ref
+      - name: Install up compiler
         run: |
-          sha=$(git ls-remote https://github.com/KennethanCeyer/up.git refs/heads/main | awk '{print $1}')
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-
-      - name: Cache up toolchain
-        id: cache_up
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.local/bin/up
-            ~/.local/share/up
-          key: up-linux-x64-${{ steps.up_ref.outputs.sha }}
-
-      - name: Bootstrap up compiler
-        if: steps.cache_up.outputs.cache-hit != 'true'
-        run: |
-          git clone --depth 1 https://github.com/KennethanCeyer/up.git /tmp/up-src
-          cd /tmp/up-src
-          if grep -q '@up_stdout_flush' src/codegen/iotime_ir.go; then
-            sed -i 's/@up_stdout_flush/@up_io_flush/g' src/codegen/iotime_ir.go
-          fi
-          mkdir -p "$HOME/.local/bin" "$HOME/.local/share/up"
-          cp -R runtime "$HOME/.local/share/up/runtime"
-          go build -o /tmp/up-boot .
-          /tmp/up-boot build -O0 -o "$HOME/.local/bin/up" src_up/main.up
-          chmod +x "$HOME/.local/bin/up"
-          rm -rf /tmp/up-src /tmp/up-boot
+          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
+          up version
 
       - name: Build native bridge library
         run: bash ./native/build_native.sh
