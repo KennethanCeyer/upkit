@@ -9,7 +9,7 @@ import winCountErrorDialogs, winCountProcsByName, winDetachConsoleIfGui from nat
 import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, detectCodeRefOnRow, saveClipboardRgbaToTempPng, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle from native.term_state
 import tokenizeCodeLine, syntaxColor from native.syntax
 import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo from native.media_preview
-import WinPoint, WinRect, WinSize, WinWndClassExW, WinMsg, WinPaintStruct, WinMargins, WinTextMetricW, WinBitmapInfoHeader, WinTrackMouseEvent, WinGdiplusStartupInput, WinCompositionForm, rgbToCref, wGetModuleHandleW, wGlobalAlloc, wGlobalLock, wGlobalUnlock, wGlobalFree, wRegisterClassExW, wCreateWindowExW, wDestroyWindow, wShowWindow, wUpdateWindow, wSetWindowPos, wGetClientRect, wGetWindowRect, wScreenToClient, wInvalidateRect, wBeginPaint, wEndPaint, wGetDC, wReleaseDC, wDefWindowProcW, wGetMessageW, wPeekMessageW, wTranslateMessage, wDispatchMessageW, wPostMessageW, wSendMessageW, wPostQuitMessage, wSetTimer, wKillTimer, wLoadCursorW, wSetCapture, wReleaseCapture, wTrackMouseEvent, wGetKeyState, wIsZoomed, wGetSystemMetrics, wSetWindowLongPtrW, wGetWindowLongPtrW, wFillRect, wDrawTextW, wOpenClipboard, wCloseClipboard, wEmptyClipboard, wGetClipboardData, wSetClipboardData, wIsClipboardFormatAvailable, wSetProcessDpiAware, wCreateCompatibleDC, wDeleteDC, wCreateCompatibleBitmap, wCreateDIBSection, wSelectObject, wDeleteObject, wGetStockObject, wCreateSolidBrush, wCreatePen, wMoveToEx, wLineTo, wRectangle, wRoundRect, wCreateRoundRectRgn, wSelectClipRgn, wBitBlt, wStretchBlt, wSetStretchBltMode, wSetBkMode, wSetTextColor, wTextOutW, wCreateFontW, wGetTextMetricsW, wGetTextExtentPoint32W, wGetDIBits, wDwmExtendFrame, wDwmSetWinAttr, wImmGetContext, wImmReleaseContext, wImmGetCompStrW, wImmSetCompWin, wGdipStartup, wGdipBitmapFromFile, wGdipCreateHBmp, wGdipImageWidth, wGdipImageHeight, wGdipDisposeImage, wShellExecuteW from native.win32_api
+import WinPoint, WinRect, WinSize, WinWndClassExW, WinMsg, WinPaintStruct, WinMargins, WinTextMetricW, WinBitmapInfoHeader, WinTrackMouseEvent, WinGdiplusStartupInput, WinCompositionForm, rgbToCref, wGetModuleHandleW, wGlobalAlloc, wGlobalLock, wGlobalUnlock, wGlobalFree, wRegisterClassExW, wCreateWindowExW, wDestroyWindow, wShowWindow, wUpdateWindow, wSetWindowPos, wGetClientRect, wGetWindowRect, wScreenToClient, wInvalidateRect, wBeginPaint, wEndPaint, wGetDC, wReleaseDC, wDefWindowProcW, wGetMessageW, wPeekMessageW, wTranslateMessage, wDispatchMessageW, wPostMessageW, wSendMessageW, wPostQuitMessage, wSetTimer, wKillTimer, wLoadCursorW, wSetCapture, wReleaseCapture, wTrackMouseEvent, wGetKeyState, wIsZoomed, wGetSystemMetrics, wSetWindowLongPtrW, wGetWindowLongPtrW, wFillRect, wDrawTextW, wOpenClipboard, wCloseClipboard, wEmptyClipboard, wGetClipboardData, wSetClipboardData, wIsClipboardFormatAvailable, wSetProcessDpiAware, wCreateCompatibleDC, wDeleteDC, wCreateCompatibleBitmap, wCreateDIBSection, wSelectObject, wDeleteObject, wGetStockObject, wCreateSolidBrush, wCreatePen, wMoveToEx, wLineTo, wRectangle, wRoundRect, wCreateRoundRectRgn, wSelectClipRgn, wBitBlt, wStretchBlt, wSetStretchBltMode, wSetBkMode, wSetTextColor, wTextOutW, wCreateFontW, wGetTextMetricsW, wGetTextExtentPoint32W, wGetDIBits, wDwmExtendFrame, wDwmSetWinAttr, wImmGetContext, wImmReleaseContext, wImmGetCompStrW, wImmSetCompWin, wGdipStartup, wGdipBitmapFromFile, wGdipCreateHBmp, wGdipImageWidth, wGdipImageHeight, wGdipDisposeImage, wShellExecuteW, wSetDCBrushColor, wGetForegroundWindow, wIsIconic, wReadFileSync, wSleepMs from native.win32_api
 
 # === GDI+ Image LRU Cache (16 slots, theme-aware alpha backdrop) ===
 
@@ -173,18 +173,19 @@ class WinGuiCtx {
     }
 }
 
-# === Win32 GDI Drawing Primitives ===
+# === Win32 GDI Drawing Primitives (Zero-Handle-Alloc DC_BRUSH) ===
 
 func wFillBox(hdc: Ptr, x: int, y: int, w: int, h: int, rgb: int) -> nil {
     if w <= 0 || h <= 0 { return }
-    br = wCreateSolidBrush(rgbToCref(rgb))
+    # DC_BRUSH = 18: stock brush with SetDCBrushColor avoids CreateSolidBrush/DeleteObject per rect
+    br = wGetStockObject(18)
+    wSetDCBrushColor(hdc, rgbToCref(rgb))
     rc = WinRect()
     rc.left = x
     rc.top = y
     rc.right = x + w
     rc.bottom = y + h
     wFillRect(hdc, rc.cPtr(), br)
-    wDeleteObject(br)
 }
 
 func wDrawLine(hdc: Ptr, x1: int, y1: int, x2: int, y2: int, rgb: int, thick: int) -> nil {
@@ -656,12 +657,16 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
             ch = ctx.cellH
             wSetBkMode(hdc, 1)
             p.thumbHits.clear()
+            p.ensureRowScans(ctx.app.wslDistros)
+            p.ensureRowLayouts(ox, cw, ch)
+            curFontBold = -1
+            curTextFg = -1
 
             for r in range(p.vt.rows) {
                 row = p.vt.visibleRow(r)
                 ry = oy + r * ch
                 if ry + ch > p.rectY + p.rectH { break }
-                lay = computeRowLayout(row, ox, cw, ch)
+                lay = p.cachedLayouts[r]
                 hasSw = len(lay.swatches) > 0
 
                 # Draw inline rounded-square CSS color swatches (#333, #123456, rgb(...), rgba(...), hsl(...))
@@ -675,30 +680,161 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
                     }
                 }
 
-                # Draw terminal text cells (path strings ALWAYS stay visible and cursor-aligned)
-                for col in range(len(row)) {
+                # Pass 1: Run-length batched non-default background fills
+                bgRunOn = false
+                bgRunX = 0
+                bgRunW = 0
+                bgRunCol = 0
+                nCols = len(row)
+                for col in range(nCols) {
                     cl = row[col]
                     if cl.width == 0 { continue }
                     cx = ox + col * cw
                     if hasSw { cx = lay.colX[col] }
                     if cx + cw > p.rectX + p.rectW { break }
+                    cellW = cw * cl.width
                     if cl.bg != t.termBg {
-                        wFillBox(hdc, cx, ry, cw * cl.width, ch, cl.bg)
-                    }
-                    if cl.ch > 32 {
-                        if !wDrawProceduralCell(hdc, cl.ch, cx, ry, cw * cl.width, ch, cl.fg) {
-                            if cl.bold { wSelectObject(hdc, ctx.fontMonoBold) } else { wSelectObject(hdc, ctx.fontMono) }
-                            wSetTextColor(hdc, rgbToCref(cl.fg))
-                            u16 = c.utf16(cl.toUtf8())
-                            wTextOutW(hdc, cx, ry, u16.ptr(), (u16.len() / 2) - 1)
+                        if bgRunOn && cl.bg == bgRunCol && cx == bgRunX + bgRunW {
+                            bgRunW += cellW
+                        } else {
+                            if bgRunOn { wFillBox(hdc, bgRunX, ry, bgRunW, ch, bgRunCol) }
+                            bgRunOn = true
+                            bgRunX = cx
+                            bgRunW = cellW
+                            bgRunCol = cl.bg
                         }
+                    } else if bgRunOn {
+                        wFillBox(hdc, bgRunX, ry, bgRunW, ch, bgRunCol)
+                        bgRunOn = false
                     }
                 }
+                if bgRunOn { wFillBox(hdc, bgRunX, ry, bgRunW, ch, bgRunCol) }
 
-                # Smart media & document handling:
-                # - Pure line (images, YouTube, audio, video, PDF, docs, archives): inline preview chip(s)
-                # - Mixed line: subtle kind-colored underline only (zero line shift) + hover preview card
-                scan = scanRowForImages(row, ctx.app.wslDistros)
+                # Pass 2: Run-length batched TextOutW (cuts GDI TextOutW syscalls ~20-40x per frame!)
+                runBuf = StrBuf()
+                runX = 0
+                runNextX = 0
+                runFg = 0
+                runBold = false
+                for col in range(nCols) {
+                    cl = row[col]
+                    if cl.width == 0 { continue }
+                    cx = ox + col * cw
+                    if hasSw { cx = lay.colX[col] }
+                    if cx + cw > p.rectX + p.rectW { break }
+                    if cl.ch <= 32 {
+                        if runBuf.len() > 0 && cx == runNextX && cl.width == 1 {
+                            runBuf.appendByte(byte(32))
+                            runNextX += cw
+                        } else if runBuf.len() > 0 {
+                            fb = 0
+                            if runBold { fb = 1 }
+                            if curFontBold != fb {
+                                if runBold { wSelectObject(hdc, ctx.fontMonoBold) } else { wSelectObject(hdc, ctx.fontMono) }
+                                curFontBold = fb
+                            }
+                            if curTextFg != runFg {
+                                wSetTextColor(hdc, rgbToCref(runFg))
+                                curTextFg = runFg
+                            }
+                            u16 = c.utf16(runBuf.str())
+                            wTextOutW(hdc, runX, ry, u16.ptr(), (u16.len() / 2) - 1)
+                            runBuf = StrBuf()
+                        }
+                        continue
+                    }
+                    if classifyProceduralGlyph(cl.ch) != 0 {
+                        if runBuf.len() > 0 {
+                            fb = 0
+                            if runBold { fb = 1 }
+                            if curFontBold != fb {
+                                if runBold { wSelectObject(hdc, ctx.fontMonoBold) } else { wSelectObject(hdc, ctx.fontMono) }
+                                curFontBold = fb
+                            }
+                            if curTextFg != runFg {
+                                wSetTextColor(hdc, rgbToCref(runFg))
+                                curTextFg = runFg
+                            }
+                            u16 = c.utf16(runBuf.str())
+                            wTextOutW(hdc, runX, ry, u16.ptr(), (u16.len() / 2) - 1)
+                            runBuf = StrBuf()
+                        }
+                        wDrawProceduralCell(hdc, cl.ch, cx, ry, cw * cl.width, ch, cl.fg)
+                        continue
+                    }
+                    # Single-width contiguous same-style ASCII/BMP cells batch directly into one TextOutW run
+                    canBatch = cl.width == 1 && cl.ch < 128
+                    if canBatch && runBuf.len() > 0 && cx == runNextX && cl.fg == runFg && cl.bold == runBold {
+                        runBuf.appendByte(byte(cl.ch))
+                        runNextX += cw
+                    } else if canBatch {
+                        if runBuf.len() > 0 {
+                            fb = 0
+                            if runBold { fb = 1 }
+                            if curFontBold != fb {
+                                if runBold { wSelectObject(hdc, ctx.fontMonoBold) } else { wSelectObject(hdc, ctx.fontMono) }
+                                curFontBold = fb
+                            }
+                            if curTextFg != runFg {
+                                wSetTextColor(hdc, rgbToCref(runFg))
+                                curTextFg = runFg
+                            }
+                            u16 = c.utf16(runBuf.str())
+                            wTextOutW(hdc, runX, ry, u16.ptr(), (u16.len() / 2) - 1)
+                            runBuf = StrBuf()
+                        }
+                        runX = cx
+                        runNextX = cx + cw
+                        runFg = cl.fg
+                        runBold = cl.bold
+                        runBuf.appendByte(byte(cl.ch))
+                    } else {
+                        if runBuf.len() > 0 {
+                            fb = 0
+                            if runBold { fb = 1 }
+                            if curFontBold != fb {
+                                if runBold { wSelectObject(hdc, ctx.fontMonoBold) } else { wSelectObject(hdc, ctx.fontMono) }
+                                curFontBold = fb
+                            }
+                            if curTextFg != runFg {
+                                wSetTextColor(hdc, rgbToCref(runFg))
+                                curTextFg = runFg
+                            }
+                            u16 = c.utf16(runBuf.str())
+                            wTextOutW(hdc, runX, ry, u16.ptr(), (u16.len() / 2) - 1)
+                            runBuf = StrBuf()
+                        }
+                        fb = 0
+                        if cl.bold { fb = 1 }
+                        if curFontBold != fb {
+                            if cl.bold { wSelectObject(hdc, ctx.fontMonoBold) } else { wSelectObject(hdc, ctx.fontMono) }
+                            curFontBold = fb
+                        }
+                        if curTextFg != cl.fg {
+                            wSetTextColor(hdc, rgbToCref(cl.fg))
+                            curTextFg = cl.fg
+                        }
+                        u16 = c.utf16(cl.toUtf8())
+                        wTextOutW(hdc, cx, ry, u16.ptr(), (u16.len() / 2) - 1)
+                    }
+                }
+                if runBuf.len() > 0 {
+                    fb = 0
+                    if runBold { fb = 1 }
+                    if curFontBold != fb {
+                        if runBold { wSelectObject(hdc, ctx.fontMonoBold) } else { wSelectObject(hdc, ctx.fontMono) }
+                        curFontBold = fb
+                    }
+                    if curTextFg != runFg {
+                        wSetTextColor(hdc, rgbToCref(runFg))
+                        curTextFg = runFg
+                    }
+                    u16 = c.utf16(runBuf.str())
+                    wTextOutW(hdc, runX, ry, u16.ptr(), (u16.len() / 2) - 1)
+                }
+
+                # Smart media & document handling (cached per (vt.gen, scrollOffset) -> 0 syscalls on unchanged frames!)
+                scan = p.cachedScans[r]
                 if scan.isPurePathLine && len(scan.paths) > 0 {
                     chipH = clamp(ch + 6, 22, 32)
                     chipY = clamp(ry + (ch - chipH) / 2, p.rectY + 2, max(p.rectY + 2, p.rectY + p.rectH - chipH - 2))
@@ -955,7 +1091,7 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
             wDrawTextClipped(hdc, ctx.fontUiSm, win.hoverPreviewUrl, px + 48, py + 8, cardW - 56, 18, t.textPrimary, 34852)
             wDrawTextClipped(hdc, ctx.fontUiSm, "Ctrl+Click to open in browser", px + 10, py + 26, cardW - 20, 14, t.textSecondary, 34852)
         } else {
-            info = inspectMediaFile(hk, win.hoverPreviewPath, 10)
+            info = ctx.app.mediaCache.get(hk, win.hoverPreviewPath, 10)
             if hk == "audio" {
                 cardW = 340
                 cardH = 128
@@ -1225,7 +1361,7 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
                 wDrawTextClipped(hdc, ctx.fontUiSm, win.lightboxUrl + "   [Ctrl+Click to open in browser | Esc to close]", 44, h / 2 + 12, w - 88, 22, t.textSecondary, 37)
             }
         } else {
-            info = inspectMediaFile(lk, win.lightboxPath, 28)
+            info = ctx.app.mediaCache.get(lk, win.lightboxPath, 28)
             acc = mediaAccentColor(lk)
             wFillBox(hdc, 24, 52, w - 48, 36, t.bgElevated)
             wFillBox(hdc, 36, 61, 46, 18, acc)
@@ -1279,6 +1415,127 @@ func winPasteIntoPane(ctx: WinGuiCtx, hwnd: Ptr, p: TermPane) -> nil {
     } else {
         ctx.app.pty.write(p.sid, txt)
     }
+}
+
+# === Event-Driven Zero-Poll Blocking ConPTY Reader Thread (0 Hz idle interrupts!) ===
+
+@c.callback
+func winPtyReaderWorker(ctl: Ptr) -> Ptr {
+    if ctl.isNull() { return c.null() }
+    hOut = ctl.readPtr(16)
+    hwnd = ctl.readPtr(24)
+    if hOut.isNull() || hwnd.isNull() { return c.null() }
+    tmp = c.alloc(4096)
+    gotBox = c.alloc(8)
+    ringCap = 65536
+    ringBase = ctl.offset(64)
+    while ctl.readI32(0) == 0 {
+        gotBox.writeU32(0, 0)
+        ok = wReadFileSync(hOut, tmp.ptr(), 4096, gotBox.ptr(), c.null())
+        if ok == 0 || ctl.readI32(0) != 0 { break }
+        got = gotBox.readU32(0)
+        if got <= 0 { break }
+        # Copy into single-producer single-consumer lock-free ring buffer (65536 B)
+        src = tmp.ptr()
+        pos = 0
+        while pos < got && ctl.readI32(0) == 0 {
+            head = ctl.readI32(8)
+            tail = ctl.readI32(12)
+            used = (tail - head) & 65535
+            avail = (ringCap - 1) - used
+            if avail <= 0 {
+                if ctl.readI32(4) == 0 {
+                    ctl.writeI32(4, 1)
+                    wPostMessageW(hwnd, 32769, 0, 0)
+                }
+                wSleepMs(1)
+                continue
+            }
+            takeN = got - pos
+            if takeN > avail { takeN = avail }
+            for i in range(takeN) {
+                b = src.readU8(pos + i)
+                if b == 0 { b = 32 }
+                ringBase.writeU8((tail + i) & 65535, b)
+            }
+            ctl.writeI32(12, (tail + takeN) & 65535)
+            pos += takeN
+        }
+        # Coalesced WM_APP + 1 (32769) wakeup to UI thread
+        if ctl.readI32(4) == 0 {
+            ctl.writeI32(4, 1)
+            wPostMessageW(hwnd, 32769, 0, 0)
+        }
+    }
+    return c.null()
+}
+
+func winStartPaneReader(ctx: WinGuiCtx, win: TermWindow, p: TermPane) -> nil {
+    if !p.inUse || p.sid <= 0 || !p.readerCtl.isNull() || win.handle.isNull() { return }
+    hOut = ctx.app.pty.winOutReadHandle(p.sid)
+    if hOut.isNull() { return }
+    ctl = c.calloc(1, 65600)
+    if ctl.isNull() { return }
+    ctl.writePtr(16, hOut)
+    ctl.writePtr(24, win.handle)
+    tid = c.spawnThread(c.fnPtr(winPtyReaderWorker), ctl)
+    if tid != 0 {
+        p.readerCtl = ctl
+        p.readerThreadId = tid
+    } else {
+        c.free(ctl)
+    }
+}
+
+func winEnsurePaneReaders(ctx: WinGuiCtx, win: TermWindow) -> nil {
+    if win.handle.isNull() { return }
+    for ti in range(len(win.tabs)) {
+        tb = win.tabs[ti]
+        for pi in range(len(tb.panes)) {
+            winStartPaneReader(ctx, win, tb.panes[pi])
+        }
+    }
+}
+
+func winDrainPaneRing(p: TermPane) -> str {
+    if p.readerCtl.isNull() { return "" }
+    ctl = p.readerCtl
+    ctl.writeI32(4, 0)
+    head = ctl.readI32(8)
+    tail = ctl.readI32(12)
+    if head == tail { return "" }
+    ringBase = ctl.offset(64)
+    n = (tail - head) & 65535
+    if n <= 0 { return "" }
+    buf = c.alloc(n + 1)
+    dst = buf.ptr()
+    for i in range(n) {
+        dst.writeU8(i, ringBase.readU8((head + i) & 65535))
+    }
+    ctl.writeI32(8, tail)
+    return dst.readStrN(n)
+}
+
+func winFreeBackbuffer(win: TermWindow) -> nil {
+    if !win.backBmp.isNull() { wDeleteObject(win.backBmp); win.backBmp = c.null() }
+    if !win.backDc.isNull() { wDeleteDC(win.backDc); win.backDc = c.null() }
+    win.backW = 0
+    win.backH = 0
+}
+
+func winEnsureBackbuffer(hdc: Ptr, win: TermWindow) -> Ptr {
+    bw = max(1, win.winW)
+    bh = max(1, win.winH)
+    if !win.backDc.isNull() && !win.backBmp.isNull() && win.backW == bw && win.backH == bh {
+        return win.backDc
+    }
+    winFreeBackbuffer(win)
+    win.backDc = wCreateCompatibleDC(hdc)
+    win.backBmp = wCreateCompatibleBitmap(hdc, bw, bh)
+    wSelectObject(win.backDc, win.backBmp)
+    win.backW = bw
+    win.backH = bh
+    return win.backDc
 }
 
 @c.callback
@@ -1356,53 +1613,76 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
     # WM_ERASEBKGND = 20
     if msg == 20 { return 1 }
 
-    # WM_PAINT = 15
+    # WM_PAINT = 15 (reuses persistent backbuffer DC/bitmap -> 0 kernel bitmap allocs per paint!)
     if msg == 15 {
         ps = WinPaintStruct()
         hdc = wBeginPaint(hwnd, ps.cPtr())
-        memDc = wCreateCompatibleDC(hdc)
-        bmp = wCreateCompatibleBitmap(hdc, max(1, win.winW), max(1, win.winH))
-        oldB = wSelectObject(memDc, bmp)
+        memDc = winEnsureBackbuffer(hdc, win)
         winPaintWindow(ctx, win, memDc)
         wBitBlt(hdc, 0, 0, win.winW, win.winH, memDc, 0, 0, 13369376)
-        wSelectObject(memDc, oldB)
-        wDeleteObject(bmp)
-        wDeleteDC(memDc)
         wEndPaint(hwnd, ps.cPtr())
         return 0
     }
 
-    # WM_TIMER = 275 (16ms PTY drain + 520ms cursor blink)
-    if msg == 275 {
-        if wp == 1 {
-            dirty = false
-            anySync = false
-            for ti in range(len(win.tabs)) {
-                tb = win.tabs[ti]
-                for pi in range(len(tb.panes)) {
-                    p = tb.panes[pi]
-                    if p.inUse && p.sid > 0 {
-                        for drainIter in range(16) {
-                            chunk = ctx.app.pty.read(p.sid)
-                            if chunk == "" { break }
-                            p.vt.feed(chunk)
-                            rep = p.vt.drainReplies()
-                            if rep != "" { ctx.app.pty.write(p.sid, rep) }
-                            dirty = true
-                        }
-                        if p.vt.isSyncUpdating() { anySync = true }
+    # WM_APP + 1 (32769): Event-driven PTY output & async thumbnail completion wakeup (0 Hz idle polling!)
+    if msg == 32769 {
+        dirty = false
+        anySync = false
+        for ti in range(len(win.tabs)) {
+            tb = win.tabs[ti]
+            for pi in range(len(tb.panes)) {
+                p = tb.panes[pi]
+                if p.inUse && p.sid > 0 {
+                    chunk = winDrainPaneRing(p)
+                    if chunk != "" {
+                        p.vt.feed(chunk)
+                        rep = p.vt.drainReplies()
+                        if rep != "" { ctx.app.pty.write(p.sid, rep) }
+                        dirty = true
                     }
+                    if p.vt.isSyncUpdating() { anySync = true }
                 }
             }
-            yg = ytThumbFetchGen()
-            if yg != ctx.lastYtGen {
-                ctx.lastYtGen = yg
-                dirty = true
+        }
+        yg = ytThumbFetchGen()
+        if yg != ctx.lastYtGen {
+            ctx.lastYtGen = yg
+            for ti in range(len(win.tabs)) {
+                tb = win.tabs[ti]
+                for pi in range(len(tb.panes)) { tb.panes[pi].invalidateRowScans() }
             }
-            if dirty && !anySync { wInvalidateRect(hwnd, c.null(), 0) }
-        } else if wp == 2 {
+            dirty = true
+        }
+        if dirty && !anySync { wInvalidateRect(hwnd, c.null(), 0) }
+        return 0
+    }
+
+    # WM_TIMER = 275 (520ms focus-aware cursor blink only; 0 GDI work when unfocused/minimized!)
+    if msg == 275 {
+        if wp == 2 {
+            if wIsIconic(hwnd) != 0 || wGetForegroundWindow().addr() != hwnd.addr() {
+                return 0
+            }
+            po = win.activePaneObj()
+            if isNil(po) { return 0 }
+            p = expect(po, "pane")
+            if !p.vt.showCursor || p.vt.scrollOffset != 0 { return 0 }
             ctx.app.cursorBlinkOn = !ctx.app.cursorBlinkOn
-            wInvalidateRect(hwnd, c.null(), 0)
+            # Invalidate only the cursor cell rectangle instead of full window
+            ox = p.rectX + 10
+            oy = p.rectY + 8
+            curX = ox + p.vt.curCol * ctx.cellW
+            if p.vt.curRow >= 0 && p.vt.curRow < len(p.cachedLayouts) {
+                cl = p.cachedLayouts[p.vt.curRow]
+                if p.vt.curCol >= 0 && p.vt.curCol < len(cl.colX) { curX = cl.colX[p.vt.curCol] }
+            }
+            curY = oy + p.vt.curRow * ctx.cellH
+            cr = WinRect()
+            cr.left = curX - 2
+            cr.top = curY - 2
+            cr.right = curX + ctx.cellW + 4
+            cr.bottom = curY + ctx.cellH + 2
+            wInvalidateRect(hwnd, cr.cPtr(), 0)
         }
         return 0
     }
@@ -1454,7 +1734,8 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
                 if rowIdx >= 0 && rowIdx < p.vt.rows {
                     row = p.vt.visibleRow(rowIdx)
                     colIdx = colFromPixelX(row, p.rectX + 10, ctx.cellW, ctx.cellH, mx)
-                    scan = scanRowForImages(row, ctx.app.wslDistros)
+                    p.ensureRowScans(ctx.app.wslDistros)
+                    scan = p.cachedScans[rowIdx]
                     for k in range(len(scan.paths)) {
                         if colIdx >= scan.c0s[k] && colIdx < scan.c1s[k] {
                             win.hoverPreviewPath = scan.paths[k]
@@ -1568,6 +1849,7 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         if z == 1 {
             ctx.app.createTabInWindow(win, ctx.app.defaultShell, 100, 30, false)
             winLayoutWindow(ctx, win)
+            winEnsurePaneReaders(ctx, win)
             wInvalidateRect(hwnd, c.null(), 0)
             return 0
         }
@@ -1588,7 +1870,14 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             if len(win.tabs) > 1 {
                 tb = win.tabs[ci]
                 for pi in range(len(tb.panes)) {
-                    if tb.panes[pi].sid > 0 { ctx.app.pty.close(tb.panes[pi].sid) }
+                    pp = tb.panes[pi]
+                    if !pp.readerCtl.isNull() { pp.readerCtl.writeI32(0, 1) }
+                    if pp.sid > 0 { ctx.app.pty.close(pp.sid); pp.sid = -1 }
+                    if !pp.readerCtl.isNull() {
+                        if pp.readerThreadId != 0 { c.joinThread(pp.readerThreadId); pp.readerThreadId = 0 }
+                        c.free(pp.readerCtl)
+                        pp.readerCtl = c.null()
+                    }
                 }
                 win.tabs.remove(ci)
                 if win.activeTab >= len(win.tabs) { win.activeTab = len(win.tabs) - 1 }
@@ -1861,8 +2150,9 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
 
     # WM_DESTROY = 2
     if msg == 2 {
-        wKillTimer(hwnd, 1)
         wKillTimer(hwnd, 2)
+        c.setGlobal(201, c.null())
+        winFreeBackbuffer(win)
         wPostQuitMessage(0)
         return 0
     }
@@ -1895,9 +2185,10 @@ func winCreateHostWindow(ctx: WinGuiCtx, title: str, w: int, h: int, showIt: boo
     winSyncDwm(ctx, hwnd)
     ctx.app.createTabInWindow(win, ctx.app.defaultShell, 100, 30, false)
     winLayoutWindow(ctx, win)
-    wSetTimer(hwnd, 1, 16, c.null())
-    wSetTimer(hwnd, 2, 520, c.null())
     if showIt {
+        c.setGlobal(201, hwnd)
+        winEnsurePaneReaders(ctx, win)
+        wSetTimer(hwnd, 2, 520, c.null())
         wShowWindow(hwnd, 5)
         wUpdateWindow(hwnd)
     }

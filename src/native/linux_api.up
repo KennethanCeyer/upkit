@@ -326,6 +326,20 @@ func lxPixbufPixels(pb: Ptr) -> Ptr
 @c.extern(lib = "libgdk-3.so.0", sym = "gdk_cairo_set_source_pixbuf")
 func lxGdkCairoSetPixbuf(cr: Ptr, pb: Ptr, x: float64, y: float64) -> nil
 
+# === Event-driven zero-poll GLib & GTK focus helpers ===
+
+@c.extern(lib = "libglib-2.0.so.0", sym = "g_unix_fd_add")
+func lxGUnixFdAdd(fd: int32, cond: uint32, fn: Ptr, data: Ptr) -> uint32
+
+@c.extern(lib = "libglib-2.0.so.0", sym = "g_source_remove")
+func lxGSourceRemove(tag: uint32) -> int32
+
+@c.extern(lib = "libglib-2.0.so.0", sym = "g_idle_add")
+func lxGIdleAdd(fn: Ptr, data: Ptr) -> uint32
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_is_active")
+func lxGtkWindowIsActive(win: Ptr) -> int32
+
 func lxCairoSetHex(cr: Ptr, rgb: int, alpha: float) -> nil {
     r = float((rgb >> 16) & 255) / 255.0
     g = float((rgb >> 8) & 255) / 255.0

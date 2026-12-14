@@ -10,7 +10,7 @@ import lock
 import platformCurrentOs from platform.platform
 import NativePtyManager from native.pty_native
 import CodePreviewCache from native.syntax
-import mediaKindFromPath, mediaBadgeLabel, mediaAccentColor, trimMediaPathToken, inspectMediaFile, MediaPreviewInfo, NativeAudioPlayer from native.media_preview
+import mediaKindFromPath, mediaBadgeLabel, mediaAccentColor, trimMediaPathToken, inspectMediaFile, MediaPreviewInfo, MediaPreviewCache, NativeAudioPlayer from native.media_preview
 
 # === Windows Registry WSL Distro Discovery (advapi32.dll, zero wsl.exe spawns) ===
 
@@ -37,6 +37,12 @@ func winCloseHandleYt(h: Ptr) -> int32
 
 @c.extern(lib = "urlmon.dll", sym = "URLDownloadToFileW")
 func winUrlDownloadToFileW(pCaller: Ptr, szUrl: Ptr, szFile: Ptr, dwReserved: uint32, lpfnCB: Ptr) -> int32
+
+@c.extern(lib = "user32.dll", sym = "PostMessageW")
+func winPostWakeMsg(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int32
+
+@c.extern(lib = "libglib-2.0.so.0", sym = "g_idle_add")
+func lxPostWakeIdle(fn: Ptr, data: Ptr) -> uint32
 
 @c.extern(lib = "libc.so.6", sym = "popen")
 func cPopen(cmd: str, mode: str) -> Ptr
@@ -1551,6 +1557,14 @@ func ytFetchWorker(arg: Ptr) -> Ptr {
 
     prev = c.getGlobal(200).addr()
     c.setGlobal(200, c.ptr(prev + 1))
+    wakeTarget = c.getGlobal(201)
+    if !wakeTarget.isNull() {
+        if isWin {
+            winPostWakeMsg(wakeTarget, 32769, 0, 0)
+        } else {
+            lxPostWakeIdle(wakeTarget, c.getGlobal(202))
+        }
+    }
     return c.null()
 }
 
@@ -2635,6 +2649,19 @@ class TermPane {
     ptyLazy: bool
     readerThreadId: int
     readerCtl: Ptr
+    lxWatchId: int
+    cachedScanGen: int
+    cachedScanOff: int
+    cachedScanRows: int
+    cachedScans: list<LineImageScan>
+    cachedLayoutGen: int
+    cachedLayoutOff: int
+    cachedLayoutOx: int
+    cachedLayoutCw: int
+    cachedLayoutCh: int
+    cachedLayouts: list<RowLayout>
+    scanCacheHits: int
+    scanCacheMisses: int
 
     func init(id: int, title: str, iconKind: int, shellIdx: int, cols: int, rows: int, defFg: int, defBg: int, fontSize: int) {
         this.inUse = true
@@ -2672,6 +2699,53 @@ class TermPane {
         this.ptyLazy = false
         this.readerThreadId = 0
         this.readerCtl = c.null()
+        this.lxWatchId = 0
+        this.cachedScanGen = -1
+        this.cachedScanOff = -1
+        this.cachedScanRows = 0
+        this.cachedScans = list<LineImageScan>()
+        this.cachedLayoutGen = -1
+        this.cachedLayoutOff = -1
+        this.cachedLayoutOx = -1
+        this.cachedLayoutCw = 0
+        this.cachedLayoutCh = 0
+        this.cachedLayouts = list<RowLayout>()
+        this.scanCacheHits = 0
+        this.scanCacheMisses = 0
+    }
+
+    func ensureRowScans(wslDistros: list<str>) -> nil {
+        if this.vt.gen == this.cachedScanGen && this.vt.scrollOffset == this.cachedScanOff && this.vt.rows == this.cachedScanRows && len(this.cachedScans) == this.vt.rows {
+            this.scanCacheHits += 1
+            return
+        }
+        this.scanCacheMisses += 1
+        this.cachedScans.clear()
+        for r in range(this.vt.rows) {
+            this.cachedScans.push(scanRowForImages(this.vt.visibleRow(r), wslDistros))
+        }
+        this.cachedScanGen = this.vt.gen
+        this.cachedScanOff = this.vt.scrollOffset
+        this.cachedScanRows = this.vt.rows
+    }
+
+    func ensureRowLayouts(ox: int, cw: int, ch: int) -> nil {
+        if this.vt.gen == this.cachedLayoutGen && this.vt.scrollOffset == this.cachedLayoutOff && ox == this.cachedLayoutOx && cw == this.cachedLayoutCw && ch == this.cachedLayoutCh && len(this.cachedLayouts) == this.vt.rows {
+            return
+        }
+        this.cachedLayouts.clear()
+        for r in range(this.vt.rows) {
+            this.cachedLayouts.push(computeRowLayout(this.vt.visibleRow(r), ox, cw, ch))
+        }
+        this.cachedLayoutGen = this.vt.gen
+        this.cachedLayoutOff = this.vt.scrollOffset
+        this.cachedLayoutOx = ox
+        this.cachedLayoutCw = cw
+        this.cachedLayoutCh = ch
+    }
+
+    func invalidateRowScans() -> nil {
+        this.cachedScanGen = -1
     }
 
     func clearImages() -> nil {
@@ -2868,6 +2942,10 @@ class TermWindow {
     handle: Ptr
     drawArea: Ptr
     imCtx: Ptr
+    backDc: Ptr
+    backBmp: Ptr
+    backW: int
+    backH: int
     winW: int
     winH: int
     tabs: list<TermTab>
@@ -2924,6 +3002,10 @@ class TermWindow {
         this.handle = c.null()
         this.drawArea = c.null()
         this.imCtx = c.null()
+        this.backDc = c.null()
+        this.backBmp = c.null()
+        this.backW = 0
+        this.backH = 0
         this.winW = w
         this.winH = h
         this.tabs = list<TermTab>()
@@ -3024,6 +3106,7 @@ class TermAppState {
     guardAllowExec: bool
     wslDistros: list<str>
     codeCache: CodePreviewCache
+    mediaCache: MediaPreviewCache
     audioPlayer: NativeAudioPlayer
 
     func init(pty: NativePtyManager) {
@@ -3061,6 +3144,7 @@ class TermAppState {
         this.guardAllowExec = true
         this.wslDistros = discoverWinWslDistros()
         this.codeCache = CodePreviewCache()
+        this.mediaCache = MediaPreviewCache()
         this.audioPlayer = NativeAudioPlayer()
     }
 
@@ -3102,16 +3186,18 @@ class TermAppState {
                     p.clearImages()
                     if !p.readerCtl.isNull() {
                         p.readerCtl.writeI32(0, 1)
+                    }
+                    if p.sid > 0 {
+                        this.pty.close(p.sid)
+                        p.sid = -1
+                    }
+                    if !p.readerCtl.isNull() {
                         if p.readerThreadId != 0 {
                             c.joinThread(p.readerThreadId)
                             p.readerThreadId = 0
                         }
                         c.free(p.readerCtl)
                         p.readerCtl = c.null()
-                    }
-                    if p.sid > 0 {
-                        this.pty.close(p.sid)
-                        p.sid = -1
                     }
                 }
             }

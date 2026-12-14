@@ -417,6 +417,23 @@ func wGdipDisposeImage(img: Ptr) -> int32
 @c.extern(lib = "shell32.dll", sym = "ShellExecuteW")
 func wShellExecuteW(hwnd: Ptr, op: Ptr, file: Ptr, params: Ptr, dir: Ptr, show: int32) -> Ptr
 
+# === Fast GDI DC_BRUSH + Focus/Minimized Checks + Blocking Pipe Read ===
+
+@c.extern(lib = "gdi32.dll", sym = "SetDCBrushColor")
+func wSetDCBrushColor(hdc: Ptr, color: uint32) -> uint32
+
+@c.extern(lib = "user32.dll", sym = "GetForegroundWindow")
+func wGetForegroundWindow() -> Ptr
+
+@c.extern(lib = "user32.dll", sym = "IsIconic")
+func wIsIconic(hwnd: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "ReadFile")
+func wReadFileSync(h: Ptr, buf: Ptr, toRead: uint32, got: Ptr, ovl: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "Sleep")
+func wSleepMs(ms: uint32) -> nil
+
 func rgbToCref(rgb: int) -> int {
     r = (rgb >> 16) & 255
     g = (rgb >> 8) & 255

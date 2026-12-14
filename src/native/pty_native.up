@@ -743,6 +743,11 @@ class NativePtyManager {
         return this.slots[sid].hOutRead
     }
 
+    func posixMasterFd(sid: int) -> int {
+        if sid <= 0 || sid >= len(this.slots) || !this.slots[sid].inUse { return -1 }
+        return this.slots[sid].masterFd
+    }
+
     func close(sid: int) -> int {
         if sid <= 0 || sid >= len(this.slots) || !this.slots[sid].inUse { return -1 }
         s = this.slots[sid]

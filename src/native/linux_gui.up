@@ -8,7 +8,7 @@ import time
 import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, detectCodeRefOnRow, saveClipboardRgbaToTempPng, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle, cPopen, cPclose from native.term_state
 import tokenizeCodeLine, syntaxColor from native.syntax
 import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo from native.media_preview
-import GdkRect, GdkEventKey, GdkEventButton, GdkEventMotion, GdkEventScroll, lxGtkInitCheck, lxGtkEventsPending, lxGtkMainIterDo, lxGtkMain, lxGtkMainQuit, lxGtkWindowNew, lxGtkWindowSetTitle, lxGtkWindowSetDefSize, lxGtkWindowSetDecorated, lxGtkWindowIconify, lxGtkWindowMaximize, lxGtkWindowUnmaximize, lxGtkWindowIsMaximized, lxGtkWindowBeginMove, lxGtkWindowClose, lxGtkDrawingAreaNew, lxGtkContainerAdd, lxGtkSetCanFocus, lxGtkGrabFocus, lxGtkAddEvents, lxGtkQueueDraw, lxGtkDestroy, lxGtkGetWindow, lxGtkAllocW, lxGtkAllocH, lxGtkShowAll, lxGtkImNew, lxGtkImSetWin, lxGtkImFilterKey, lxGtkImFocusIn, lxGtkImFocusOut, lxGtkImSetCursor, lxGtkImGetPreedit, lxGtkImUsePreedit, lxGdkAtomIntern, lxGtkClipboardGet, lxGtkClipboardSetText, lxGtkClipboardWaitText, lxGtkClipboardWaitImage, lxGdkKeyvalToUnicode, lxGSignalConnect, lxGObjectUnref, lxGFree, lxGTimeoutAdd, lxCairoImgSurfCreate, lxCairoCreate, lxCairoDestroy, lxCairoSurfDestroy, lxCairoSurfWritePng, lxCairoSetRgba, lxCairoRect, lxCairoFill, lxCairoStroke, lxCairoLineWidth, lxCairoMoveTo, lxCairoLineTo, lxCairoNewPath, lxCairoClosePath, lxCairoArc, lxCairoSave, lxCairoRestore, lxCairoClip, lxCairoScale, lxCairoTranslate, lxCairoPaint, lxCairoSelectFont, lxCairoFontSize, lxCairoShowText, lxPangoCreateLayout, lxPangoShowLayout, lxPangoSetText, lxPangoSetFontDesc, lxPangoFontFromStr, lxPangoFontFree, lxPixbufFromFile, lxPixbufWidth, lxPixbufHeight, lxPixbufRowstride, lxPixbufNChannels, lxPixbufHasAlpha, lxPixbufPixels, lxGdkCairoSetPixbuf, lxCairoSetHex from native.linux_api
+import GdkRect, GdkEventKey, GdkEventButton, GdkEventMotion, GdkEventScroll, lxGtkInitCheck, lxGtkEventsPending, lxGtkMainIterDo, lxGtkMain, lxGtkMainQuit, lxGtkWindowNew, lxGtkWindowSetTitle, lxGtkWindowSetDefSize, lxGtkWindowSetDecorated, lxGtkWindowIconify, lxGtkWindowMaximize, lxGtkWindowUnmaximize, lxGtkWindowIsMaximized, lxGtkWindowBeginMove, lxGtkWindowClose, lxGtkDrawingAreaNew, lxGtkContainerAdd, lxGtkSetCanFocus, lxGtkGrabFocus, lxGtkAddEvents, lxGtkQueueDraw, lxGtkDestroy, lxGtkGetWindow, lxGtkAllocW, lxGtkAllocH, lxGtkShowAll, lxGtkImNew, lxGtkImSetWin, lxGtkImFilterKey, lxGtkImFocusIn, lxGtkImFocusOut, lxGtkImSetCursor, lxGtkImGetPreedit, lxGtkImUsePreedit, lxGdkAtomIntern, lxGtkClipboardGet, lxGtkClipboardSetText, lxGtkClipboardWaitText, lxGtkClipboardWaitImage, lxGdkKeyvalToUnicode, lxGSignalConnect, lxGObjectUnref, lxGFree, lxGTimeoutAdd, lxCairoImgSurfCreate, lxCairoCreate, lxCairoDestroy, lxCairoSurfDestroy, lxCairoSurfWritePng, lxCairoSetRgba, lxCairoRect, lxCairoFill, lxCairoStroke, lxCairoLineWidth, lxCairoMoveTo, lxCairoLineTo, lxCairoNewPath, lxCairoClosePath, lxCairoArc, lxCairoSave, lxCairoRestore, lxCairoClip, lxCairoScale, lxCairoTranslate, lxCairoPaint, lxCairoSelectFont, lxCairoFontSize, lxCairoShowText, lxPangoCreateLayout, lxPangoShowLayout, lxPangoSetText, lxPangoSetFontDesc, lxPangoFontFromStr, lxPangoFontFree, lxPixbufFromFile, lxPixbufWidth, lxPixbufHeight, lxPixbufRowstride, lxPixbufNChannels, lxPixbufHasAlpha, lxPixbufPixels, lxGdkCairoSetPixbuf, lxGUnixFdAdd, lxGSourceRemove, lxGIdleAdd, lxGtkWindowIsActive, lxCairoSetHex from native.linux_api
 
 class LxImgCacheEntry {
     filePath: str
@@ -420,12 +420,14 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
             cw = ctx.cellW
             ch = ctx.cellH
             p.thumbHits.clear()
+            p.ensureRowScans(ctx.app.wslDistros)
+            p.ensureRowLayouts(ox, cw, ch)
 
             for r in range(p.vt.rows) {
                 row = p.vt.visibleRow(r)
                 ry = oy + r * ch
                 if ry + ch > p.rectY + p.rectH { break }
-                lay = computeRowLayout(row, ox, cw, ch)
+                lay = p.cachedLayouts[r]
                 hasSw = len(lay.swatches) > 0
 
                 if hasSw {
@@ -438,25 +440,106 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
                     }
                 }
 
-                for col in range(len(row)) {
+                # Pass 1: Run-length batched non-default background fills
+                bgRunOn = false
+                bgRunX = 0
+                bgRunW = 0
+                bgRunCol = 0
+                nCols = len(row)
+                for col in range(nCols) {
                     cl = row[col]
                     if cl.width == 0 { continue }
                     cx = ox + col * cw
                     if hasSw { cx = lay.colX[col] }
                     if cx + cw > p.rectX + p.rectW { break }
-                    if cl.bg != t.termBg { lxFillBox(cr, cx, ry, cw * cl.width, ch, cl.bg) }
-                    if cl.ch > 32 {
-                        if !lxDrawProceduralCell(cr, cl.ch, cx, ry, cw * cl.width, ch, cl.fg) {
-                            fd = ctx.pangoMono
-                            if cl.bold { fd = ctx.pangoMonoBold }
-                            lxDrawText(ctx, cr, fd, cl.toUtf8(), cx, ry, cl.fg)
+                    cellW = cw * cl.width
+                    if cl.bg != t.termBg {
+                        if bgRunOn && cl.bg == bgRunCol && cx == bgRunX + bgRunW {
+                            bgRunW += cellW
+                        } else {
+                            if bgRunOn { lxFillBox(cr, bgRunX, ry, bgRunW, ch, bgRunCol) }
+                            bgRunOn = true
+                            bgRunX = cx
+                            bgRunW = cellW
+                            bgRunCol = cl.bg
                         }
+                    } else if bgRunOn {
+                        lxFillBox(cr, bgRunX, ry, bgRunW, ch, bgRunCol)
+                        bgRunOn = false
                     }
                 }
+                if bgRunOn { lxFillBox(cr, bgRunX, ry, bgRunW, ch, bgRunCol) }
 
-                # Pure line (images, YouTube, audio, video, PDF, docs, archives) -> inline preview chip(s)
-                # Mixed line -> subtle kind-colored underline only (zero line shift) + hover preview card
-                scan = scanRowForImages(row, ctx.app.wslDistros)
+                # Pass 2: Run-length batched Pango text runs (cuts Pango layout allocs ~20-40x!)
+                runBuf = StrBuf()
+                runX = 0
+                runNextX = 0
+                runFg = 0
+                runBold = false
+                for col in range(nCols) {
+                    cl = row[col]
+                    if cl.width == 0 { continue }
+                    cx = ox + col * cw
+                    if hasSw { cx = lay.colX[col] }
+                    if cx + cw > p.rectX + p.rectW { break }
+                    if cl.ch <= 32 {
+                        if runBuf.len() > 0 && cx == runNextX && cl.width == 1 {
+                            runBuf.appendByte(byte(32))
+                            runNextX += cw
+                        } else if runBuf.len() > 0 {
+                            fd = ctx.pangoMono
+                            if runBold { fd = ctx.pangoMonoBold }
+                            lxDrawText(ctx, cr, fd, runBuf.str(), runX, ry, runFg)
+                            runBuf = StrBuf()
+                        }
+                        continue
+                    }
+                    if classifyProceduralGlyph(cl.ch) != 0 {
+                        if runBuf.len() > 0 {
+                            fd = ctx.pangoMono
+                            if runBold { fd = ctx.pangoMonoBold }
+                            lxDrawText(ctx, cr, fd, runBuf.str(), runX, ry, runFg)
+                            runBuf = StrBuf()
+                        }
+                        lxDrawProceduralCell(cr, cl.ch, cx, ry, cw * cl.width, ch, cl.fg)
+                        continue
+                    }
+                    canBatch = cl.width == 1 && cl.ch < 128
+                    if canBatch && runBuf.len() > 0 && cx == runNextX && cl.fg == runFg && cl.bold == runBold {
+                        runBuf.appendByte(byte(cl.ch))
+                        runNextX += cw
+                    } else if canBatch {
+                        if runBuf.len() > 0 {
+                            fd = ctx.pangoMono
+                            if runBold { fd = ctx.pangoMonoBold }
+                            lxDrawText(ctx, cr, fd, runBuf.str(), runX, ry, runFg)
+                            runBuf = StrBuf()
+                        }
+                        runX = cx
+                        runNextX = cx + cw
+                        runFg = cl.fg
+                        runBold = cl.bold
+                        runBuf.appendByte(byte(cl.ch))
+                    } else {
+                        if runBuf.len() > 0 {
+                            fd = ctx.pangoMono
+                            if runBold { fd = ctx.pangoMonoBold }
+                            lxDrawText(ctx, cr, fd, runBuf.str(), runX, ry, runFg)
+                            runBuf = StrBuf()
+                        }
+                        fd = ctx.pangoMono
+                        if cl.bold { fd = ctx.pangoMonoBold }
+                        lxDrawText(ctx, cr, fd, cl.toUtf8(), cx, ry, cl.fg)
+                    }
+                }
+                if runBuf.len() > 0 {
+                    fd = ctx.pangoMono
+                    if runBold { fd = ctx.pangoMonoBold }
+                    lxDrawText(ctx, cr, fd, runBuf.str(), runX, ry, runFg)
+                }
+
+                # Cached per (vt.gen, scrollOffset) -> 0 stat() syscalls on unchanged frames!
+                scan = p.cachedScans[r]
                 if scan.isPurePathLine && len(scan.paths) > 0 {
                     chipH = clamp(ch + 6, 22, 32)
                     chipY = clamp(ry + (ch - chipH) / 2, p.rectY + 2, max(p.rectY + 2, p.rectY + p.rectH - chipH - 2))
@@ -706,7 +789,7 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
             lxDrawText(ctx, cr, ctx.pangoUiSm, win.hoverPreviewUrl, px + 48, py + 10, t.textPrimary)
             lxDrawText(ctx, cr, ctx.pangoUiSm, "Ctrl+Click to open in browser", px + 10, py + 27, t.textSecondary)
         } else {
-            info = inspectMediaFile(hk, win.hoverPreviewPath, 10)
+            info = ctx.app.mediaCache.get(hk, win.hoverPreviewPath, 10)
             if hk == "audio" {
                 cardW = 340
                 cardH = 128
@@ -927,7 +1010,7 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
                 lxDrawText(ctx, cr, ctx.pangoUiSm, win.lightboxUrl + "   [Ctrl+Click to open in browser | Esc to close]", 44, h / 2 + 12, t.textSecondary)
             }
         } else {
-            info = inspectMediaFile(lk, win.lightboxPath, 28)
+            info = ctx.app.mediaCache.get(lk, win.lightboxPath, 28)
             acc = mediaAccentColor(lk)
             lxFillBox(cr, 24, 52, w - 48, 36, t.bgElevated)
             lxFillBox(cr, 36, 61, 46, 18, acc)
@@ -1085,7 +1168,8 @@ func lxOnMotion(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
             if rowIdx >= 0 && rowIdx < p.vt.rows {
                 row = p.vt.visibleRow(rowIdx)
                 colIdx = colFromPixelX(row, p.rectX + 10, ctx.cellW, ctx.cellH, mx)
-                scan = scanRowForImages(row, ctx.app.wslDistros)
+                p.ensureRowScans(ctx.app.wslDistros)
+                scan = p.cachedScans[rowIdx]
                 for k in range(len(scan.paths)) {
                     if colIdx >= scan.c0s[k] && colIdx < scan.c1s[k] {
                         win.hoverPreviewPath = scan.paths[k]
@@ -1172,6 +1256,7 @@ func lxOnButton(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
     if z == 1 {
         ctx.app.createTabInWindow(win, ctx.app.defaultShell, 100, 30, false)
         lxLayoutWindow(ctx, win)
+        lxEnsurePaneWatches(ctx, win, userData)
         lxGtkQueueDraw(widget)
         return 1
     }
@@ -1192,7 +1277,9 @@ func lxOnButton(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         if len(win.tabs) > 1 {
             tb = win.tabs[ci]
             for pi in range(len(tb.panes)) {
-                if tb.panes[pi].sid > 0 { ctx.app.pty.close(tb.panes[pi].sid) }
+                pp = tb.panes[pi]
+                if pp.lxWatchId > 0 { lxGSourceRemove(pp.lxWatchId); pp.lxWatchId = 0 }
+                if pp.sid > 0 { ctx.app.pty.close(pp.sid); pp.sid = -1 }
             }
             win.tabs.remove(ci)
             if win.activeTab >= len(win.tabs) { win.activeTab = len(win.tabs) - 1 }
@@ -1361,19 +1448,23 @@ func lxOnImCommit(im: Ptr, txtPtr: Ptr, userData: Ptr) -> nil {
     if !win.drawArea.isNull() { lxGtkQueueDraw(win.drawArea) }
 }
 
+# === Event-Driven Zero-Poll PTY FD Watch (g_unix_fd_add -> 0 Hz idle timer interrupts!) ===
+
 @c.callback
-func lxOnTick(userData: Ptr) -> int32 {
+func lxOnPtyReadable(fd: int32, cond: uint32, userData: Ptr) -> int32 {
     if userData.isNull() { return 0 }
     ctx = c.fromHandle<LxGuiCtx>(userData)
     if len(ctx.app.windows) == 0 { return 0 }
     win = ctx.app.windows[0]
     dirty = false
     anySync = false
+    keepWatching = false
     for ti in range(len(win.tabs)) {
         tb = win.tabs[ti]
         for pi in range(len(tb.panes)) {
             p = tb.panes[pi]
-            if p.inUse && p.sid > 0 {
+            if p.inUse && p.sid > 0 && ctx.app.pty.posixMasterFd(p.sid) == fd {
+                keepWatching = true
                 for drainIter in range(16) {
                     chunk = ctx.app.pty.read(p.sid)
                     if chunk == "" { break }
@@ -1386,17 +1477,51 @@ func lxOnTick(userData: Ptr) -> int32 {
             }
         }
     }
-    yg = ytThumbFetchGen()
-    if yg != ctx.lastYtGen {
-        ctx.lastYtGen = yg
-        dirty = true
-    }
     if dirty && !anySync && !win.drawArea.isNull() { lxGtkQueueDraw(win.drawArea) }
+    # G_IO_HUP = 16, G_IO_ERR = 8 -> detach source if fd closed
+    if !keepWatching || (cond & 24) != 0 { return 0 }
     return 1
 }
 
 @c.callback
+func lxOnAsyncWake(userData: Ptr) -> int32 {
+    if userData.isNull() { return 0 }
+    ctx = c.fromHandle<LxGuiCtx>(userData)
+    if len(ctx.app.windows) == 0 { return 0 }
+    win = ctx.app.windows[0]
+    yg = ytThumbFetchGen()
+    if yg != ctx.lastYtGen {
+        ctx.lastYtGen = yg
+        for ti in range(len(win.tabs)) {
+            tb = win.tabs[ti]
+            for pi in range(len(tb.panes)) { tb.panes[pi].invalidateRowScans() }
+        }
+        if !win.drawArea.isNull() { lxGtkQueueDraw(win.drawArea) }
+    }
+    return 0
+}
+
+func lxEnsurePaneWatches(ctx: LxGuiCtx, win: TermWindow, ud: Ptr) -> nil {
+    if ud.isNull() { return }
+    for ti in range(len(win.tabs)) {
+        tb = win.tabs[ti]
+        for pi in range(len(tb.panes)) {
+            p = tb.panes[pi]
+            if p.inUse && p.sid > 0 && p.lxWatchId == 0 {
+                fd = ctx.app.pty.posixMasterFd(p.sid)
+                if fd >= 0 {
+                    # G_IO_IN (1) | G_IO_ERR (8) | G_IO_HUP (16) = 25
+                    p.lxWatchId = lxGUnixFdAdd(fd, 25, c.fnPtr(lxOnPtyReadable), ud)
+                }
+            }
+        }
+    }
+}
+
+@c.callback
 func lxOnDestroy(widget: Ptr, userData: Ptr) -> nil {
+    c.setGlobal(201, c.null())
+    c.setGlobal(202, c.null())
     lxGtkMainQuit()
 }
 
@@ -1437,7 +1562,9 @@ func linuxRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
     lxGSignalConnect(gw, "key-press-event", c.fnPtr(lxOnKey), ud, c.null(), 0)
     lxGSignalConnect(gw, "destroy", c.fnPtr(lxOnDestroy), ud, c.null(), 0)
     lxGSignalConnect(win.imCtx, "commit", c.fnPtr(lxOnImCommit), ud, c.null(), 0)
-    lxGTimeoutAdd(16, c.fnPtr(lxOnTick), ud)
+    c.setGlobal(201, c.fnPtr(lxOnAsyncWake))
+    c.setGlobal(202, ud)
+    lxEnsurePaneWatches(ctx, win, ud)
 
     lxGtkShowAll(gw)
     lxGtkGrabFocus(da)

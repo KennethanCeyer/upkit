@@ -59,6 +59,9 @@ func mpCRename(oldPath: str, newPath: str) -> int32
 @c.extern(lib = "libpthread.so.0|libc.so.6", sym = "pthread_detach")
 func mpCPthreadDetach(tid: int64) -> int32
 
+@c.extern(lib = "libglib-2.0.so.0", sym = "g_idle_add")
+func mpLxPostWakeIdle(fn: Ptr, data: Ptr) -> uint32
+
 @c.extern(lib = "libc.so.6", sym = "kill")
 func mpCKill(pid: int32, sig: int32) -> int32
 
@@ -374,6 +377,10 @@ func mpThumbWorker(arg: Ptr) -> Ptr {
 
     prev = c.getGlobal(200).addr()
     c.setGlobal(200, c.ptr(prev + 1))
+    wakeFn = c.getGlobal(201)
+    if !wakeFn.isNull() {
+        mpLxPostWakeIdle(wakeFn, c.getGlobal(202))
+    }
     return c.null()
 }
 
@@ -792,6 +799,70 @@ func inspectMediaFile(kind: str, filePath: str, maxLines: int) -> MediaPreviewIn
     info = MediaPreviewInfo(kind, filePath)
     info.metaLine = filePath
     return info
+}
+
+# === 16-Slot LRU MediaPreviewCache (Eliminates Repeated Disk Reads on Hover/Paint) ===
+
+class MediaCacheSlot {
+    key: str
+    info: MediaPreviewInfo
+    fetchedMs: int
+    lastTick: int
+
+    func init(key: str, info: MediaPreviewInfo, fetchedMs: int, lastTick: int) {
+        this.key = key
+        this.info = info
+        this.fetchedMs = fetchedMs
+        this.lastTick = lastTick
+    }
+}
+
+class MediaPreviewCache {
+    slots: list<MediaCacheSlot>
+    tick: int
+    hits: int
+    misses: int
+
+    func init() {
+        this.slots = list<MediaCacheSlot>()
+        this.tick = 0
+        this.hits = 0
+        this.misses = 0
+    }
+
+    func get(kind: str, filePath: str, maxLines: int) -> MediaPreviewInfo {
+        now = time.nowMs()
+        this.tick += 1
+        key = kind + "|" + str(maxLines) + "|" + filePath
+        for i in range(len(this.slots)) {
+            if this.slots[i].key == key {
+                if now - this.slots[i].fetchedMs <= 2500 {
+                    this.slots[i].lastTick = this.tick
+                    this.hits += 1
+                    return this.slots[i].info
+                }
+                fresh = inspectMediaFile(kind, filePath, maxLines)
+                this.slots[i].info = fresh
+                this.slots[i].fetchedMs = now
+                this.slots[i].lastTick = this.tick
+                this.misses += 1
+                return fresh
+            }
+        }
+        fresh = inspectMediaFile(kind, filePath, maxLines)
+        this.misses += 1
+        entry = MediaCacheSlot(key, fresh, now, this.tick)
+        if len(this.slots) < 16 {
+            this.slots.push(entry)
+        } else {
+            oldIdx = 0
+            for i in range(1, len(this.slots)) {
+                if this.slots[i].lastTick < this.slots[oldIdx].lastTick { oldIdx = i }
+            }
+            this.slots[oldIdx] = entry
+        }
+        return fresh
+    }
 }
 
 # === Native In-Process Audio Playback Controller (Win32 MCI / Linux non-blocking) ===
