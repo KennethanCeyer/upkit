@@ -300,6 +300,9 @@ func lxPangoFontFromStr(s: str) -> Ptr
 @c.extern(lib = "libpango-1.0.so.0", sym = "pango_font_description_free")
 func lxPangoFontFree(desc: Ptr) -> nil
 
+@c.extern(lib = "libpango-1.0.so.0", sym = "pango_layout_get_pixel_size")
+func lxPangoGetPixelSize(lay: Ptr, wOut: Ptr, hOut: Ptr) -> nil
+
 # === gdk-pixbuf + gdk_cairo (native PNG/JPG/BMP/GIF/WebP decoding) ===
 
 @c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_new_from_file")

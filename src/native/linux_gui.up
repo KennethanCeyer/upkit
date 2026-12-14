@@ -8,7 +8,7 @@ import time
 import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, detectCodeRefOnRow, saveClipboardRgbaToTempPng, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle, cPopen, cPclose from native.term_state
 import tokenizeCodeLine, syntaxColor from native.syntax
 import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo from native.media_preview
-import GdkRect, GdkEventKey, GdkEventButton, GdkEventMotion, GdkEventScroll, lxGtkInitCheck, lxGtkEventsPending, lxGtkMainIterDo, lxGtkMain, lxGtkMainQuit, lxGtkWindowNew, lxGtkWindowSetTitle, lxGtkWindowSetDefSize, lxGtkWindowSetDecorated, lxGtkWindowIconify, lxGtkWindowMaximize, lxGtkWindowUnmaximize, lxGtkWindowIsMaximized, lxGtkWindowBeginMove, lxGtkWindowClose, lxGtkDrawingAreaNew, lxGtkContainerAdd, lxGtkSetCanFocus, lxGtkGrabFocus, lxGtkAddEvents, lxGtkQueueDraw, lxGtkDestroy, lxGtkGetWindow, lxGtkAllocW, lxGtkAllocH, lxGtkShowAll, lxGtkImNew, lxGtkImSetWin, lxGtkImFilterKey, lxGtkImFocusIn, lxGtkImFocusOut, lxGtkImSetCursor, lxGtkImGetPreedit, lxGtkImUsePreedit, lxGdkAtomIntern, lxGtkClipboardGet, lxGtkClipboardSetText, lxGtkClipboardWaitText, lxGtkClipboardWaitImage, lxGdkKeyvalToUnicode, lxGSignalConnect, lxGObjectUnref, lxGFree, lxGTimeoutAdd, lxCairoImgSurfCreate, lxCairoCreate, lxCairoDestroy, lxCairoSurfDestroy, lxCairoSurfWritePng, lxCairoSetRgba, lxCairoRect, lxCairoFill, lxCairoStroke, lxCairoLineWidth, lxCairoMoveTo, lxCairoLineTo, lxCairoNewPath, lxCairoClosePath, lxCairoArc, lxCairoSave, lxCairoRestore, lxCairoClip, lxCairoScale, lxCairoTranslate, lxCairoPaint, lxCairoSelectFont, lxCairoFontSize, lxCairoShowText, lxPangoCreateLayout, lxPangoShowLayout, lxPangoSetText, lxPangoSetFontDesc, lxPangoFontFromStr, lxPangoFontFree, lxPixbufFromFile, lxPixbufWidth, lxPixbufHeight, lxPixbufRowstride, lxPixbufNChannels, lxPixbufHasAlpha, lxPixbufPixels, lxGdkCairoSetPixbuf, lxGUnixFdAdd, lxGSourceRemove, lxGIdleAdd, lxGtkWindowIsActive, lxCairoSetHex from native.linux_api
+import GdkRect, GdkEventKey, GdkEventButton, GdkEventMotion, GdkEventScroll, lxGtkInitCheck, lxGtkEventsPending, lxGtkMainIterDo, lxGtkMain, lxGtkMainQuit, lxGtkWindowNew, lxGtkWindowSetTitle, lxGtkWindowSetDefSize, lxGtkWindowSetDecorated, lxGtkWindowIconify, lxGtkWindowMaximize, lxGtkWindowUnmaximize, lxGtkWindowIsMaximized, lxGtkWindowBeginMove, lxGtkWindowClose, lxGtkDrawingAreaNew, lxGtkContainerAdd, lxGtkSetCanFocus, lxGtkGrabFocus, lxGtkAddEvents, lxGtkQueueDraw, lxGtkDestroy, lxGtkGetWindow, lxGtkAllocW, lxGtkAllocH, lxGtkShowAll, lxGtkImNew, lxGtkImSetWin, lxGtkImFilterKey, lxGtkImFocusIn, lxGtkImFocusOut, lxGtkImSetCursor, lxGtkImGetPreedit, lxGtkImUsePreedit, lxGdkAtomIntern, lxGtkClipboardGet, lxGtkClipboardSetText, lxGtkClipboardWaitText, lxGtkClipboardWaitImage, lxGdkKeyvalToUnicode, lxGSignalConnect, lxGObjectUnref, lxGFree, lxGTimeoutAdd, lxCairoImgSurfCreate, lxCairoCreate, lxCairoDestroy, lxCairoSurfDestroy, lxCairoSurfWritePng, lxCairoSetRgba, lxCairoRect, lxCairoFill, lxCairoStroke, lxCairoLineWidth, lxCairoMoveTo, lxCairoLineTo, lxCairoNewPath, lxCairoClosePath, lxCairoArc, lxCairoSave, lxCairoRestore, lxCairoClip, lxCairoScale, lxCairoTranslate, lxCairoPaint, lxCairoSelectFont, lxCairoFontSize, lxCairoShowText, lxPangoCreateLayout, lxPangoShowLayout, lxPangoSetText, lxPangoSetFontDesc, lxPangoFontFromStr, lxPangoFontFree, lxPangoGetPixelSize, lxPixbufFromFile, lxPixbufWidth, lxPixbufHeight, lxPixbufRowstride, lxPixbufNChannels, lxPixbufHasAlpha, lxPixbufPixels, lxGdkCairoSetPixbuf, lxGUnixFdAdd, lxGSourceRemove, lxGIdleAdd, lxGtkWindowIsActive, lxCairoSetHex from native.linux_api
 
 class LxImgCacheEntry {
     filePath: str
@@ -66,6 +66,28 @@ class LxGuiCtx {
             this.pangoMonoBold = lxPangoFontFromStr("Menlo, DejaVu Sans Mono, monospace Bold " + str(fs - 2))
             this.pangoUi = lxPangoFontFromStr("Plus Jakarta Sans, Sans 10")
             this.pangoUiSm = lxPangoFontFromStr("Plus Jakarta Sans, Sans 8")
+            # Measure actual Pango monospace glyph advance so batched text runs align exactly with procedural cells & cursor
+            msurf = lxCairoImgSurfCreate(0, 64, 32)
+            if !msurf.isNull() {
+                mcr = lxCairoCreate(msurf)
+                if !mcr.isNull() {
+                    mlay = lxPangoCreateLayout(mcr)
+                    if !mlay.isNull() {
+                        lxPangoSetFontDesc(mlay, this.pangoMono)
+                        lxPangoSetText(mlay, "MMMMMMMMMM", 10)
+                        wb = c.alloc(8)
+                        hb = c.alloc(8)
+                        lxPangoGetPixelSize(mlay, wb.ptr(), hb.ptr())
+                        mw = wb.readI32(0)
+                        mh = hb.readI32(0)
+                        if mw >= 50 && mw <= 240 { this.cellW = (mw + 5) / 10 }
+                        if mh >= 12 && mh <= 40 { this.cellH = mh + 1 }
+                        lxGObjectUnref(mlay)
+                    }
+                    lxCairoDestroy(mcr)
+                }
+                lxCairoSurfDestroy(msurf)
+            }
         }
     }
 
