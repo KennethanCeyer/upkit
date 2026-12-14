@@ -202,6 +202,12 @@ static void up_sel_extend_shift_arrow(UpPane* p, int dr, int dc) {
 /* Push new entry to top of Clipboard History (newest at index 0) */
 static void up_clip_push(const char* text, const UpInlineImage* imgs, int img_count) {
     if ((!text || !text[0]) && img_count <= 0) return;
+    /* Skip redundant memmove when pasting the same text repeatedly */
+    if (g_app.clip_count > 0 && img_count <= 0 && g_app.clip_history[0].img_count == 0 &&
+        text && text[0] && strncmp(g_app.clip_history[0].text, text, sizeof(g_app.clip_history[0].text) - 1) == 0 &&
+        strlen(text) < sizeof(g_app.clip_history[0].text)) {
+        return;
+    }
     /* Drop oldest if full */
     if (g_app.clip_count >= UP_MAX_CLIP_HIST) {
         for (int j = 0; j < g_app.clip_history[UP_MAX_CLIP_HIST - 1].img_count; j++) {
@@ -273,6 +279,50 @@ static int up_sel_copy(UpPane* p, char* out_text, size_t out_cap) {
     return 1;
 }
 
+/* Fast, safe terminal text paste with DEC 2004 Bracketed Paste Mode and CRLF normalization */
+static void up_pane_paste_text(UpPane* p, const char* utf8) {
+    if (!p || p->sid <= 0 || !utf8 || !utf8[0]) return;
+    size_t slen = strlen(utf8);
+    int bp = p->vt.bracketed_paste;
+    char* out = (char*)malloc(slen + 32);
+    if (!out) return;
+    size_t pos = 0;
+    if (bp) {
+        memcpy(out + pos, "\x1b[200~", 6);
+        pos += 6;
+    }
+    for (size_t i = 0; i < slen; i++) {
+        /* Prevent embedded bracketed paste terminators from breaking out of paste mode */
+        if (utf8[i] == 0x1B && i + 5 < slen &&
+            (memcmp(utf8 + i, "\x1b[200~", 6) == 0 || memcmp(utf8 + i, "\x1b[201~", 6) == 0)) {
+            i += 5;
+            continue;
+        }
+        if (utf8[i] == '\r') {
+            if (i + 1 < slen && utf8[i + 1] == '\n') i++;
+            out[pos++] = bp ? '\n' : '\r';
+        } else if (utf8[i] == '\n') {
+            out[pos++] = bp ? '\n' : '\r';
+        } else {
+            out[pos++] = utf8[i];
+        }
+    }
+    if (!bp) {
+        /* When target shell has not enabled ?2004h, strip trailing newline so single-line
+         * copies never auto-execute commands without user pressing Enter. */
+        while (pos > 0 && (out[pos - 1] == '\r' || out[pos - 1] == '\n')) pos--;
+    } else {
+        memcpy(out + pos, "\x1b[201~", 6);
+        pos += 6;
+    }
+    out[pos] = '\0';
+    if (pos > 0) {
+        p->vt.scroll_offset = 0;
+        upkit_pty_write(p->sid, out);
+    }
+    free(out);
+}
+
 static void up_clip_paste_entry(UpPane* p, int hist_idx) {
     if (!p || hist_idx < 0 || hist_idx >= g_app.clip_count) return;
     UpClipEntry* e = &g_app.clip_history[hist_idx];
@@ -280,7 +330,7 @@ static void up_clip_paste_entry(UpPane* p, int hist_idx) {
         up_pane_add_image_at_cursor(p, &e->imgs[j]);
     }
     if (e->text[0] && p->sid > 0) {
-        upkit_pty_write(p->sid, e->text);
+        up_pane_paste_text(p, e->text);
     }
 }
 
@@ -1733,6 +1783,231 @@ static void up_agent_activate_selected(int run_pending) {
             g_agent_models[idx].name, g_agent_models[idx].size);
         up_hud_set("Agent Ready", msg);
     }
+}
+
+/* =========================================================================
+ * Pixel-Exact Procedural Cell Renderer for Box Drawing, Block Elements,
+ * Braille Patterns, and Geometric Blocks (zero font-fallback misalignment!)
+ * ========================================================================= */
+typedef struct {
+    int x0, y0, x1, y1; /* 0..1000 normalized cell space */
+    int shade_pct;      /* 100 = solid fg; 25/50/75 = blended with bg */
+} UpCellRect;
+
+static void up_cell_rect_push(UpCellRect* out, int* n, int max_n, int x0, int y0, int x1, int y1, int shade) {
+    if (*n >= max_n) return;
+    out[*n].x0 = x0;
+    out[*n].y0 = y0;
+    out[*n].x1 = x1;
+    out[*n].y1 = y1;
+    out[*n].shade_pct = shade;
+    (*n)++;
+}
+
+/* Returns >0 if cp is rendered procedurally (filled into out[0..ret-1]), 0 to use normal font glyph.
+ * Note: U+2800 (blank Braille) returns -1 so caller skips font fallback and draws blank cleanly. */
+static int up_decode_cell_glyph(uint32_t cp, UpCellRect* out, int max_n) {
+    int n = 0;
+
+    /* 1. Unicode Block Elements (U+2580..U+259F): pixel-exact seamless grid */
+    if (cp >= 0x2580 && cp <= 0x259F) {
+        switch (cp) {
+            case 0x2580: up_cell_rect_push(out, &n, max_n, 0, 0, 1000, 500, 100); return n; /* ▀ */
+            case 0x2581: up_cell_rect_push(out, &n, max_n, 0, 875, 1000, 1000, 100); return n; /* ▁ */
+            case 0x2582: up_cell_rect_push(out, &n, max_n, 0, 750, 1000, 1000, 100); return n; /* ▂ */
+            case 0x2583: up_cell_rect_push(out, &n, max_n, 0, 625, 1000, 1000, 100); return n; /* ▃ */
+            case 0x2584: up_cell_rect_push(out, &n, max_n, 0, 500, 1000, 1000, 100); return n; /* ▄ */
+            case 0x2585: up_cell_rect_push(out, &n, max_n, 0, 375, 1000, 1000, 100); return n; /* ▅ */
+            case 0x2586: up_cell_rect_push(out, &n, max_n, 0, 250, 1000, 1000, 100); return n; /* ▆ */
+            case 0x2587: up_cell_rect_push(out, &n, max_n, 0, 125, 1000, 1000, 100); return n; /* ▇ */
+            case 0x2588: up_cell_rect_push(out, &n, max_n, 0, 0, 1000, 1000, 100); return n; /* █ */
+            case 0x2589: up_cell_rect_push(out, &n, max_n, 0, 0, 875, 1000, 100); return n; /* ▉ */
+            case 0x258A: up_cell_rect_push(out, &n, max_n, 0, 0, 750, 1000, 100); return n; /* ▊ */
+            case 0x258B: up_cell_rect_push(out, &n, max_n, 0, 0, 625, 1000, 100); return n; /* ▋ */
+            case 0x258C: up_cell_rect_push(out, &n, max_n, 0, 0, 500, 1000, 100); return n; /* ▌ */
+            case 0x258D: up_cell_rect_push(out, &n, max_n, 0, 0, 375, 1000, 100); return n; /* ▍ */
+            case 0x258E: up_cell_rect_push(out, &n, max_n, 0, 0, 250, 1000, 100); return n; /* ▎ */
+            case 0x258F: up_cell_rect_push(out, &n, max_n, 0, 0, 125, 1000, 100); return n; /* ▏ */
+            case 0x2590: up_cell_rect_push(out, &n, max_n, 500, 0, 1000, 1000, 100); return n; /* ▐ */
+            case 0x2591: up_cell_rect_push(out, &n, max_n, 0, 0, 1000, 1000, 25); return n; /* ░ */
+            case 0x2592: up_cell_rect_push(out, &n, max_n, 0, 0, 1000, 1000, 50); return n; /* ▒ */
+            case 0x2593: up_cell_rect_push(out, &n, max_n, 0, 0, 1000, 1000, 75); return n; /* ▓ */
+            case 0x2594: up_cell_rect_push(out, &n, max_n, 0, 0, 1000, 125, 100); return n; /* ▔ */
+            case 0x2595: up_cell_rect_push(out, &n, max_n, 875, 0, 1000, 1000, 100); return n; /* ▕ */
+            default: {
+                /* Quadrant blocks U+2596..U+259F: TL=1, TR=2, BL=4, BR=8 */
+                static const uint8_t qmask[10] = { 4, 8, 1, 13, 9, 7, 11, 2, 6, 14 };
+                uint8_t m = qmask[cp - 0x2596];
+                if (m & 1) up_cell_rect_push(out, &n, max_n, 0, 0, 500, 500, 100);
+                if (m & 2) up_cell_rect_push(out, &n, max_n, 500, 0, 1000, 500, 100);
+                if (m & 4) up_cell_rect_push(out, &n, max_n, 0, 500, 500, 1000, 100);
+                if (m & 8) up_cell_rect_push(out, &n, max_n, 500, 500, 1000, 1000, 100);
+                return n;
+            }
+        }
+    }
+
+    /* 2. Unicode Box Drawing (U+2500..U+257F): arms encoded as (up, right, down, left) weights: 0=none,1=light,2=heavy,3=double */
+    if (cp >= 0x2500 && cp <= 0x257F) {
+        int u = 0, r = 0, d = 0, l = 0;
+        switch (cp) {
+            case 0x2500: case 0x2504: case 0x2508: case 0x254C: l = r = 1; break; /* ─ */
+            case 0x2501: case 0x2505: case 0x2509: case 0x254D: l = r = 2; break; /* ━ */
+            case 0x2502: case 0x2506: case 0x250A: case 0x254E: u = d = 1; break; /* │ */
+            case 0x2503: case 0x2507: case 0x250B: case 0x254F: u = d = 2; break; /* ┃ */
+            case 0x250C: case 0x256D: r = d = 1; break; /* ┌ ╭ */
+            case 0x250D: r = 2; d = 1; break;
+            case 0x250E: r = 1; d = 2; break;
+            case 0x250F: r = d = 2; break; /* ┏ */
+            case 0x2510: case 0x256E: l = d = 1; break; /* ┐ ╮ */
+            case 0x2511: l = 2; d = 1; break;
+            case 0x2512: l = 1; d = 2; break;
+            case 0x2513: l = d = 2; break; /* ┓ */
+            case 0x2514: case 0x2570: u = r = 1; break; /* └ ╰ */
+            case 0x2515: r = 2; u = 1; break;
+            case 0x2516: r = 1; u = 2; break;
+            case 0x2517: u = r = 2; break; /* ┗ */
+            case 0x2518: case 0x256F: u = l = 1; break; /* ┘ ╯ */
+            case 0x2519: l = 2; u = 1; break;
+            case 0x251A: l = 1; u = 2; break;
+            case 0x251B: u = l = 2; break; /* ┛ */
+            case 0x251C: u = d = r = 1; break; /* ├ */
+            case 0x251D: u = d = 1; r = 2; break;
+            case 0x251E: u = 2; d = r = 1; break;
+            case 0x251F: d = 2; u = r = 1; break;
+            case 0x2520: u = d = 2; r = 1; break;
+            case 0x2521: u = r = 2; d = 1; break;
+            case 0x2522: d = r = 2; u = 1; break;
+            case 0x2523: u = d = r = 2; break; /* ┣ */
+            case 0x2524: u = d = l = 1; break; /* ┤ */
+            case 0x2525: u = d = 1; l = 2; break;
+            case 0x2526: u = 2; d = l = 1; break;
+            case 0x2527: d = 2; u = l = 1; break;
+            case 0x2528: u = d = 2; l = 1; break;
+            case 0x2529: u = l = 2; d = 1; break;
+            case 0x252A: d = l = 2; u = 1; break;
+            case 0x252B: u = d = l = 2; break; /* ┫ */
+            case 0x252C: l = r = d = 1; break; /* ┬ */
+            case 0x252D: l = 2; r = d = 1; break;
+            case 0x252E: r = 2; l = d = 1; break;
+            case 0x252F: l = r = 2; d = 1; break;
+            case 0x2530: d = 2; l = r = 1; break;
+            case 0x2531: l = d = 2; r = 1; break;
+            case 0x2532: r = d = 2; l = 1; break;
+            case 0x2533: l = r = d = 2; break; /* ┳ */
+            case 0x2534: l = r = u = 1; break; /* ┴ */
+            case 0x2535: l = 2; r = u = 1; break;
+            case 0x2536: r = 2; l = u = 1; break;
+            case 0x2537: l = r = 2; u = 1; break;
+            case 0x2538: u = 2; l = r = 1; break;
+            case 0x2539: l = u = 2; r = 1; break;
+            case 0x253A: r = u = 2; l = 1; break;
+            case 0x253B: l = r = u = 2; break; /* ┻ */
+            case 0x253C: u = r = d = l = 1; break; /* ┼ */
+            case 0x254B: u = r = d = l = 2; break; /* ╋ */
+            case 0x2550: l = r = 3; break; /* ═ */
+            case 0x2551: u = d = 3; break; /* ║ */
+            case 0x2552: r = 3; d = 1; break;
+            case 0x2553: r = 1; d = 3; break;
+            case 0x2554: r = d = 3; break; /* ╔ */
+            case 0x2555: l = 3; d = 1; break;
+            case 0x2556: l = 1; d = 3; break;
+            case 0x2557: l = d = 3; break; /* ╗ */
+            case 0x2558: r = 3; u = 1; break;
+            case 0x2559: r = 1; u = 3; break;
+            case 0x255A: r = u = 3; break; /* ╚ */
+            case 0x255B: l = 3; u = 1; break;
+            case 0x255C: l = 1; u = 3; break;
+            case 0x255D: l = u = 3; break; /* ╝ */
+            case 0x255E: u = d = 1; r = 3; break;
+            case 0x255F: u = d = 3; r = 1; break;
+            case 0x2560: u = d = r = 3; break; /* ╠ */
+            case 0x2561: u = d = 1; l = 3; break;
+            case 0x2562: u = d = 3; l = 1; break;
+            case 0x2563: u = d = l = 3; break; /* ╣ */
+            case 0x2564: l = r = 3; d = 1; break;
+            case 0x2565: l = r = 1; d = 3; break;
+            case 0x2566: l = r = d = 3; break; /* ╦ */
+            case 0x2567: l = r = 3; u = 1; break;
+            case 0x2568: l = r = 1; u = 3; break;
+            case 0x2569: l = r = u = 3; break; /* ╩ */
+            case 0x256A: l = r = 3; u = d = 1; break;
+            case 0x256B: l = r = 1; u = d = 3; break;
+            case 0x256C: u = r = d = l = 3; break; /* ╬ */
+            case 0x2574: l = 1; break;
+            case 0x2575: u = 1; break;
+            case 0x2576: r = 1; break;
+            case 0x2577: d = 1; break;
+            case 0x2578: l = 2; break;
+            case 0x2579: u = 2; break;
+            case 0x257A: r = 2; break;
+            case 0x257B: d = 2; break;
+            case 0x257C: l = 1; r = 2; break;
+            case 0x257D: u = 1; d = 2; break;
+            case 0x257E: l = 2; r = 1; break;
+            case 0x257F: u = 2; d = 1; break;
+            default:
+                if (cp >= 0x253D && cp <= 0x254A) { u = r = d = l = 1; break; }
+                return 0;
+        }
+        /* Stroke half-thickness in 0..1000 cell units (light ~1px, heavy ~2px) */
+        int hx_l = 440, hx_r = 560; /* light vertical bar x */
+        int hy_t = 460, hy_b = 540; /* light horizontal bar y */
+        int bhx_l = 380, bhx_r = 620;
+        int bhy_t = 420, bhy_b = 580;
+        /* Double line offsets */
+        int dx0 = 300, dx1 = 420, dx2 = 580, dx3 = 700;
+        int dy0 = 360, dy1 = 440, dy2 = 560, dy3 = 640;
+
+        if (u == 1) up_cell_rect_push(out, &n, max_n, hx_l, 0, hx_r, (d || l || r) ? hy_b : 540, 100);
+        else if (u == 2) up_cell_rect_push(out, &n, max_n, bhx_l, 0, bhx_r, bhy_b, 100);
+        else if (u == 3) {
+            up_cell_rect_push(out, &n, max_n, dx0, 0, dx1, (l == 3) ? dy1 : dy3, 100);
+            up_cell_rect_push(out, &n, max_n, dx2, 0, dx3, (r == 3) ? dy1 : dy3, 100);
+        }
+        if (d == 1) up_cell_rect_push(out, &n, max_n, hx_l, hy_t, hx_r, 1000, 100);
+        else if (d == 2) up_cell_rect_push(out, &n, max_n, bhx_l, bhy_t, bhx_r, 1000, 100);
+        else if (d == 3) {
+            up_cell_rect_push(out, &n, max_n, dx0, (l == 3) ? dy2 : dy0, dx1, 1000, 100);
+            up_cell_rect_push(out, &n, max_n, dx2, (r == 3) ? dy2 : dy0, dx3, 1000, 100);
+        }
+        if (l == 1) up_cell_rect_push(out, &n, max_n, 0, hy_t, hx_r, hy_b, 100);
+        else if (l == 2) up_cell_rect_push(out, &n, max_n, 0, bhy_t, bhx_r, bhy_b, 100);
+        else if (l == 3) {
+            up_cell_rect_push(out, &n, max_n, 0, dy0, (u == 3) ? dx1 : dx3, dy1, 100);
+            up_cell_rect_push(out, &n, max_n, 0, dy2, (d == 3) ? dx1 : dx3, dy3, 100);
+        }
+        if (r == 1) up_cell_rect_push(out, &n, max_n, hx_l, hy_t, 1000, hy_b, 100);
+        else if (r == 2) up_cell_rect_push(out, &n, max_n, bhx_l, bhy_t, 1000, bhy_b, 100);
+        else if (r == 3) {
+            up_cell_rect_push(out, &n, max_n, (u == 3) ? dx2 : dx0, dy0, 1000, dy1, 100);
+            up_cell_rect_push(out, &n, max_n, (d == 3) ? dx2 : dx0, dy2, 1000, dy3, 100);
+        }
+        return n;
+    }
+
+    /* 3. Unicode Braille Patterns (U+2800..U+28FF): exact 2x4 dot matrix */
+    if (cp >= 0x2800 && cp <= 0x28FF) {
+        uint32_t bits = cp - 0x2800;
+        if (bits == 0) return -1; /* Blank Braille: render nothing cleanly */
+        static const uint8_t dot_col[8] = { 0, 0, 0, 1, 1, 1, 0, 1 };
+        static const uint8_t dot_row[8] = { 0, 1, 2, 0, 1, 2, 3, 3 };
+        for (int b = 0; b < 8; b++) {
+            if (bits & (1u << b)) {
+                int x0 = dot_col[b] ? 560 : 140;
+                int y0 = 60 + dot_row[b] * 235;
+                up_cell_rect_push(out, &n, max_n, x0, y0, x0 + 300, y0 + 165, 100);
+            }
+        }
+        return n;
+    }
+
+    /* 4. Geometric square/block symbols commonly used in TUI status bars & logos */
+    if (cp == 0x25A0) { up_cell_rect_push(out, &n, max_n, 100, 220, 900, 780, 100); return n; } /* ■ */
+    if (cp == 0x25AA) { up_cell_rect_push(out, &n, max_n, 250, 340, 750, 660, 100); return n; } /* ▪ */
+    if (cp == 0x25AC) { up_cell_rect_push(out, &n, max_n, 50, 340, 950, 660, 100); return n; }  /* ▬ */
+    if (cp == 0x25AE) { up_cell_rect_push(out, &n, max_n, 200, 100, 800, 900, 100); return n; } /* ▮ */
+    return 0;
 }
 
 #endif /* UPKIT_TERM_UX_H */

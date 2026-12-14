@@ -21,6 +21,7 @@
   #define UPKIT_WINDOWS 1
   #include <windows.h>
   #include <shellapi.h>
+  #include <tlhelp32.h>
   #define UPKIT_EXPORT __declspec(dllexport)
 #elif defined(__APPLE__)
   #define UPKIT_MACOS 1
@@ -97,6 +98,7 @@ typedef struct {
     HANDLE h_out_read;
     HANDLE h_proc;
     HANDLE h_job;
+    DWORD child_pid;
 #else
     int master_fd;
     pid_t child_pid;
@@ -128,6 +130,108 @@ static int upkit_conpty_init(void) {
     p_ResizePseudoConsole = (fn_ResizePseudoConsole)GetProcAddress(k32, "ResizePseudoConsole");
     p_ClosePseudoConsole  = (fn_ClosePseudoConsole)GetProcAddress(k32, "ClosePseudoConsole");
     return p_CreatePseudoConsole != NULL;
+}
+
+/* Recursively terminate all descendant processes of root_pid (fallback if nested Job Object fails) */
+static void upkit_win_kill_tree(DWORD root_pid) {
+    if (root_pid == 0) return;
+    DWORD pids[64];
+    int count = 0;
+    pids[count++] = root_pid;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return;
+    for (int pass = 0; pass < 4; pass++) {
+        int added = 0;
+        PROCESSENTRY32 pe;
+        memset(&pe, 0, sizeof(pe));
+        pe.dwSize = sizeof(pe);
+        if (Process32First(snap, &pe)) {
+            do {
+                if (pe.th32ProcessID == 0 || pe.th32ProcessID == root_pid) continue;
+                int parent_match = 0, already = 0;
+                for (int i = 0; i < count; i++) {
+                    if (pids[i] == pe.th32ParentProcessID) parent_match = 1;
+                    if (pids[i] == pe.th32ProcessID) already = 1;
+                }
+                if (parent_match && !already && count < 64) {
+                    pids[count++] = pe.th32ProcessID;
+                    added = 1;
+                }
+            } while (Process32Next(snap, &pe));
+        }
+        if (!added) break;
+    }
+    CloseHandle(snap);
+    /* Terminate children first (reverse order), excluding root_pid which caller handles via h_proc */
+    for (int i = count - 1; i >= 1; i--) {
+        HANDLE hp = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pids[i]);
+        if (hp) {
+            TerminateProcess(hp, 0);
+            WaitForSingleObject(hp, 200);
+            CloseHandle(hp);
+        }
+    }
+}
+
+static int upkit_win_count_procs_by_name(const char* exe_name) {
+    if (!exe_name || !exe_name[0]) return 0;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    int total = 0;
+    PROCESSENTRY32 pe;
+    memset(&pe, 0, sizeof(pe));
+    pe.dwSize = sizeof(pe);
+    if (Process32First(snap, &pe)) {
+        do {
+            if (_stricmp(pe.szExeFile, exe_name) == 0) total++;
+        } while (Process32Next(snap, &pe));
+    }
+    CloseHandle(snap);
+    return total;
+}
+
+static BOOL CALLBACK upkit_win_err_child_cb(HWND ch, LPARAM lp) {
+    int* found = (int*)lp;
+    if (*found) return FALSE;
+    wchar_t txt[256];
+    txt[0] = 0;
+    DWORD_PTR res = 0;
+    if (SendMessageTimeoutW(ch, WM_GETTEXT, 255, (LPARAM)txt, SMTO_ABORTIFHUNG | SMTO_BLOCK, 40, &res) && res > 0) {
+        txt[res < 255 ? res : 255] = 0;
+        if (wcsstr(txt, L"0xc0000142") || wcsstr(txt, L"0xC0000142")) {
+            *found = 1;
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+static BOOL CALLBACK upkit_win_err_dlg_cb(HWND hwnd, LPARAM lp) {
+    int* count = (int*)lp;
+    if (!IsWindowVisible(hwnd)) return TRUE;
+    wchar_t cls[64];
+    if (GetClassNameW(hwnd, cls, 63) <= 0 || wcscmp(cls, L"#32770") != 0) return TRUE;
+    int hit = 0;
+    wchar_t title[256];
+    title[0] = 0;
+    DWORD_PTR res = 0;
+    if (SendMessageTimeoutW(hwnd, WM_GETTEXT, 255, (LPARAM)title, SMTO_ABORTIFHUNG | SMTO_BLOCK, 40, &res) && res > 0) {
+        title[res < 255 ? res : 255] = 0;
+        if (wcsstr(title, L"wsl.exe") || wcsstr(title, L"0xc0000142") || wcsstr(title, L"0xC0000142")) {
+            hit = 1;
+        }
+    }
+    if (!hit) {
+        EnumChildWindows(hwnd, upkit_win_err_child_cb, (LPARAM)&hit);
+    }
+    if (hit) (*count)++;
+    return TRUE;
+}
+
+static int upkit_win_count_error_dialogs(void) {
+    int count = 0;
+    EnumWindows(upkit_win_err_dlg_cb, (LPARAM)&count);
+    return count;
 }
 #endif
 
@@ -223,6 +327,7 @@ UPKIT_EXPORT int64_t upkit_pty_spawn(const char* shell_cmd, const char* cwd) {
     g_ptys[slot].h_out_read = out_read;
     g_ptys[slot].h_proc = pi.hProcess;
     g_ptys[slot].h_job = hjob;
+    g_ptys[slot].child_pid = pi.dwProcessId;
     return (int64_t)slot;
 #else
     int master_fd = -1;
@@ -273,16 +378,37 @@ UPKIT_EXPORT int64_t upkit_pty_spawn(const char* shell_cmd, const char* cwd) {
 UPKIT_EXPORT int64_t upkit_pty_write(int64_t sid, const char* data) {
     if (sid <= 0 || sid >= UPKIT_MAX_PTYS || !g_ptys[sid].in_use || !data) return -1;
 #if defined(UPKIT_WINDOWS)
-    DWORD written = 0;
-    DWORD len = (DWORD)strlen(data);
+    size_t len = strlen(data);
     if (len == 0) return 0;
-    if (!WriteFile(g_ptys[sid].h_in_write, data, len, &written, NULL)) return -1;
-    return (int64_t)written;
+    size_t total = 0;
+    while (total < len) {
+        DWORD chunk = (len - total) > 4096 ? 4096 : (DWORD)(len - total);
+        DWORD written = 0;
+        if (!WriteFile(g_ptys[sid].h_in_write, data + total, chunk, &written, NULL)) {
+            return total > 0 ? (int64_t)total : -1;
+        }
+        if (written == 0) break;
+        total += (size_t)written;
+    }
+    return (int64_t)total;
 #else
     size_t len = strlen(data);
     if (len == 0) return 0;
-    ssize_t w = write(g_ptys[sid].master_fd, data, len);
-    return (w < 0) ? -1 : (int64_t)w;
+    size_t total = 0;
+    int retries = 0;
+    while (total < len) {
+        ssize_t w = write(g_ptys[sid].master_fd, data + total, len - total);
+        if (w > 0) {
+            total += (size_t)w;
+            retries = 0;
+        } else if (w < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (++retries > 200) break;
+            usleep(1000);
+        } else {
+            return total > 0 ? (int64_t)total : -1;
+        }
+    }
+    return (int64_t)total;
 #endif
 }
 
@@ -363,20 +489,40 @@ UPKIT_EXPORT int64_t upkit_pty_exit_code(int64_t sid) {
     return (int64_t)g_ptys[sid].exit_code;
 }
 
+UPKIT_EXPORT int64_t upkit_pty_child_pid(int64_t sid) {
+    if (sid <= 0 || sid >= UPKIT_MAX_PTYS || !g_ptys[sid].in_use) return 0;
+    return (int64_t)g_ptys[sid].child_pid;
+}
+
 UPKIT_EXPORT int64_t upkit_pty_close(int64_t sid) {
     if (sid <= 0 || sid >= UPKIT_MAX_PTYS || !g_ptys[sid].in_use) return -1;
 #if defined(UPKIT_WINDOWS)
-    /* Terminate entire child process tree BEFORE closing ConPTY to prevent STATUS_DLL_INIT_FAILED (0xc0000142) popups */
+    /* Terminate entire child process tree and wait for kernel exit BEFORE closing ConPTY
+     * so attached children (e.g. wsl.exe helpers) never hit STATUS_DLL_INIT_FAILED (0xc0000142). */
     if (g_ptys[sid].h_job) {
         TerminateJobObject(g_ptys[sid].h_job, 0);
-        CloseHandle(g_ptys[sid].h_job);
-        g_ptys[sid].h_job = NULL;
+    }
+    if (g_ptys[sid].child_pid != 0) {
+        upkit_win_kill_tree(g_ptys[sid].child_pid);
     }
     if (g_ptys[sid].h_proc) {
         TerminateProcess(g_ptys[sid].h_proc, 0);
-        WaitForSingleObject(g_ptys[sid].h_proc, 300);
+        WaitForSingleObject(g_ptys[sid].h_proc, 500);
         CloseHandle(g_ptys[sid].h_proc);
         g_ptys[sid].h_proc = NULL;
+    }
+    if (g_ptys[sid].h_job) {
+        for (int wait_i = 0; wait_i < 100; wait_i++) {
+            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION acct;
+            memset(&acct, 0, sizeof(acct));
+            if (!QueryInformationJobObject(g_ptys[sid].h_job, JobObjectBasicAccountingInformation, &acct, sizeof(acct), NULL)) {
+                break;
+            }
+            if (acct.ActiveProcesses == 0) break;
+            Sleep(5);
+        }
+        CloseHandle(g_ptys[sid].h_job);
+        g_ptys[sid].h_job = NULL;
     }
     if (g_ptys[sid].h_in_write) { CloseHandle(g_ptys[sid].h_in_write); g_ptys[sid].h_in_write = NULL; }
     if (g_ptys[sid].h_out_read) { CloseHandle(g_ptys[sid].h_out_read); g_ptys[sid].h_out_read = NULL; }
@@ -384,6 +530,7 @@ UPKIT_EXPORT int64_t upkit_pty_close(int64_t sid) {
         p_ClosePseudoConsole((UPKIT_HPCON)g_ptys[sid].h_pc);
         g_ptys[sid].h_pc = NULL;
     }
+    g_ptys[sid].child_pid = 0;
     g_ptys[sid].alive = 0;
     g_ptys[sid].in_use = 0;
     return 0;
@@ -392,15 +539,30 @@ UPKIT_EXPORT int64_t upkit_pty_close(int64_t sid) {
         close(g_ptys[sid].master_fd);
         g_ptys[sid].master_fd = -1;
     }
-    if (g_ptys[sid].alive && g_ptys[sid].child_pid > 0) {
-        kill(g_ptys[sid].child_pid, SIGHUP);
-        usleep(10000);
+    pid_t pid = g_ptys[sid].child_pid;
+    if (pid > 0) {
+        /* Signal the entire PTY session process group (-pid) so grandchild processes never leak */
+        (void)kill(-pid, SIGHUP);
+        (void)kill(-pid, SIGTERM);
         int status = 0;
-        if (waitpid(g_ptys[sid].child_pid, &status, WNOHANG) == 0) {
-            kill(g_ptys[sid].child_pid, SIGKILL);
-            waitpid(g_ptys[sid].child_pid, &status, 0);
+        int reaped = (g_ptys[sid].alive == 0);
+        for (int i = 0; i < 6; i++) {
+            if (!reaped && waitpid(pid, &status, WNOHANG) > 0) reaped = 1;
+            if (reaped && kill(-pid, 0) != 0) break;
+            usleep(5000);
+        }
+        if (!reaped || kill(-pid, 0) == 0) {
+            (void)kill(-pid, SIGKILL);
+            (void)kill(pid, SIGKILL);
+            if (!reaped) {
+                (void)waitpid(pid, &status, 0);
+            }
+            for (int i = 0; i < 40 && kill(-pid, 0) == 0; i++) {
+                usleep(5000);
+            }
         }
     }
+    g_ptys[sid].child_pid = 0;
     g_ptys[sid].alive = 0;
     g_ptys[sid].in_use = 0;
     return 0;

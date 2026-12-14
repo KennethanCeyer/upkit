@@ -2,6 +2,7 @@
 
 import file
 import path
+import process
 import time
 import ClipboardKind, WindowConfig, platformCurrentOs, platformIsWsl, platformConfigDir, platformMediaKindFromExt, platformMimeFromExt, platformMediaKindFromMime, platformClipboardFromFile, platformClipboardFromDataUri, platformNativeLibFilename from src.platform.platform
 import NativeHost, FastJsRuntime from src.platform.native_host
@@ -83,6 +84,27 @@ test "native FFI host: real POSIX PTY spawn, interactive I/O, resize, and clean 
     assertTrue(acc.str().contains("UPKIT_NATIVE_PTY_OK"))
     assertEq(host.ptyExitCode(sid), 0)
     assertEq(host.ptyClose(sid), 0)
+}
+
+test "native PTY teardown: rapid spawn-close terminates entire process group without orphan leaks" {
+    host = NativeHost("native")
+    assertTrue(host.loaded)
+
+    delays = [0, 25, 60]
+    for i in range(len(delays)) {
+        sid = host.ptySpawn("sleep 25 & echo UPKIT_CHILD_ALIVE; wait", "/tmp")
+        assertTrue(sid > 0)
+        pid = host.ptyChildPid(sid)
+        assertTrue(pid > 0)
+        if delays[i] > 0 {
+            time.sleepMs(delays[i])
+        }
+        assertEq(host.ptyClose(sid), 0)
+        assertFalse(host.ptyIsAlive(sid))
+        # Verify the entire POSIX session process group (-pid), including background `sleep 25`, is gone
+        rc = process.exec("kill -0 -" + str(pid) + " 2>/dev/null")
+        assertTrue(rc != 0)
+    }
 }
 
 test "native fastest JS runtime (JavaScriptCore FTL JIT) eval, JSON, and error isolation" {

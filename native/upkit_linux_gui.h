@@ -46,6 +46,7 @@ typedef struct {
     void (*gtk_window_move)(void*, int, int);
     void (*gtk_window_get_position)(void*, int*, int*);
     void (*gtk_window_close)(void*);
+    int (*gtk_window_set_icon_from_file)(void*, const char*, void**);
     void* (*gtk_drawing_area_new)(void);
     void (*gtk_container_add)(void*, void*);
     void (*gtk_widget_set_can_focus)(void*, int);
@@ -71,6 +72,10 @@ typedef struct {
     void (*gtk_im_context_set_use_preedit)(void*, int);
     void (*g_object_unref)(void*);
     void (*g_free)(void*);
+    void* (*gdk_atom_intern)(const char*, int);
+    void* (*gtk_clipboard_get)(void*);
+    void (*gtk_clipboard_set_text)(void*, const char*, int);
+    char* (*gtk_clipboard_wait_for_text)(void*);
     unsigned long (*g_signal_connect_data)(void*, const char*, void*, void*, void*, int);
     unsigned int (*g_idle_add)(int (*)(void*), void*);
     unsigned int (*g_timeout_add)(unsigned int, int (*)(void*), void*);
@@ -217,6 +222,7 @@ static int up_lx_load_api(void) {
     g_lx.gtk_window_move = dlsym(g_lx.gtk, "gtk_window_move");
     g_lx.gtk_window_get_position = dlsym(g_lx.gtk, "gtk_window_get_position");
     g_lx.gtk_window_close = dlsym(g_lx.gtk, "gtk_window_close");
+    g_lx.gtk_window_set_icon_from_file = dlsym(g_lx.gtk, "gtk_window_set_icon_from_file");
     g_lx.gtk_drawing_area_new = dlsym(g_lx.gtk, "gtk_drawing_area_new");
     g_lx.gtk_container_add = dlsym(g_lx.gtk, "gtk_container_add");
     g_lx.gtk_widget_set_can_focus = dlsym(g_lx.gtk, "gtk_widget_set_can_focus");
@@ -241,6 +247,10 @@ static int up_lx_load_api(void) {
     g_lx.gtk_im_context_set_use_preedit = dlsym(g_lx.gtk, "gtk_im_context_set_use_preedit");
     g_lx.g_object_unref = dlsym(g_lx.gtk, "g_object_unref");
     g_lx.g_free = dlsym(g_lx.gtk, "g_free");
+    g_lx.gdk_atom_intern = dlsym(g_lx.gtk, "gdk_atom_intern");
+    g_lx.gtk_clipboard_get = dlsym(g_lx.gtk, "gtk_clipboard_get");
+    g_lx.gtk_clipboard_set_text = dlsym(g_lx.gtk, "gtk_clipboard_set_text");
+    g_lx.gtk_clipboard_wait_for_text = dlsym(g_lx.gtk, "gtk_clipboard_wait_for_text");
     g_lx.g_signal_connect_data = dlsym(g_lx.gtk, "g_signal_connect_data");
     g_lx.g_idle_add = dlsym(g_lx.gtk, "g_idle_add");
     g_lx.g_timeout_add = dlsym(g_lx.gtk, "g_timeout_add");
@@ -626,7 +636,6 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
     for (int i = 0; i < UP_MAX_WINDOWS; i++) if (&g_app.windows[i] == win) { widx = i; break; }
     const UpTheme* t = up_cur_theme();
     uint32_t border = t->is_dark ? 0x26262Bu : 0xE0E0E4u;
-    uint32_t focus_border = t->is_dark ? 0x46464Fu : 0xB4B4BCu;
 
     int fs = g_app.font_size > 8 ? g_app.font_size : 13;
     double cell_w_f = up_lx_cell_w_for_fs(cr, fs);
@@ -880,10 +889,20 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
             for (int r = 0; r < p->vt.rows; r++) {
                 int y = pad_y + r * pch;
                 if (y + pch > p->rect_y + p->rect_h) break;
-                UpCell* row_cells = up_vt_row(&p->vt, r);
+                UpCell* row_cells = NULL;
+                int row_cols = p->vt.cols;
+                int eff = r - p->vt.scroll_offset;
+                if (eff < 0) {
+                    int sb_idx = p->vt.sb_count + eff;
+                    int sc = 0;
+                    row_cells = up_vt_sb_row(&p->vt, sb_idx, &sc);
+                    if (sc < row_cols) row_cols = sc;
+                } else if (eff < p->vt.rows) {
+                    row_cells = up_vt_row(&p->vt, eff);
+                }
                 if (!row_cells) continue;
                 int c = 0;
-                while (c < p->vt.cols) {
+                while (c < row_cols) {
                     if (row_cells[c].width == 0) { c++; continue; }
                     uint32_t fg = row_cells[c].fg;
                     uint32_t bg = row_cells[c].bg;
@@ -909,6 +928,31 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
                             else if (sm == 1) { up_lx_set_rgb(cr, t->is_dark ? 0x5C4A18u : 0xFEF08Au); g_lx.cairo_rectangle(cr, cx_c, y, pcw_f + 0.5, pch); g_lx.cairo_fill(cr); }
                             else if (sel) { up_lx_set_rgb(cr, t->is_dark ? 0x264F78u : 0xBFDBFEu); g_lx.cairo_rectangle(cr, cx_c, y, pcw_f + 0.5, pch); g_lx.cairo_fill(cr); }
                         }
+                        /* Pixel-exact procedural renderer for Block Elements, Box Drawing, Braille, & Geometric blocks */
+                        UpCellRect grects[16];
+                        int gn = (row_cells[c].comb_len == 0) ? up_decode_cell_glyph(row_cells[c].ch, grects, 16) : 0;
+                        if (gn != 0) {
+                            uint32_t cell_bg_rgb = (bg != t->term_bg) ? draw_bg : t->term_bg;
+                            int bx0 = (int)(rx + 0.5);
+                            int bx1 = (int)(rx + cw * pcw_f + 0.5);
+                            int bw_i = bx1 - bx0;
+                            if (bw_i < 1) bw_i = 1;
+                            for (int gi = 0; gi < gn; gi++) {
+                                int gx0 = bx0 + (grects[gi].x0 * bw_i) / 1000;
+                                int gy0 = y + (grects[gi].y0 * pch) / 1000;
+                                int gx1 = bx0 + (grects[gi].x1 * bw_i) / 1000;
+                                int gy1 = y + (grects[gi].y1 * pch) / 1000;
+                                if (gx1 <= gx0) gx1 = gx0 + 1;
+                                if (gy1 <= gy0) gy1 = gy0 + 1;
+                                uint32_t col_rgb = (grects[gi].shade_pct < 100)
+                                    ? up_blend_rgb(draw_fg, cell_bg_rgb, grects[gi].shade_pct) : draw_fg;
+                                up_lx_set_rgb(cr, col_rgb);
+                                g_lx.cairo_rectangle(cr, gx0, gy0, gx1 - gx0, gy1 - gy0);
+                                g_lx.cairo_fill(cr);
+                            }
+                            c += cw;
+                            continue;
+                        }
                         char u8[24];
                         int n = up_cell_to_utf8(&row_cells[c], u8, sizeof(u8));
                         if (n > 0) up_lx_draw_pango_cluster(cr, rx, y, pfs, bold, draw_fg, u8, n);
@@ -918,7 +962,7 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
 
                     char run[UP_VT_MAX_COLS + 1];
                     int rlen = 0, start_c = c;
-                    while (c < p->vt.cols && row_cells[c].width == 1 && row_cells[c].ch < 128 && row_cells[c].comb_len == 0 &&
+                    while (c < row_cols && row_cells[c].width == 1 && row_cells[c].ch < 128 && row_cells[c].comb_len == 0 &&
                            row_cells[c].fg == fg && row_cells[c].bg == bg && row_cells[c].bold == bold) {
                         uint32_t cp = row_cells[c].ch;
                         run[rlen++] = (cp >= 32 && cp < 127) ? (char)cp : ' ';
@@ -2019,6 +2063,7 @@ static void up_lx_commit_utf8(UpWindow* win, const char* utf8) {
         return;
     }
     p->sel_active = 0;
+    p->vt.scroll_offset = 0;
     up_pane_track_char_input(p, utf8);
     upkit_pty_write(p->sid, utf8);
     up_lx_update_ime_spot(win);
@@ -2710,6 +2755,20 @@ static int up_lx_on_scroll(void* widget, UpGdkEventScroll* ev, void* data) {
         up_lx_redraw_all();
         return 1;
     }
+    UpPane* p = up_win_active_pane(win);
+    if (p) {
+        pthread_mutex_lock(&p->lock);
+        if (ev->direction == 0) {
+            p->vt.scroll_offset += 3;
+            if (p->vt.scroll_offset > p->vt.sb_count) p->vt.scroll_offset = p->vt.sb_count;
+        } else if (ev->direction == 1) {
+            p->vt.scroll_offset -= 3;
+            if (p->vt.scroll_offset < 0) p->vt.scroll_offset = 0;
+        }
+        pthread_mutex_unlock(&p->lock);
+        up_lx_redraw_all();
+        return 1;
+    }
     return 0;
 }
 
@@ -2778,13 +2837,18 @@ static int up_lx_on_key(void* widget, UpGdkEventKey* ev, void* data) {
         if (idx >= 0 && idx < win->tab_count) { up_win_activate_tab(win, idx); up_lx_redraw_all(); }
         return 1;
     }
-    if (alt && !shift && (kv == 0xFF51 || kv == 0xFF52 || kv == 0xFF53 || kv == 0xFF54)) {
+    if (alt && !ctrl && !shift && (kv == 0xFF51 || kv == 0xFF52 || kv == 0xFF53 || kv == 0xFF54)) {
         UpTab* tab = up_win_active_tab(win);
         if (tab && tab->pane_count > 1) {
             int dx = (kv == 0xFF51) ? -1 : ((kv == 0xFF53) ? 1 : 0);
             int dy = (kv == 0xFF52) ? -1 : ((kv == 0xFF54) ? 1 : 0);
             up_tab_focus_direction(tab, dx, dy);
             up_lx_redraw_all();
+        } else if (curp && curp->sid > 0) {
+            const char* seq = (kv == 0xFF52) ? "\x1b[1;3A"
+                            : (kv == 0xFF54) ? "\x1b[1;3B"
+                            : (kv == 0xFF53) ? "\x1b[1;3C" : "\x1b[1;3D";
+            upkit_pty_write(curp->sid, seq);
         }
         return 1;
     }
@@ -2823,29 +2887,43 @@ static int up_lx_on_key(void* widget, UpGdkEventKey* ev, void* data) {
         return 1;
     }
     if (ctrl && !shift && (kv == 'l' || kv == 'L')) { if (curp && curp->sid > 0) upkit_pty_write(curp->sid, "\x0c"); return 1; }
-    if ((alt && !shift && (kv == 'c' || kv == 'C')) || (ctrl && kv == 0xFF63)) {
+    if ((alt && !ctrl && !shift && (kv == 'c' || kv == 'C')) || (ctrl && shift && (kv == 'c' || kv == 'C')) || (ctrl && kv == 0xFF63)) {
+        char copied_buf[2048] = {0};
         if (win->search_open) {
-            char sel[256];
-            if (up_ti_copy_sel(&g_app.search_input, sel, sizeof(sel)) > 0) up_clip_push(sel, NULL, 0);
+            if (up_ti_copy_sel(&g_app.search_input, copied_buf, sizeof(copied_buf)) > 0) up_clip_push(copied_buf, NULL, 0);
         } else if (win->fzf_open) {
-            char sel[256];
-            if (up_ti_copy_sel(&g_app.fzf_input, sel, sizeof(sel)) > 0) up_clip_push(sel, NULL, 0);
+            if (up_ti_copy_sel(&g_app.fzf_input, copied_buf, sizeof(copied_buf)) > 0) up_clip_push(copied_buf, NULL, 0);
         } else if (curp) {
-            char tmp[2048]; pthread_mutex_lock(&curp->lock); up_sel_copy(curp, tmp, sizeof(tmp)); pthread_mutex_unlock(&curp->lock);
+            pthread_mutex_lock(&curp->lock); up_sel_copy(curp, copied_buf, sizeof(copied_buf)); pthread_mutex_unlock(&curp->lock);
+        }
+        if (copied_buf[0] && g_lx.gtk_clipboard_get && g_lx.gdk_atom_intern && g_lx.gtk_clipboard_set_text) {
+            void* cb = g_lx.gtk_clipboard_get(g_lx.gdk_atom_intern("CLIPBOARD", 0));
+            if (cb) g_lx.gtk_clipboard_set_text(cb, copied_buf, -1);
         }
         up_lx_redraw_all();
         return 1;
     }
-    if ((alt && !shift && (kv == 'v' || kv == 'V')) || (shift && kv == 0xFF63)) {
-        if (win->search_open && g_app.clip_count > 0 && g_app.clip_history[0].text[0]) {
-            up_ti_insert_utf8(&g_app.search_input, g_app.clip_history[0].text);
-            up_search_recompute(curp);
-        } else if (win->fzf_open && g_app.clip_count > 0 && g_app.clip_history[0].text[0]) {
-            up_ti_insert_utf8(&g_app.fzf_input, g_app.clip_history[0].text);
-            up_fzf_recompute();
-        } else if (curp && g_app.clip_count > 0) {
-            pthread_mutex_lock(&curp->lock); up_clip_paste_entry(curp, 0); pthread_mutex_unlock(&curp->lock);
+    if ((alt && !ctrl && !shift && (kv == 'v' || kv == 'V')) || (ctrl && shift && (kv == 'v' || kv == 'V')) || (shift && kv == 0xFF63)) {
+        char* os_txt = NULL;
+        if (g_lx.gtk_clipboard_get && g_lx.gdk_atom_intern && g_lx.gtk_clipboard_wait_for_text) {
+            void* cb = g_lx.gtk_clipboard_get(g_lx.gdk_atom_intern("CLIPBOARD", 0));
+            if (cb) os_txt = g_lx.gtk_clipboard_wait_for_text(cb);
         }
+        if (win->search_open) {
+            const char* src = (os_txt && os_txt[0]) ? os_txt : ((g_app.clip_count > 0) ? g_app.clip_history[0].text : "");
+            if (src[0]) { up_ti_insert_utf8(&g_app.search_input, src); up_search_recompute(curp); }
+        } else if (win->fzf_open) {
+            const char* src = (os_txt && os_txt[0]) ? os_txt : ((g_app.clip_count > 0) ? g_app.clip_history[0].text : "");
+            if (src[0]) { up_ti_insert_utf8(&g_app.fzf_input, src); up_fzf_recompute(); }
+        } else if (curp) {
+            if (os_txt && os_txt[0]) {
+                up_pane_paste_text(curp, os_txt);
+                up_clip_push(os_txt, NULL, 0);
+            } else if (g_app.clip_count > 0) {
+                pthread_mutex_lock(&curp->lock); up_clip_paste_entry(curp, 0); pthread_mutex_unlock(&curp->lock);
+            }
+        }
+        if (os_txt && g_lx.g_free) g_lx.g_free(os_txt);
         up_lx_redraw_all();
         return 1;
     }
@@ -3040,6 +3118,29 @@ static int up_lx_on_key(void* widget, UpGdkEventKey* ev, void* data) {
             return 1;
         }
     }
+    /* Forward Alt+<key> (e.g., Alt+m for agy, Alt+b/f/d, Alt+Enter, Alt+Backspace) as ESC + key to PTY */
+    if (alt && !ctrl) {
+        if (kv == 0xFF0D) { upkit_pty_write(p->sid, "\x1b\r"); return 1; }
+        if (kv == 0xFF08) { upkit_pty_write(p->sid, "\x1b\x7f"); return 1; }
+        if (kv == 0xFFFF) { upkit_pty_write(p->sid, "\x1b[3;3~"); return 1; }
+        if (kv == 0xFF50) { upkit_pty_write(p->sid, "\x1b[1;3H"); return 1; }
+        if (kv == 0xFF57) { upkit_pty_write(p->sid, "\x1b[1;3F"); return 1; }
+        if (kv >= 0x20 && kv < 0x7F) {
+            char seq[4] = { 0x1B, (char)kv, 0, 0 };
+            upkit_pty_write(p->sid, seq);
+            return 1;
+        }
+        if (ev->string && ev->length > 0 && (unsigned char)ev->string[0] >= 0x20) {
+            char seq[16];
+            seq[0] = 0x1B;
+            int n = ev->length < 14 ? ev->length : 14;
+            memcpy(seq + 1, ev->string, (size_t)n);
+            seq[1 + n] = '\0';
+            upkit_pty_write(p->sid, seq);
+            return 1;
+        }
+        return 1;
+    }
     if (kv == 0xFF0D) { up_pane_track_char_input(p, "\r"); upkit_pty_write(p->sid, "\r"); return 1; }
     if (kv == 0xFF09) { upkit_pty_write(p->sid, "\t"); return 1; }
     if (kv == 0xFF52) { upkit_pty_write(p->sid, "\x1b[A"); return 1; }
@@ -3070,6 +3171,20 @@ static int up_lx_spawn_host_window(int widx, int sx, int sy, int w, int h) {
     g_lx.gtk_window_set_title(gw, "upterm");
     g_lx.gtk_window_set_default_size(gw, w > 400 ? w : 1040, h > 300 ? h : 680);
     g_lx.gtk_window_set_decorated(gw, 0);
+    if (g_lx.gtk_window_set_icon_from_file) {
+        const char* icon_cands[] = {
+            g_app.custom_icon_path[0] ? g_app.custom_icon_path : NULL,
+            "upterm.png",
+            "docs/assets/upterm.png",
+            NULL
+        };
+        for (int ii = 0; ii < 3; ii++) {
+            if (icon_cands[ii] && access(icon_cands[ii], R_OK) == 0) {
+                g_lx.gtk_window_set_icon_from_file(gw, icon_cands[ii], NULL);
+                break;
+            }
+        }
+    }
     if (g_lx.gtk_window_move && sx > 0 && sy > 0) g_lx.gtk_window_move(gw, sx, sy);
     void* da = g_lx.gtk_drawing_area_new();
     g_lx.gtk_widget_set_can_focus(da, 1);
@@ -3161,8 +3276,126 @@ static int64_t upkit_linux_smoke_test(void) {
             if (strstr(snap, "UPTERM_NATIVE_LINUX_OK")) { echoed = 1; break; }
         }
     }
+    /* Regression test: VT100 DEC ?2004h/l (Bracketed Paste), CSI b (REP), procedural block/box/braille glyphs,
+     * live multiline Bracketed Paste + Alt+m (\x1bm) forwarding, and non-truncating 8KB PTY write. */
+    if (echoed && p && p->sid > 0) {
+        pthread_mutex_lock(&p->lock);
+        up_vt_feed(&p->vt, "\x1b[?2004h", 8);
+        int bp_on = p->vt.bracketed_paste;
+        up_vt_feed(&p->vt, "\x1b[?2004l", 8);
+        int bp_off = p->vt.bracketed_paste;
+        up_vt_feed(&p->vt, "\r\n\xE2\x94\x80\x1b[9b", 9);
+        UpCell* rrow = up_vt_row(&p->vt, p->vt.cur_row);
+        int rep_ok = (rrow != NULL);
+        for (int ci = 0; ci < 10 && rep_ok; ci++) {
+            if (rrow[ci].ch != 0x2500u) rep_ok = 0;
+        }
+        pthread_mutex_unlock(&p->lock);
+
+        UpCellRect gr[16];
+        int g_ok = (up_decode_cell_glyph(0x2588u, gr, 16) == 1 && gr[0].x0 == 0 && gr[0].x1 == 1000 && gr[0].y1 == 1000 &&
+                    up_decode_cell_glyph(0x2580u, gr, 16) == 1 && gr[0].y1 == 500 &&
+                    up_decode_cell_glyph(0x2584u, gr, 16) == 1 && gr[0].y0 == 500 &&
+                    up_decode_cell_glyph(0x259Bu, gr, 16) == 3 &&
+                    up_decode_cell_glyph(0x259Fu, gr, 16) == 3 &&
+                    up_decode_cell_glyph(0x256Du, gr, 16) == 2 &&
+                    up_decode_cell_glyph(0x28FFu, gr, 16) == 8);
+        if (!(bp_on == 1 && bp_off == 0 && rep_ok && g_ok)) {
+            up_app_shutdown_all();
+            return -5;
+        }
+
+        /* Verify scrollback viewport stays pinned during live spinner animations and scrolling output */
+        pthread_mutex_lock(&p->lock);
+        for (int li = 0; li < 40; li++) up_vt_feed(&p->vt, "scrollback_line\r\n", 17);
+        p->vt.scroll_offset = 5;
+        up_vt_feed(&p->vt, "\r\xE2\xA0\x8B Thinking...\x1b[K", 19);
+        int pin_anim = (p->vt.scroll_offset == 5);
+        up_vt_feed(&p->vt, "\r\nstream_a\r\nstream_b\r\n", 22);
+        int pin_stream = (p->vt.scroll_offset >= 7);
+        p->vt.scroll_offset = 0;
+        pthread_mutex_unlock(&p->lock);
+        if (!(pin_anim && pin_stream)) {
+            up_app_shutdown_all();
+            return -7;
+        }
+
+        /* Live PTY test: wait for python3 raw-stdin reader to signal READY, then verify:
+         *  1) Ctrl+Shift+C does NOT leak 0x03 (SIGINT) to PTY
+         *  2) up_pane_paste_text wraps multiline text in Bracketed Paste (\x1b[200~...\x1b[201~) with LF only
+         *  3) Alt+m forwards \x1bm (1b 6d) to PTY */
+        upkit_pty_write(p->sid, "python3 -c 'import os,sys,termios,tty; old=termios.tcgetattr(0); tty.setraw(0); os.write(1,b\"\\r\\nREADY_FOR_RAW\\r\\n\"); d=sys.stdin.buffer.read(31); termios.tcsetattr(0,termios.TCSADRAIN,old); os.write(1,b\"\\r\\nHEX:\"+d.hex().encode()+b\"\\r\\n\")'\r");
+        int py_ready = 0;
+        char snap[8192];
+        for (int i = 0; i < 80; i++) {
+            usleep(25000);
+            pthread_mutex_lock(&p->lock);
+            up_vt_extract_text(&p->vt, snap, sizeof(snap));
+            pthread_mutex_unlock(&p->lock);
+            if (strstr(snap, "\nREADY_FOR_RAW")) { py_ready = 1; break; }
+        }
+        if (!py_ready) {
+            up_app_shutdown_all();
+            return -6;
+        }
+        /* Ctrl+Shift+C MUST copy and NEVER emit 0x03 (SIGINT) into PTY */
+        UpGdkEventKey cs_c;
+        memset(&cs_c, 0, sizeof(cs_c));
+        cs_c.state = 5; /* Ctrl (4) | Shift (1) */
+        cs_c.keyval = 'C';
+        cs_c.string = "\x03";
+        cs_c.length = 1;
+        up_lx_on_key(NULL, &cs_c, (void*)(intptr_t)widx);
+
+        pthread_mutex_lock(&p->lock);
+        p->vt.bracketed_paste = 1;
+        pthread_mutex_unlock(&p->lock);
+        /* 29 bytes: \x1b[200~ (6) + "lineA\nlineB\nlineC" (17) + \x1b[201~ (6) */
+        up_pane_paste_text(p, "lineA\r\nlineB\nlineC");
+        /* + 2 bytes: Alt+m -> \x1bm */
+        UpGdkEventKey alt_m;
+        memset(&alt_m, 0, sizeof(alt_m));
+        alt_m.state = 8; /* GDK_MOD1_MASK (Alt) */
+        alt_m.keyval = 'm';
+        alt_m.string = "m";
+        alt_m.length = 1;
+        up_lx_on_key(NULL, &alt_m, (void*)(intptr_t)widx);
+
+        int raw_ok = 0;
+        for (int i = 0; i < 80; i++) {
+            usleep(25000);
+            pthread_mutex_lock(&p->lock);
+            up_vt_extract_text(&p->vt, snap, sizeof(snap));
+            pthread_mutex_unlock(&p->lock);
+            /* Exact expected hex: 1b5b3230307e + lineA\nlineB\nlineC + 1b5b3230317e + 1b6d */
+            if (strstr(snap, "HEX:1b5b3230307e6c696e65410a6c696e65420a6c696e65431b5b3230317e1b6d")) {
+                raw_ok = 1;
+                break;
+            }
+        }
+        if (!raw_ok) {
+            up_app_shutdown_all();
+            return -6;
+        }
+    }
+
     up_app_shutdown_all();
-    return echoed ? 0 : -1;
+    if (!echoed) return -1;
+
+    /* Regression test: rapid forkpty spawn + immediate close with live grandchild (`sleep 30 & wait`)
+     * must terminate the entire session process group (-pgid) leaving zero orphan processes. */
+    const int race_delays_ms[3] = { 0, 20, 60 };
+    for (int i = 0; i < 3; i++) {
+        int64_t sid = upkit_pty_spawn("sleep 30 & echo UPKIT_PGID_TEST; wait", "/tmp");
+        if (sid <= 0) return -2;
+        pid_t pgid = (pid_t)upkit_pty_child_pid(sid);
+        if (pgid <= 0) { upkit_pty_close(sid); return -2; }
+        if (race_delays_ms[i] > 0) usleep((useconds_t)(race_delays_ms[i] * 1000));
+        if (upkit_pty_close(sid) != 0) return -3;
+        if (upkit_pty_is_alive(sid) != 0) return -3;
+        if (kill(-pgid, 0) == 0 || errno != ESRCH) return -4;
+    }
+    return 0;
 }
 
 static void up_lx_pump_ms(int has_gtk, int ms) {

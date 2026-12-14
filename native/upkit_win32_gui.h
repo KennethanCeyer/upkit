@@ -183,8 +183,12 @@ static void up_win_invalidate_all(void) {
     }
 }
 
+static volatile LONG g_win_pty_notify_pending = 0;
+static DWORD g_win_clip_img_seq = 0;
+
 static void up_win_notify(void* userdata) {
     (void)userdata;
+    if (InterlockedCompareExchange(&g_win_pty_notify_pending, 1, 0) != 0) return;
     for (int i = 0; i < UP_MAX_WINDOWS; i++) {
         if (g_app.windows[i].in_use && g_app.windows[i].os_win) {
             HWND hw = (HWND)g_app.windows[i].os_win;
@@ -282,9 +286,15 @@ static UpWinFontSet* up_win_get_font_set(HDC hdc, int fs) {
         HGDIOBJ old = SelectObject(use_dc, s->mono);
         TEXTMETRICW tm;
         if (GetTextMetricsW(use_dc, &tm)) {
-            s->cell_w = tm.tmAveCharWidth > 4 ? tm.tmAveCharWidth : 8;
-            s->cell_h = (tm.tmHeight + tm.tmExternalLeading + 2);
-            if (s->cell_h < 12) s->cell_h = 16;
+            SIZE sz;
+            if (GetTextExtentPoint32W(use_dc, L"MMMMMMMMMM", 10, &sz) && sz.cx >= 40) {
+                s->cell_w = (sz.cx + 5) / 10;
+            } else {
+                s->cell_w = tm.tmAveCharWidth > 4 ? tm.tmAveCharWidth : 8;
+            }
+            /* Tight line height so Unicode Block Elements & Box Drawing join seamlessly across rows */
+            s->cell_h = (tm.tmHeight + tm.tmExternalLeading);
+            if (s->cell_h < 12) s->cell_h = 15;
         }
         SelectObject(use_dc, old);
     }
@@ -1001,6 +1011,25 @@ static void up_win_paint_pane(HDC hdc, UpWindow* win, UpPane* p, int is_active, 
                     else if (sm == 1) up_win_fill_rect(hdc, pad_x + cc * cw_px, y, cw_px, ch_px, t->is_dark ? RGB(92, 74, 24) : RGB(254, 240, 138));
                     else if (sel) up_win_fill_rect(hdc, pad_x + cc * cw_px, y, cw_px, ch_px, t->is_dark ? RGB(38, 79, 120) : RGB(191, 219, 254));
                 }
+                /* Pixel-exact procedural renderer for Block Elements, Box Drawing, Braille, & Geometric blocks */
+                UpCellRect grects[16];
+                int gn = (row_cells[c].comb_len == 0) ? up_decode_cell_glyph(row_cells[c].ch, grects, 16) : 0;
+                if (gn != 0) {
+                    uint32_t cell_bg_rgb = (bg != t->term_bg) ? draw_bg : t->term_bg;
+                    for (int gi = 0; gi < gn; gi++) {
+                        int gx0 = rx + (grects[gi].x0 * cw_px) / 1000;
+                        int gy0 = y + (grects[gi].y0 * ch_px) / 1000;
+                        int gx1 = rx + (grects[gi].x1 * cw_px) / 1000;
+                        int gy1 = y + (grects[gi].y1 * ch_px) / 1000;
+                        if (gx1 <= gx0) gx1 = gx0 + 1;
+                        if (gy1 <= gy0) gy1 = gy0 + 1;
+                        uint32_t col_rgb = (grects[gi].shade_pct < 100)
+                            ? up_blend_rgb(draw_fg, cell_bg_rgb, grects[gi].shade_pct) : draw_fg;
+                        up_win_fill_rect(hdc, gx0, gy0, gx1 - gx0, gy1 - gy0, up_rgb_to_cref(col_rgb));
+                    }
+                    c += cw;
+                    continue;
+                }
                 wchar_t wbuf[12];
                 int wn = up_win_cp_to_utf16(row_cells[c].ch, wbuf);
                 for (int ci = 0; ci < row_cells[c].comb_len && ci < 3 && wn < 10; ci++) {
@@ -1010,11 +1039,11 @@ static void up_win_paint_pane(HDC hdc, UpWindow* win, UpPane* p, int is_active, 
                 SelectObject(hdc, use_cjk ? (bold ? fset->cjk_b : fset->cjk) : (bold ? fset->mono_b : fset->mono));
                 SetTextColor(hdc, up_rgb_to_cref(draw_fg));
                 SetBkMode(hdc, TRANSPARENT);
+                RECT cr = { rx, y, rx + cw * cw_px, y + ch_px };
                 if (use_cjk) {
-                    RECT cr = { rx, y, rx + cw * cw_px, y + ch_px };
                     DrawTextW(hdc, wbuf, wn, &cr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
                 } else {
-                    TextOutW(hdc, rx, y, wbuf, wn);
+                    ExtTextOutW(hdc, rx, y, ETO_CLIPPED, &cr, wbuf, (UINT)wn, NULL);
                 }
                 c += cw;
                 continue;
@@ -2332,6 +2361,14 @@ static void up_win_open_shell_popup(HWND hwnd, UpWindow* win, int cx) {
     InvalidateRect(hwnd, NULL, FALSE);
 }
 
+static int up_win_open_clipboard_retry(HWND hwnd) {
+    for (int attempt = 0; attempt < 6; attempt++) {
+        if (OpenClipboard(hwnd)) return 1;
+        Sleep(2);
+    }
+    return 0;
+}
+
 static void up_win_copy_selection(HWND hwnd) {
     UpPane* p = up_active_pane();
     if (!p) return;
@@ -2340,7 +2377,7 @@ static void up_win_copy_selection(HWND hwnd) {
     int copied = up_sel_copy(p, text, sizeof(text));
     LeaveCriticalSection(&p->lock);
     if (!copied) return;
-    if (text[0] && OpenClipboard(hwnd)) {
+    if (text[0] && up_win_open_clipboard_retry(hwnd)) {
         EmptyClipboard();
         int wlen = MultiByteToWideChar(CP_UTF8, 0, text, -1, NULL, 0);
         if (wlen > 0) {
@@ -2353,6 +2390,9 @@ static void up_win_copy_selection(HWND hwnd) {
         }
         CloseClipboard();
     }
+    if (g_app.clip_count > 0 && g_app.clip_history[0].img_count > 0) {
+        g_win_clip_img_seq = GetClipboardSequenceNumber();
+    }
     InvalidateRect(hwnd, NULL, FALSE);
 }
 
@@ -2360,8 +2400,10 @@ static void up_win_paste_clipboard(HWND hwnd) {
     UpPane* p = up_active_pane();
     if (!p) return;
 
-    /* 1. Try OS clipboard image (CF_DIB) -> insert cursor-anchored rounded-box cropped image + push to history */
-    if (OpenClipboard(hwnd)) {
+    /* 1. Try OS clipboard with brief retry (avoids missing rapid Ctrl+C -> Alt+V while source app unlocks clipboard) */
+    if (up_win_open_clipboard_retry(hwnd)) {
+        DWORD cur_seq = GetClipboardSequenceNumber();
+        /* 1a. OS clipboard image (CF_DIB) -> insert cursor-anchored rounded-box cropped image */
         HANDLE hDib = GetClipboardData(CF_DIB);
         if (hDib) {
             BITMAPINFOHEADER* bih = (BITMAPINFOHEADER*)GlobalLock(hDib);
@@ -2401,8 +2443,8 @@ static void up_win_paste_clipboard(HWND hwnd) {
             if (bih) GlobalUnlock(hDib);
         }
 
-        /* 2. If latest in-app clipboard history holds multi-images copied from terminal, paste them cleanly */
-        if (g_app.clip_count > 0 && g_app.clip_history[0].img_count > 0) {
+        /* 1b. If clipboard sequence matches our in-app multi-image copy, paste those images cleanly */
+        if (g_app.clip_count > 0 && g_app.clip_history[0].img_count > 0 && cur_seq == g_win_clip_img_seq) {
             CloseClipboard();
             EnterCriticalSection(&p->lock);
             up_clip_paste_entry(p, 0);
@@ -2411,25 +2453,29 @@ static void up_win_paste_clipboard(HWND hwnd) {
             return;
         }
 
-        /* 3. OS clipboard UTF-16 text -> write directly to ConPTY + record in clipboard history */
+        /* 1c. OS clipboard UTF-16 text -> fast Bracketed-Paste-aware write to ConPTY */
         HANDLE hTxt = GetClipboardData(CF_UNICODETEXT);
+        char* utf8 = NULL;
         if (hTxt) {
             const wchar_t* ws = (const wchar_t*)GlobalLock(hTxt);
             if (ws) {
                 int need = WideCharToMultiByte(CP_UTF8, 0, ws, -1, NULL, 0, NULL, NULL);
                 if (need > 1) {
-                    char* utf8 = (char*)malloc((size_t)need);
-                    if (utf8) {
-                        WideCharToMultiByte(CP_UTF8, 0, ws, -1, utf8, need, NULL, NULL);
-                        if (p->sid > 0) upkit_pty_write(p->sid, utf8);
-                        up_clip_push(utf8, NULL, 0);
-                        free(utf8);
-                    }
+                    utf8 = (char*)malloc((size_t)need);
+                    if (utf8) WideCharToMultiByte(CP_UTF8, 0, ws, -1, utf8, need, NULL, NULL);
                 }
                 GlobalUnlock(hTxt);
             }
         }
         CloseClipboard();
+        if (utf8) {
+            /* Release OS clipboard BEFORE writing to PTY so copy/paste stays ultra-responsive */
+            up_pane_paste_text(p, utf8);
+            up_clip_push(utf8, NULL, 0);
+            free(utf8);
+            InvalidateRect(hwnd, NULL, FALSE);
+            return;
+        }
     } else if (g_app.clip_count > 0) {
         EnterCriticalSection(&p->lock);
         up_clip_paste_entry(p, 0);
@@ -2765,6 +2811,7 @@ static void up_win_commit_utf8(HWND hwnd, UpWindow* win, const char* utf8) {
         return;
     }
     p->sel_active = 0;
+    p->vt.scroll_offset = 0;
     up_pane_track_char_input(p, utf8);
     upkit_pty_write(p->sid, utf8);
     up_win_update_ime_spot(hwnd, win);
@@ -2899,6 +2946,7 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             return 0;
 
         case UP_WM_PTY_DATA:
+            InterlockedExchange(&g_win_pty_notify_pending, 0);
             InvalidateRect(hwnd, NULL, FALSE);
             return 0;
 
@@ -3867,12 +3915,17 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             if (!win) return DefWindowProcW(hwnd, msg, wParam, lParam);
             int alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
             int shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            int ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
             if ((wParam == VK_MENU || alt) && !g_app.alt_hints_visible) {
                 g_app.alt_hints_visible = 1;
                 up_win_invalidate_all();
             }
             if (wParam == VK_MENU) return 0;
-            if (alt && !shift && wParam >= '1' && wParam <= '9') {
+            /* Preserve native Windows Alt+F4 (close) and Alt+Space (window menu) */
+            if (wParam == VK_F4 || wParam == VK_SPACE) {
+                return DefWindowProcW(hwnd, msg, wParam, lParam);
+            }
+            if (alt && !ctrl && !shift && wParam >= '1' && wParam <= '9') {
                 int idx = (int)(wParam - '1');
                 if (idx >= 0 && idx < win->tab_count) {
                     up_win_activate_tab(win, idx);
@@ -3880,9 +3933,10 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                     up_mem_record("keybind", "tab:switch");
                     InvalidateRect(hwnd, NULL, FALSE);
                 }
+                win->swallow_next_syschar = 1;
                 return 0;
             }
-            if (alt && !shift && (wParam == VK_LEFT || wParam == VK_RIGHT || wParam == VK_UP || wParam == VK_DOWN)) {
+            if (alt && !ctrl && !shift && (wParam == VK_LEFT || wParam == VK_RIGHT || wParam == VK_UP || wParam == VK_DOWN)) {
                 UpTab* tab = up_win_active_tab(win);
                 if (tab && tab->pane_count > 1) {
                     int dx = (wParam == VK_LEFT) ? -1 : ((wParam == VK_RIGHT) ? 1 : 0);
@@ -3890,10 +3944,20 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                     up_tab_focus_direction(tab, dx, dy);
                     up_mem_record("keybind", "pane:focus");
                     InvalidateRect(hwnd, NULL, FALSE);
+                } else {
+                    /* Single pane: forward standard xterm Alt+Arrow escape sequences to PTY */
+                    UpPane* p = up_win_active_pane(win);
+                    if (p && p->sid > 0) {
+                        const char* seq = (wParam == VK_UP) ? "\x1b[1;3A"
+                                        : (wParam == VK_DOWN) ? "\x1b[1;3B"
+                                        : (wParam == VK_RIGHT) ? "\x1b[1;3C" : "\x1b[1;3D";
+                        upkit_pty_write(p->sid, seq);
+                    }
                 }
+                win->swallow_next_syschar = 1;
                 return 0;
             }
-            if (alt && !shift && wParam == 'C') {
+            if (alt && !ctrl && !shift && wParam == 'C') {
                 if (win->search_open) {
                     char sel[256];
                     if (up_ti_copy_sel(&g_app.search_input, sel, sizeof(sel)) > 0) up_win_copy_utf8_to_clipboard(hwnd, sel);
@@ -3903,9 +3967,10 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 } else {
                     up_win_copy_selection(hwnd);
                 }
+                win->swallow_next_syschar = 1;
                 return 0;
             }
-            if (alt && !shift && wParam == 'V') {
+            if (alt && !ctrl && !shift && wParam == 'V') {
                 if (win->search_open) {
                     char clip[256];
                     if (up_win_read_clipboard_utf8(hwnd, clip, sizeof(clip)) > 0) {
@@ -3925,20 +3990,56 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 } else {
                     up_win_paste_clipboard(hwnd);
                 }
+                win->swallow_next_syschar = 1;
                 return 0;
             }
-            if (alt && shift && wParam == 'V') {
+            if (alt && !ctrl && shift && wParam == 'V') {
                 win->clip_open = !win->clip_open;
                 win->clip_sel = 0;
                 InvalidateRect(hwnd, NULL, FALSE);
+                win->swallow_next_syschar = 1;
+                return 0;
+            }
+            /* Forward non-printable Alt+key combos directly to PTY (e.g., Alt+Enter, Alt+Backspace, Alt+Delete) */
+            if (alt && !ctrl) {
+                UpPane* p = up_win_active_pane(win);
+                int modal = (win->rename_tab_idx >= 0 || win->tab_list_open || win->search_open || win->fzf_open ||
+                             win->clip_open || g_app.agent_consent_open || g_app.agent_config_open);
+                if (!modal && p && p->sid > 0) {
+                    if (wParam == VK_RETURN) { upkit_pty_write(p->sid, "\x1b\r"); win->swallow_next_syschar = 1; return 0; }
+                    if (wParam == VK_BACK)   { upkit_pty_write(p->sid, "\x1b\x7f"); win->swallow_next_syschar = 1; return 0; }
+                    if (wParam == VK_DELETE) { upkit_pty_write(p->sid, "\x1b[3;3~"); win->swallow_next_syschar = 1; return 0; }
+                    if (wParam == VK_HOME)   { upkit_pty_write(p->sid, "\x1b[1;3H"); win->swallow_next_syschar = 1; return 0; }
+                    if (wParam == VK_END)    { upkit_pty_write(p->sid, "\x1b[1;3F"); win->swallow_next_syschar = 1; return 0; }
+                }
+                /* Return 0 so Windows does not activate system menu; WM_SYSCHAR will forward ESC + char (e.g. Alt+m -> \x1bm) */
+                win->swallow_next_syschar = 0;
                 return 0;
             }
             return DefWindowProcW(hwnd, msg, wParam, lParam);
         }
 
-        case WM_SYSCHAR:
-            /* Suppress default Windows Alt+key menu ding for Alt shortcuts */
+        case WM_SYSCHAR: {
+            if (win && win->swallow_next_syschar) {
+                win->swallow_next_syschar = 0;
+                return 0;
+            }
+            /* Forward Alt+<printable> (e.g. Alt+m for agy, Alt+b/f/d for readline/zsh) as ESC + UTF-8 char */
+            if (win && (lParam & (1 << 29)) != 0 && wParam >= 0x20) {
+                int modal = (win->rename_tab_idx >= 0 || win->tab_list_open || win->search_open || win->fzf_open ||
+                             win->clip_open || g_app.agent_consent_open || g_app.agent_config_open);
+                UpPane* p = up_win_active_pane(win);
+                if (!modal && p && p->sid > 0 && !p->inline_at_active) {
+                    char seq[8];
+                    seq[0] = 0x1B;
+                    int n = up_utf8_encode((uint32_t)wParam, seq + 1);
+                    seq[1 + n] = '\0';
+                    up_cursor_touch_activity();
+                    upkit_pty_write(p->sid, seq);
+                }
+            }
             return 0;
+        }
 
         case WM_KEYDOWN: {
             if (!win) return 0;
@@ -4157,7 +4258,52 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 }
                 return 0;
             }
-            if (ctrl && wParam == 'V' && !win->search_open && !win->fzf_open) { up_win_paste_clipboard(hwnd); return 0; }
+            if (ctrl && shift && wParam == 'C') {
+                if (win->search_open) {
+                    char sel[256];
+                    if (up_ti_copy_sel(&g_app.search_input, sel, sizeof(sel)) > 0) up_win_copy_utf8_to_clipboard(hwnd, sel);
+                } else if (win->fzf_open) {
+                    char sel[256];
+                    if (up_ti_copy_sel(&g_app.fzf_input, sel, sizeof(sel)) > 0) up_win_copy_utf8_to_clipboard(hwnd, sel);
+                } else if (win->rename_tab_idx >= 0) {
+                    char sel[256];
+                    if (up_ti_copy_sel(&win->rename_input, sel, sizeof(sel)) > 0) up_win_copy_utf8_to_clipboard(hwnd, sel);
+                } else {
+                    up_win_copy_selection(hwnd);
+                }
+                win->swallow_next_ctrl_char = 3; /* Guarantee paired WM_CHAR(0x03) NEVER sends SIGINT */
+                return 0;
+            }
+            if (ctrl && (shift || (!win->search_open && !win->fzf_open && win->rename_tab_idx < 0)) && wParam == 'V') {
+                if (win->search_open) {
+                    char clip[256];
+                    if (up_win_read_clipboard_utf8(hwnd, clip, sizeof(clip)) > 0) {
+                        for (int i = 0; clip[i]; i++) if (clip[i] == '\r' || clip[i] == '\n') clip[i] = ' ';
+                        up_ti_insert_utf8(&g_app.search_input, clip);
+                        up_search_recompute(up_win_active_pane(win));
+                        InvalidateRect(hwnd, NULL, FALSE);
+                    }
+                } else if (win->fzf_open) {
+                    char clip[256];
+                    if (up_win_read_clipboard_utf8(hwnd, clip, sizeof(clip)) > 0) {
+                        for (int i = 0; clip[i]; i++) if (clip[i] == '\r' || clip[i] == '\n') clip[i] = ' ';
+                        up_ti_insert_utf8(&g_app.fzf_input, clip);
+                        up_fzf_recompute();
+                        InvalidateRect(hwnd, NULL, FALSE);
+                    }
+                } else if (win->rename_tab_idx >= 0) {
+                    char clip[128];
+                    if (up_win_read_clipboard_utf8(hwnd, clip, sizeof(clip)) > 0) {
+                        for (int i = 0; clip[i]; i++) if (clip[i] == '\r' || clip[i] == '\n') clip[i] = ' ';
+                        up_ti_insert_utf8(&win->rename_input, clip);
+                        InvalidateRect(hwnd, NULL, FALSE);
+                    }
+                } else {
+                    up_win_paste_clipboard(hwnd);
+                }
+                win->swallow_next_ctrl_char = 22;
+                return 0;
+            }
             up_cursor_touch_activity();
 
             /* Inline @ cursor IntelliSense navigation & acceptance (directly on command line!) */
@@ -4353,6 +4499,11 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             }
             /* Skip shortcut control chars already handled in WM_KEYDOWN */
             if (g_app.agent_consent_open || g_app.agent_config_open) return 0;
+            if (win->swallow_next_ctrl_char && wc == (wchar_t)win->swallow_next_ctrl_char) {
+                win->swallow_next_ctrl_char = 0;
+                return 0;
+            }
+            if (wc == 3 && (GetKeyState(VK_SHIFT) & 0x8000)) return 0;
             if (wc == 20 || wc == 23 || wc == 4 || wc == 11 || wc == 12 || wc == 22 || wc == 6) return 0;
             UpPane* p = up_win_active_pane(win);
             if (!p || p->sid <= 0) return 0;
@@ -4438,6 +4589,8 @@ static int64_t upkit_win32_run(const char* title, int64_t width, int64_t height)
     wc.lpfnWndProc = up_win_wndproc;
     wc.hInstance = hInst;
     wc.hCursor = LoadCursorW(NULL, MAKEINTRESOURCEW(32512));
+    wc.hIcon = (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(1), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR);
+    wc.hIconSm = (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(1), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR);
     wc.lpszClassName = g_win_class_name;
     RegisterClassExW(&wc);
 
@@ -4477,6 +4630,8 @@ static int64_t upkit_win32_run(const char* title, int64_t width, int64_t height)
 /* Automated native Win32 NonClientIslandWindow + ConPTY direct I/O smoke test (zero HTTP) */
 static int64_t upkit_win32_smoke_test(void) {
     up_win_enable_dpi_and_hide_explorer_console(0);
+    int wsl_before = upkit_win_count_procs_by_name("wsl.exe");
+    int err_dlg_before = upkit_win_count_error_dialogs();
     g_win_capture_mode = 1;
     g_win_class_name = L"UptermNonClientIslandSmoke";
     HINSTANCE hInst = GetModuleHandleW(NULL);
@@ -4548,12 +4703,94 @@ static int64_t upkit_win32_smoke_test(void) {
     }
 
     int ok = (ht_drag == HTCAPTION && ht_plus == HTCLIENT && ht_shell == HTCLIENT && ht_more == HTCLIENT && echoed == 1);
+
+    /* Regression test: VT100 DEC ?2004h/l (Bracketed Paste), CSI b (REP), procedural block/box/braille glyphs,
+     * and Alt+m WM_SYSCHAR forwarding (must NOT swallow Alt+m; must swallow reserved Alt+C). */
+    if (ok && p) {
+        EnterCriticalSection(&p->lock);
+        up_vt_feed(&p->vt, "\x1b[?2004h", 8);
+        int bp_on = p->vt.bracketed_paste;
+        up_vt_feed(&p->vt, "\x1b[?2004l", 8);
+        int bp_off = p->vt.bracketed_paste;
+        up_vt_feed(&p->vt, "\r\n\xE2\x94\x80\x1b[9b", 9); /* ─ repeated 10x via CSI 9 b */
+        UpCell* rrow = up_vt_row(&p->vt, p->vt.cur_row);
+        int rep_ok = (rrow != NULL);
+        for (int ci = 0; ci < 10 && rep_ok; ci++) {
+            if (rrow[ci].ch != 0x2500u) rep_ok = 0;
+        }
+        LeaveCriticalSection(&p->lock);
+
+        UpCellRect gr[16];
+        int g_ok = (up_decode_cell_glyph(0x2588u, gr, 16) == 1 && gr[0].x0 == 0 && gr[0].x1 == 1000 && gr[0].y1 == 1000 &&
+                    up_decode_cell_glyph(0x2580u, gr, 16) == 1 && gr[0].y1 == 500 &&
+                    up_decode_cell_glyph(0x2584u, gr, 16) == 1 && gr[0].y0 == 500 &&
+                    up_decode_cell_glyph(0x259Bu, gr, 16) == 3 &&
+                    up_decode_cell_glyph(0x259Fu, gr, 16) == 3 &&
+                    up_decode_cell_glyph(0x256Du, gr, 16) == 2 &&
+                    up_decode_cell_glyph(0x28FFu, gr, 16) == 8);
+
+        /* Verify WM_SYSCHAR('m') with Alt-bit (bit 29) does NOT set swallow and executes cleanly */
+        win->swallow_next_syschar = 0;
+        SendMessageW(hwnd, WM_SYSCHAR, (WPARAM)L'm', (LPARAM)(1 << 29));
+        /* Verify reserved Alt shortcut swallow flag & Ctrl+Shift+C SIGINT swallow guard reset cleanly */
+        win->swallow_next_syschar = 1;
+        SendMessageW(hwnd, WM_SYSCHAR, (WPARAM)L'c', (LPARAM)(1 << 29));
+        win->swallow_next_ctrl_char = 3;
+        SendMessageW(hwnd, WM_CHAR, (WPARAM)3, 0);
+        int alt_ok = (win->swallow_next_syschar == 0 && win->swallow_next_ctrl_char == 0);
+
+        /* Verify scrollback viewport stays pinned during live spinner animations and scrolling output */
+        EnterCriticalSection(&p->lock);
+        for (int li = 0; li < 40; li++) up_vt_feed(&p->vt, "scrollback_line\r\n", 17);
+        p->vt.scroll_offset = 5;
+        up_vt_feed(&p->vt, "\r\xE2\xA0\x8B Thinking...\x1b[K", 19);
+        int pin_anim = (p->vt.scroll_offset == 5);
+        up_vt_feed(&p->vt, "\r\nstream_a\r\nstream_b\r\n", 22);
+        int pin_stream = (p->vt.scroll_offset >= 7);
+        LeaveCriticalSection(&p->lock);
+
+        if (!(bp_on == 1 && bp_off == 0 && rep_ok && g_ok && alt_ok && pin_anim && pin_stream)) ok = 0;
+    }
+
     DestroyWindow(hwnd);
     MSG msg;
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     UnregisterClassW(wc.lpszClassName, hInst);
     g_win_capture_mode = 0;
-    return ok ? 0 : (echoed ? -2 : -3);
+    if (!ok) return echoed ? -2 : -3;
+
+    /* Regression test: rapid ConPTY spawn + immediate close across the DllMain race window (0..120ms)
+     * for both PowerShell and wsl.exe. Asserts zero 0xc0000142 exit codes, zero CSRSS error dialogs,
+     * and zero leaked wsl.exe child processes. */
+    int saw_dll_init_fail = 0;
+    const int race_delays[4] = { 0, 15, 50, 120 };
+    char home_dir[512];
+    up_resolve_home_dir(home_dir, sizeof(home_dir));
+    for (int d = 0; d < 4; d++) {
+        int64_t ps_sid = upkit_pty_spawn("powershell.exe -NoLogo", home_dir);
+        if (ps_sid > 0) {
+            if (race_delays[d] > 0) Sleep((DWORD)race_delays[d]);
+            if (upkit_pty_is_alive(ps_sid) == 0 && (uint32_t)upkit_pty_exit_code(ps_sid) == 0xC0000142u) {
+                saw_dll_init_fail = 1;
+            }
+            if (upkit_pty_close(ps_sid) != 0) return -7;
+        }
+        int64_t wsl_sid = upkit_pty_spawn("wsl.exe ~", home_dir);
+        if (wsl_sid > 0) {
+            if (race_delays[d] > 0) Sleep((DWORD)race_delays[d]);
+            if (upkit_pty_is_alive(wsl_sid) == 0 && (uint32_t)upkit_pty_exit_code(wsl_sid) == 0xC0000142u) {
+                saw_dll_init_fail = 1;
+            }
+            if (upkit_pty_close(wsl_sid) != 0) return -7;
+        }
+    }
+    Sleep(500);
+    int wsl_after = upkit_win_count_procs_by_name("wsl.exe");
+    int err_dlg_after = upkit_win_count_error_dialogs();
+    if (wsl_after > wsl_before) return -4;
+    if (saw_dll_init_fail) return -5;
+    if (err_dlg_after > err_dlg_before) return -6;
+    return 0;
 }
 
 static void up_win_pump_ms(int ms) {
@@ -4572,6 +4809,8 @@ static void up_win_pump_ms(int ms) {
 static int64_t upkit_win32_capture_e2e(const char* out_dir) {
     if (!out_dir || !out_dir[0]) return -1;
     up_win_enable_dpi_and_hide_explorer_console(0);
+    int wsl_before = upkit_win_count_procs_by_name("wsl.exe");
+    int err_dlg_before = upkit_win_count_error_dialogs();
     g_win_capture_mode = 1;
     g_win_class_name = L"UptermVisualAuditWin32";
     HINSTANCE hInst = GetModuleHandleW(NULL);
@@ -4582,6 +4821,8 @@ static int64_t upkit_win32_capture_e2e(const char* out_dir) {
     wc.lpfnWndProc = up_win_wndproc;
     wc.hInstance = hInst;
     wc.hCursor = LoadCursorW(NULL, MAKEINTRESOURCEW(32512));
+    wc.hIcon = (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(1), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR);
+    wc.hIconSm = (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(1), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR);
     wc.lpszClassName = g_win_class_name;
     RegisterClassExW(&wc);
 
@@ -5023,6 +5264,10 @@ static int64_t upkit_win32_capture_e2e(const char* out_dir) {
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     UnregisterClassW(wc.lpszClassName, hInst);
     g_win_capture_mode = 0;
+    /* Assert zero orphaned wsl.exe processes and zero 0xc0000142 dialogs after full 22-screen E2E */
+    Sleep(500);
+    if (upkit_win_count_procs_by_name("wsl.exe") > wsl_before) fails++;
+    if (upkit_win_count_error_dialogs() > err_dlg_before) fails++;
     return fails == 0 ? 0 : -fails;
 }
 

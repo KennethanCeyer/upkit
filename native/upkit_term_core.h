@@ -87,6 +87,8 @@ typedef struct {
     int saved_row;
     int wrap_pending;
     int show_cursor;
+    int bracketed_paste; /* DEC private mode 2004 (?2004h / ?2004l) */
+    uint32_t last_cp;    /* last printed codepoint for CSI b (REP) */
     uint32_t cur_fg;
     uint32_t cur_bg;
     uint32_t def_fg;
@@ -330,6 +332,8 @@ typedef struct {
     int pressed_pane_close;
     int mouse_tracking;
     int is_focused;
+    int swallow_next_syschar;
+    int swallow_next_ctrl_char;
     /* Native OS window handles */
     void* os_win;
     void* os_view;
@@ -1069,6 +1073,10 @@ static void up_vt_scroll_up(UpVt* vt) {
         }
         vt->sb_head = (vt->sb_head + 1) % vt->sb_cap;
         if (vt->sb_count < vt->sb_cap) vt->sb_count++;
+        /* Pin scrolled-up viewport to the exact lines the user is reading while new output streams */
+        if (vt->scroll_offset > 0 && vt->scroll_offset < vt->sb_count) {
+            vt->scroll_offset++;
+        }
     }
 
     for (int r = 0; r < vt->rows - 1; r++) {
@@ -1142,6 +1150,7 @@ static void up_vt_put_cp(UpVt* vt, uint32_t cp) {
     cell->fg = vt->cur_inv ? vt->cur_bg : vt->cur_fg;
     cell->bg = vt->cur_inv ? vt->cur_fg : vt->cur_bg;
     cell->bold = vt->cur_bold;
+    vt->last_cp = cp;
 
     if (w == 2 && vt->cur_col + 1 < vt->cols) {
         up_vt_clear_wide_pair(vt, vt->cur_row, vt->cur_col + 1);
@@ -1219,6 +1228,7 @@ static void up_vt_handle_csi(UpVt* vt, char final_ch) {
             int on = (final_ch == 'h');
             for (int k = 0; k < np; k++) {
                 if (params[k] == 25) vt->show_cursor = on;
+                else if (params[k] == 2004) vt->bracketed_paste = on;
             }
         }
         return;
@@ -1352,13 +1362,39 @@ static void up_vt_handle_csi(UpVt* vt, char final_ch) {
             }
             break;
         }
+        case 'b': { /* REP: Repeat preceding graphic character p0 times (used by xterm-256color TUIs) */
+            if (vt->last_cp >= 0x20) {
+                int n = p0;
+                int max_rep = vt->cols * 4;
+                if (n > max_rep) n = max_rep;
+                uint32_t rep_cp = vt->last_cp;
+                for (int k = 0; k < n; k++) up_vt_put_cp(vt, rep_cp);
+            }
+            break;
+        }
+        case 'S': { /* SU: Scroll up p0 lines */
+            int n = p0 > vt->rows ? vt->rows : p0;
+            for (int k = 0; k < n; k++) up_vt_scroll_up(vt);
+            break;
+        }
+        case 'T': { /* SD: Scroll down p0 lines */
+            int n = p0 > vt->rows ? vt->rows : p0;
+            for (int r = vt->rows - 1; r >= n; r--) {
+                memcpy(up_vt_row(vt, r), up_vt_row(vt, r - n), (size_t)vt->cols * sizeof(UpCell));
+            }
+            for (int r = 0; r < n; r++) {
+                UpCell* row = up_vt_row(vt, r);
+                for (int c = 0; c < vt->cols; c++) up_vt_clear_cell(&row[c], vt->def_fg, vt->def_bg);
+            }
+            break;
+        }
         default: break;
     }
 }
 
 static void up_vt_feed(UpVt* vt, const char* data, size_t len) {
     if (!vt || !vt->cells || !data) return;
-    vt->scroll_offset = 0;
+    /* Preserve user's scroll_offset during live spinner animations & streaming output */
     for (size_t i = 0; i < len; i++) {
         unsigned char b = (unsigned char)data[i];
         if (vt->esc_state == 1) {
@@ -1367,6 +1403,19 @@ static void up_vt_feed(UpVt* vt, const char* data, size_t len) {
             else if (b == '(' || b == ')') { vt->esc_state = 5; }
             else if (b == '7') { vt->saved_col = vt->cur_col; vt->saved_row = vt->cur_row; vt->esc_state = 0; }
             else if (b == '8') { vt->cur_col = vt->saved_col; vt->cur_row = vt->saved_row; vt->wrap_pending = 0; vt->esc_state = 0; }
+            else if (b == 'M') { /* RI: Reverse Index */
+                vt->wrap_pending = 0;
+                if (vt->cur_row > 0) {
+                    vt->cur_row--;
+                } else {
+                    for (int r = vt->rows - 1; r >= 1; r--) {
+                        memcpy(up_vt_row(vt, r), up_vt_row(vt, r - 1), (size_t)vt->cols * sizeof(UpCell));
+                    }
+                    UpCell* top = up_vt_row(vt, 0);
+                    for (int c = 0; c < vt->cols; c++) up_vt_clear_cell(&top[c], vt->def_fg, vt->def_bg);
+                }
+                vt->esc_state = 0;
+            }
             else { vt->esc_state = 0; }
             continue;
         }
@@ -1846,23 +1895,28 @@ static UpPane* up_pane_create(int shell_idx, int cols, int rows) {
 
 static void up_pane_destroy(UpPane* p) {
     if (!p) return;
+    /* Stop and join reader thread BEFORE closing PTY handles so no thread races on closed pipe FDs/HANDLEs */
     p->reader_stop = 1;
-    if (p->sid > 0) {
-        upkit_pty_close(p->sid);
-        p->sid = -1;
-    }
 #if defined(UPKIT_WINDOWS)
     if (p->reader_started && p->reader_thread) {
-        WaitForSingleObject(p->reader_thread, 300);
+        WaitForSingleObject(p->reader_thread, 400);
         CloseHandle(p->reader_thread);
         p->reader_thread = NULL;
     }
     p->reader_started = 0;
+    if (p->sid > 0) {
+        upkit_pty_close(p->sid);
+        p->sid = -1;
+    }
     DeleteCriticalSection(&p->lock);
 #else
     if (p->reader_started) {
         pthread_join(p->reader_thread, NULL);
         p->reader_started = 0;
+    }
+    if (p->sid > 0) {
+        upkit_pty_close(p->sid);
+        p->sid = -1;
     }
     pthread_mutex_destroy(&p->lock);
 #endif
