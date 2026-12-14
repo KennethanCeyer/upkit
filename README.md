@@ -7,6 +7,13 @@
   A cross-platform GUI toolkit written in <a href="https://github.com/KennethanCeyer/up"><code>up</code></a> for Windows, Linux, and macOS.
 </p>
 
+<p align="center">
+  <a href="https://github.com/KennethanCeyer/upkit/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KennethanCeyer/upkit/ci.yml?branch=main&style=flat&label=CI&labelColor=222222" alt="CI" /></a>
+  <a href="https://github.com/KennethanCeyer/upkit/releases"><img src="https://img.shields.io/github/v/release/KennethanCeyer/upkit?style=flat&label=release&labelColor=222222&color=555555" alt="Release" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/github/license/KennethanCeyer/upkit?style=flat&label=license&labelColor=222222&color=555555" alt="License" /></a>
+  <a href="https://github.com/KennethanCeyer/up"><img src="https://img.shields.io/badge/built%20with-up-555555?style=flat&labelColor=222222" alt="Built with up" /></a>
+</p>
+
 `upkit` lets you build desktop apps in [`up`](https://github.com/KennethanCeyer/up) using declarative widgets, reactive state, 88 Light and Dark themes, native OS [pseudo-terminals](https://en.wikipedia.org/wiki/Pseudoterminal), embedded JavaScript plugins, and a headless test driver. Memory is reclaimed on scope exit with no garbage collection pauses.
 
 <p align="center">
