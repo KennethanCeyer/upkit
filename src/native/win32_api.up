@@ -54,7 +54,10 @@ class WinMsg {
 class WinPaintStruct {
     hdc: Ptr
     fErase: int32
-    rcPaint: WinRect
+    rcLeft: int32
+    rcTop: int32
+    rcRight: int32
+    rcBottom: int32
     fRestore: int32
     fIncUpdate: int32
     rgbReserved: array[uint8|32]
@@ -412,6 +415,49 @@ func wGdipImageHeight(img: Ptr, hOut: Ptr) -> int32
 @c.extern(lib = "gdiplus.dll", sym = "GdipDisposeImage")
 func wGdipDisposeImage(img: Ptr) -> int32
 
+@c.extern(lib = "gdiplus.dll", sym = "GdipCreateFromHDC")
+func wGdipCreateFromHDC(hdc: Ptr, gOut: Ptr) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipDeleteGraphics")
+func wGdipDeleteGraphics(g: Ptr) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipSetSmoothingMode")
+func wGdipSetSmoothingMode(g: Ptr, mode: int32) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipCreatePen1")
+func wGdipCreatePen1(argb: uint32, width: float32, unit: int32, penOut: Ptr) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipSetPenLineCap197819")
+func wGdipSetPenLineCap(pen: Ptr, startCap: int32, endCap: int32, dashCap: int32) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipDeletePen")
+func wGdipDeletePen(pen: Ptr) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipCreateSolidFill")
+func wGdipCreateSolidFill(argb: uint32, brushOut: Ptr) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipDeleteBrush")
+func wGdipDeleteBrush(brush: Ptr) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipDrawLine")
+func wGdipDrawLine(g: Ptr, pen: Ptr, x1: float32, y1: float32, x2: float32, y2: float32) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipDrawRectangle")
+func wGdipDrawRect(g: Ptr, pen: Ptr, x: float32, y: float32, w: float32, h: float32) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipFillRectangle")
+func wGdipFillRect(g: Ptr, brush: Ptr, x: float32, y: float32, w: float32, h: float32) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipDrawEllipse")
+func wGdipDrawEllipse(g: Ptr, pen: Ptr, x: float32, y: float32, w: float32, h: float32) -> int32
+
+@c.extern(lib = "gdiplus.dll", sym = "GdipFillEllipse")
+func wGdipFillEllipse(g: Ptr, brush: Ptr, x: float32, y: float32, w: float32, h: float32) -> int32
+
+func rgbToArgb(rgb: int, alpha: int) -> int {
+    return ((alpha & 255) << 24) | (rgb & 0xFFFFFF)
+}
+
 # === shell32.dll ===
 
 @c.extern(lib = "shell32.dll", sym = "ShellExecuteW")
@@ -421,6 +467,12 @@ func wShellExecuteW(hwnd: Ptr, op: Ptr, file: Ptr, params: Ptr, dir: Ptr, show: 
 
 @c.extern(lib = "gdi32.dll", sym = "SetDCBrushColor")
 func wSetDCBrushColor(hdc: Ptr, color: uint32) -> uint32
+
+@c.extern(lib = "gdi32.dll", sym = "SetDCPenColor")
+func wSetDCPenColor(hdc: Ptr, color: uint32) -> uint32
+
+@c.extern(lib = "user32.dll", sym = "GetDpiForWindow")
+func wGetDpiForWindow(hwnd: Ptr) -> uint32
 
 @c.extern(lib = "user32.dll", sym = "GetForegroundWindow")
 func wGetForegroundWindow() -> Ptr

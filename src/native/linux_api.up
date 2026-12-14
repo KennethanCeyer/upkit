@@ -238,6 +238,12 @@ func lxCairoStroke(cr: Ptr) -> nil
 @c.extern(lib = "libcairo.so.2", sym = "cairo_set_line_width")
 func lxCairoLineWidth(cr: Ptr, w: float64) -> nil
 
+@c.extern(lib = "libcairo.so.2", sym = "cairo_set_line_cap")
+func lxCairoLineCap(cr: Ptr, cap: int32) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_set_line_join")
+func lxCairoLineJoin(cr: Ptr, join: int32) -> nil
+
 @c.extern(lib = "libcairo.so.2", sym = "cairo_move_to")
 func lxCairoMoveTo(cr: Ptr, x: float64, y: float64) -> nil
 

@@ -9,7 +9,7 @@ import winCountErrorDialogs, winCountProcsByName, winDetachConsoleIfGui from nat
 import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, detectCodeRefOnRow, saveClipboardRgbaToTempPng, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle from native.term_state
 import tokenizeCodeLine, syntaxColor from native.syntax
 import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo from native.media_preview
-import WinPoint, WinRect, WinSize, WinWndClassExW, WinMsg, WinPaintStruct, WinMargins, WinTextMetricW, WinBitmapInfoHeader, WinTrackMouseEvent, WinGdiplusStartupInput, WinCompositionForm, rgbToCref, wGetModuleHandleW, wGlobalAlloc, wGlobalLock, wGlobalUnlock, wGlobalFree, wRegisterClassExW, wCreateWindowExW, wDestroyWindow, wShowWindow, wUpdateWindow, wSetWindowPos, wGetClientRect, wGetWindowRect, wScreenToClient, wInvalidateRect, wBeginPaint, wEndPaint, wGetDC, wReleaseDC, wDefWindowProcW, wGetMessageW, wPeekMessageW, wTranslateMessage, wDispatchMessageW, wPostMessageW, wSendMessageW, wPostQuitMessage, wSetTimer, wKillTimer, wLoadCursorW, wSetCapture, wReleaseCapture, wTrackMouseEvent, wGetKeyState, wIsZoomed, wGetSystemMetrics, wSetWindowLongPtrW, wGetWindowLongPtrW, wFillRect, wDrawTextW, wOpenClipboard, wCloseClipboard, wEmptyClipboard, wGetClipboardData, wSetClipboardData, wIsClipboardFormatAvailable, wSetProcessDpiAware, wCreateCompatibleDC, wDeleteDC, wCreateCompatibleBitmap, wCreateDIBSection, wSelectObject, wDeleteObject, wGetStockObject, wCreateSolidBrush, wCreatePen, wMoveToEx, wLineTo, wRectangle, wRoundRect, wCreateRoundRectRgn, wSelectClipRgn, wBitBlt, wStretchBlt, wSetStretchBltMode, wSetBkMode, wSetTextColor, wTextOutW, wCreateFontW, wGetTextMetricsW, wGetTextExtentPoint32W, wGetDIBits, wDwmExtendFrame, wDwmSetWinAttr, wImmGetContext, wImmReleaseContext, wImmGetCompStrW, wImmSetCompWin, wGdipStartup, wGdipBitmapFromFile, wGdipCreateHBmp, wGdipImageWidth, wGdipImageHeight, wGdipDisposeImage, wShellExecuteW, wSetDCBrushColor, wGetForegroundWindow, wIsIconic, wReadFileSync, wSleepMs from native.win32_api
+import WinPoint, WinRect, WinSize, WinWndClassExW, WinMsg, WinPaintStruct, WinMargins, WinTextMetricW, WinBitmapInfoHeader, WinTrackMouseEvent, WinGdiplusStartupInput, WinCompositionForm, rgbToCref, rgbToArgb, wGetModuleHandleW, wGlobalAlloc, wGlobalLock, wGlobalUnlock, wGlobalFree, wRegisterClassExW, wCreateWindowExW, wDestroyWindow, wShowWindow, wUpdateWindow, wSetWindowPos, wGetClientRect, wGetWindowRect, wScreenToClient, wInvalidateRect, wBeginPaint, wEndPaint, wGetDC, wReleaseDC, wDefWindowProcW, wGetMessageW, wPeekMessageW, wTranslateMessage, wDispatchMessageW, wPostMessageW, wSendMessageW, wPostQuitMessage, wSetTimer, wKillTimer, wLoadCursorW, wSetCapture, wReleaseCapture, wTrackMouseEvent, wGetKeyState, wIsZoomed, wGetSystemMetrics, wSetWindowLongPtrW, wGetWindowLongPtrW, wFillRect, wDrawTextW, wOpenClipboard, wCloseClipboard, wEmptyClipboard, wGetClipboardData, wSetClipboardData, wIsClipboardFormatAvailable, wSetProcessDpiAware, wCreateCompatibleDC, wDeleteDC, wCreateCompatibleBitmap, wCreateDIBSection, wSelectObject, wDeleteObject, wGetStockObject, wCreateSolidBrush, wCreatePen, wMoveToEx, wLineTo, wRectangle, wRoundRect, wCreateRoundRectRgn, wSelectClipRgn, wBitBlt, wStretchBlt, wSetStretchBltMode, wSetBkMode, wSetTextColor, wTextOutW, wCreateFontW, wGetTextMetricsW, wGetTextExtentPoint32W, wGetDIBits, wDwmExtendFrame, wDwmSetWinAttr, wImmGetContext, wImmReleaseContext, wImmGetCompStrW, wImmSetCompWin, wGdipStartup, wGdipBitmapFromFile, wGdipCreateHBmp, wGdipImageWidth, wGdipImageHeight, wGdipDisposeImage, wGdipCreateFromHDC, wGdipDeleteGraphics, wGdipSetSmoothingMode, wGdipCreatePen1, wGdipSetPenLineCap, wGdipDeletePen, wGdipCreateSolidFill, wGdipDeleteBrush, wGdipDrawLine, wGdipDrawRect, wGdipFillRect, wGdipDrawEllipse, wGdipFillEllipse, wShellExecuteW, wSetDCBrushColor, wSetDCPenColor, wGetDpiForWindow, wGetForegroundWindow, wIsIconic, wReadFileSync, wSleepMs from native.win32_api
 
 # === GDI+ Image LRU Cache (16 slots, theme-aware alpha backdrop) ===
 
@@ -189,12 +189,190 @@ func wFillBox(hdc: Ptr, x: int, y: int, w: int, h: int, rgb: int) -> nil {
 }
 
 func wDrawLine(hdc: Ptr, x1: int, y1: int, x2: int, y2: int, rgb: int, thick: int) -> nil {
+    if thick <= 1 {
+        # DC_PEN = 19: zero GDI CreatePen/DeleteObject handle churn for 1px lines
+        op = wSelectObject(hdc, wGetStockObject(19))
+        wSetDCPenColor(hdc, rgbToCref(rgb))
+        wMoveToEx(hdc, x1, y1, c.null())
+        wLineTo(hdc, x2, y2)
+        wSelectObject(hdc, op)
+        return
+    }
     pen = wCreatePen(0, thick, rgbToCref(rgb))
     op = wSelectObject(hdc, pen)
     wMoveToEx(hdc, x1, y1, c.null())
     wLineTo(hdc, x2, y2)
     wSelectObject(hdc, op)
     wDeleteObject(pen)
+}
+
+# === GDI+ Anti-Aliased Vector Icon Primitives (exact sub-pixel symmetry) ===
+
+func wGdipBegin(ctx: WinGuiCtx, hdc: Ptr) -> Ptr {
+    if !ctx.ensureGdip() { return c.null() }
+    gBox = c.alloc(8)
+    gBox.zero()
+    if wGdipCreateFromHDC(hdc, gBox.ptr()) != 0 { return c.null() }
+    g = gBox.ptr().readPtr(0)
+    if !g.isNull() {
+        # SmoothingModeAntiAlias = 4
+        wGdipSetSmoothingMode(g, 4)
+    }
+    return g
+}
+
+func wGdipPenMake(rgb: int, width: float, roundCap: bool) -> Ptr {
+    pBox = c.alloc(8)
+    pBox.zero()
+    if wGdipCreatePen1(rgbToArgb(rgb, 255), width, 2, pBox.ptr()) != 0 { return c.null() }
+    pen = pBox.ptr().readPtr(0)
+    if roundCap && !pen.isNull() {
+        # LineCapRound = 2
+        wGdipSetPenLineCap(pen, 2, 2, 0)
+    }
+    return pen
+}
+
+func wGdipBrushMake(rgb: int, alpha: int) -> Ptr {
+    bBox = c.alloc(8)
+    bBox.zero()
+    if wGdipCreateSolidFill(rgbToArgb(rgb, alpha), bBox.ptr()) != 0 { return c.null() }
+    return bBox.ptr().readPtr(0)
+}
+
+func wVecCloseX(g: Ptr, cx: float, cy: float, half: float, rgb: int, thick: float) -> nil {
+    if g.isNull() { return }
+    pen = wGdipPenMake(rgb, thick, true)
+    if pen.isNull() { return }
+    wGdipDrawLine(g, pen, cx - half, cy - half, cx + half, cy + half)
+    wGdipDrawLine(g, pen, cx + half, cy - half, cx - half, cy + half)
+    wGdipDeletePen(pen)
+}
+
+func wVecPlus(g: Ptr, cx: float, cy: float, half: float, rgb: int, thick: float) -> nil {
+    if g.isNull() { return }
+    pen = wGdipPenMake(rgb, thick, true)
+    if pen.isNull() { return }
+    wGdipDrawLine(g, pen, cx - half, cy, cx + half, cy)
+    wGdipDrawLine(g, pen, cx, cy - half, cx, cy + half)
+    wGdipDeletePen(pen)
+}
+
+func wVecDots(g: Ptr, cx: float, cy: float, rgb: int) -> nil {
+    if g.isNull() { return }
+    br = wGdipBrushMake(rgb, 255)
+    if br.isNull() { return }
+    d = 2.6
+    r = 1.3
+    wGdipFillEllipse(g, br, cx - 5.0 - r, cy - r, d, d)
+    wGdipFillEllipse(g, br, cx - r, cy - r, d, d)
+    wGdipFillEllipse(g, br, cx + 5.0 - r, cy - r, d, d)
+    wGdipDeleteBrush(br)
+}
+
+func wVecChevronDown(g: Ptr, cx: float, cy: float, rgb: int) -> nil {
+    if g.isNull() { return }
+    pen = wGdipPenMake(rgb, 1.3, true)
+    if pen.isNull() { return }
+    wGdipDrawLine(g, pen, cx - 3.2, cy - 1.5, cx, cy + 1.8)
+    wGdipDrawLine(g, pen, cx, cy + 1.8, cx + 3.2, cy - 1.5)
+    wGdipDeletePen(pen)
+}
+
+func wVecCheckmark(g: Ptr, cx: float, cy: float, rgb: int) -> nil {
+    if g.isNull() { return }
+    pen = wGdipPenMake(rgb, 1.5, true)
+    if pen.isNull() { return }
+    wGdipDrawLine(g, pen, cx - 4.0, cy + 0.2, cx - 1.2, cy + 3.2)
+    wGdipDrawLine(g, pen, cx - 1.2, cy + 3.2, cx + 4.4, cy - 3.0)
+    wGdipDeletePen(pen)
+}
+
+func wVecMinimize(g: Ptr, cx: float, cy: float, rgb: int) -> nil {
+    if g.isNull() { return }
+    pen = wGdipPenMake(rgb, 1.0, false)
+    if pen.isNull() { return }
+    wGdipDrawLine(g, pen, cx - 5.0, cy, cx + 5.0, cy)
+    wGdipDeletePen(pen)
+}
+
+func wVecMaximize(g: Ptr, cx: float, cy: float, maximized: bool, rgb: int) -> nil {
+    if g.isNull() { return }
+    pen = wGdipPenMake(rgb, 1.0, false)
+    if pen.isNull() { return }
+    if maximized {
+        wGdipDrawRect(g, pen, cx - 4.0, cy - 2.0, 7.0, 7.0)
+        wGdipDrawLine(g, pen, cx - 2.0, cy - 4.0, cx + 5.0, cy - 4.0)
+        wGdipDrawLine(g, pen, cx + 5.0, cy - 4.0, cx + 5.0, cy + 3.0)
+    } else {
+        wGdipDrawRect(g, pen, cx - 4.0, cy - 4.0, 9.0, 9.0)
+    }
+    wGdipDeletePen(pen)
+}
+
+func wVecCircleFill(g: Ptr, cx: float, cy: float, rad: float, rgb: int, alpha: int) -> nil {
+    if g.isNull() { return }
+    br = wGdipBrushMake(rgb, alpha)
+    if br.isNull() { return }
+    d = rad * 2.0
+    wGdipFillEllipse(g, br, cx - rad, cy - rad, d, d)
+    wGdipDeleteBrush(br)
+}
+
+func wVecShellIcon(g: Ptr, x: float, y: float, sz: float, iconKind: int, fgRgb: int) -> nil {
+    if g.isNull() { return }
+    if iconKind == 1 {
+        # Crisp 4-pane Windows logo (#00A4EF)
+        br = wGdipBrushMake(0x00A4EF, 255)
+        if br.isNull() { return }
+        gap = 1.6
+        p = (sz - gap) * 0.5
+        wGdipFillRect(g, br, x, y, p, p)
+        wGdipFillRect(g, br, x + p + gap, y, p, p)
+        wGdipFillRect(g, br, x, y + p + gap, p, p)
+        wGdipFillRect(g, br, x + p + gap, y + p + gap, p, p)
+        wGdipDeleteBrush(br)
+        return
+    }
+    if iconKind == 2 {
+        # Authentic Ubuntu Circle of Friends (#E95420 badge + white ring + 3 symmetric 120-deg nodes)
+        cx = x + sz * 0.5
+        cy = y + sz * 0.5
+        brOrg = wGdipBrushMake(0xE95420, 255)
+        brWht = wGdipBrushMake(0xFFFFFF, 255)
+        penWht = wGdipPenMake(0xFFFFFF, sz * 0.11, false)
+        if !brOrg.isNull() && !brWht.isNull() && !penWht.isNull() {
+            wGdipFillEllipse(g, brOrg, x, y, sz, sz)
+            ringR = sz * 0.25
+            wGdipDrawEllipse(g, penWht, cx - ringR, cy - ringR, ringR * 2.0, ringR * 2.0)
+            # 3 symmetric satellites at 180 deg, -60 deg, +60 deg with orange halo notches
+            haloR = sz * 0.155
+            dotR = sz * 0.095
+            dx1 = -ringR
+            dy1 = 0.0
+            dx2 = ringR * 0.5
+            dy2 = -ringR * 0.866
+            dx3 = ringR * 0.5
+            dy3 = ringR * 0.866
+            wGdipFillEllipse(g, brOrg, cx + dx1 - haloR, cy + dy1 - haloR, haloR * 2.0, haloR * 2.0)
+            wGdipFillEllipse(g, brOrg, cx + dx2 - haloR, cy + dy2 - haloR, haloR * 2.0, haloR * 2.0)
+            wGdipFillEllipse(g, brOrg, cx + dx3 - haloR, cy + dy3 - haloR, haloR * 2.0, haloR * 2.0)
+            wGdipFillEllipse(g, brWht, cx + dx1 - dotR, cy + dy1 - dotR, dotR * 2.0, dotR * 2.0)
+            wGdipFillEllipse(g, brWht, cx + dx2 - dotR, cy + dy2 - dotR, dotR * 2.0, dotR * 2.0)
+            wGdipFillEllipse(g, brWht, cx + dx3 - dotR, cy + dy3 - dotR, dotR * 2.0, dotR * 2.0)
+        }
+        if !penWht.isNull() { wGdipDeletePen(penWht) }
+        if !brWht.isNull() { wGdipDeleteBrush(brWht) }
+        if !brOrg.isNull() { wGdipDeleteBrush(brOrg) }
+        return
+    }
+    # Generic / POSIX terminal >_ vector prompt glyph
+    pen = wGdipPenMake(fgRgb, 1.45, true)
+    if pen.isNull() { return }
+    wGdipDrawLine(g, pen, x + sz * 0.14, y + sz * 0.24, x + sz * 0.46, y + sz * 0.50)
+    wGdipDrawLine(g, pen, x + sz * 0.46, y + sz * 0.50, x + sz * 0.14, y + sz * 0.76)
+    wGdipDrawLine(g, pen, x + sz * 0.54, y + sz * 0.76, x + sz * 0.88, y + sz * 0.76)
+    wGdipDeletePen(pen)
 }
 
 func wDrawTextClipped(hdc: Ptr, font: Ptr, text: str, x: int, y: int, w: int, h: int, rgb: int, flags: int) -> nil {
@@ -505,22 +683,22 @@ func winHitTitlebarZone(win: TermWindow, x: int, y: int) -> int {
 
     tx = 12
     visTabs = len(win.tabs)
-    tw = 160
-    avail = w - 260
+    tw = 168
+    avail = w - 270
     if visTabs > 0 && visTabs * tw > avail {
         tw = avail / visTabs
-        if tw < 96 { tw = 96 }
+        if tw < 104 { tw = 104 }
     }
     for i in range(visTabs) {
-        if tx + tw > w - 210 { break }
+        if tx + tw > w - 220 { break }
         if x >= tx && x < tx + tw {
-            if x >= tx + tw - 24 { return 2000 + i }
+            if x >= tx + tw - 26 { return 2000 + i }
             return 1000 + i
         }
         tx += tw + 4
     }
     if x >= tx && x < tx + 28 { return 1 }
-    if x >= tx + 30 && x < tx + 60 { return 2 }
+    if x >= tx + 30 && x < tx + 68 { return 2 }
     return 0
 }
 
@@ -566,17 +744,18 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
     wFillBox(hdc, 0, 0, w, 40, t.bgSubtle)
     wDrawLine(hdc, 0, 39, w, 39, t.bgElevated, 1)
 
-    # 2. Native titlebar tabs
+    # 2. Native titlebar tabs + anti-aliased vector chrome
+    gdip = wGdipBegin(ctx, hdc)
     tx = 12
     visTabs = len(win.tabs)
-    tw = 160
-    avail = w - 260
+    tw = 168
+    avail = w - 270
     if visTabs > 0 && visTabs * tw > avail {
         tw = avail / visTabs
-        if tw < 96 { tw = 96 }
+        if tw < 104 { tw = 104 }
     }
     for i in range(visTabs) {
-        if tx + tw > w - 210 { break }
+        if tx + tw > w - 220 { break }
         tb = win.tabs[i]
         isAct = i == win.activeTab
         isHov = win.hoverZone == 1000 + i
@@ -584,16 +763,23 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         if isAct { bg = t.termBg } else if isHov { bg = t.bgElevated }
         wFillBox(hdc, tx, 6, tw, 34, bg)
         if isAct { wFillBox(hdc, tx, 6, tw, 2, t.textPrimary) }
-        lbl = tb.title
-        if win.altHeld && i < 9 { lbl = "[" + str(i + 1) + "] " + lbl }
         fg = t.textSecondary
         if isAct { fg = t.textPrimary }
+        # Crisp vector shell icon inside tab
+        wVecShellIcon(gdip, float(tx + 10), 16.5, 13.0, tb.iconKind, fg)
+        lbl = tb.title
+        if win.altHeld && i < 9 { lbl = "[" + str(i + 1) + "] " + lbl }
         # DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX = 0x8824 = 34852
-        wDrawTextClipped(hdc, ctx.fontUi, lbl, tx + 10, 6, tw - 34, 34, fg, 34852)
-        # Close X
+        wDrawTextClipped(hdc, ctx.fontUi, lbl, tx + 29, 6, tw - 54, 34, fg, 34852)
+        # Perfectly symmetric vector close 'x' button with subtle circular hover pill
+        xCx = float(tx + tw - 14)
+        xCy = 23.0
         xFg = t.textSecondary
-        if win.hoverZone == 2000 + i { xFg = t.textPrimary }
-        wDrawTextClipped(hdc, ctx.fontUiSm, "x", tx + tw - 22, 6, 18, 34, xFg, 37)
+        if win.hoverZone == 2000 + i {
+            wVecCircleFill(gdip, xCx, xCy, 8.5, t.bgElevated, 255)
+            xFg = t.textPrimary
+        }
+        wVecCloseX(gdip, xCx, xCy, 3.2, xFg, 1.25)
         tx += tw + 4
     }
 
@@ -601,42 +787,44 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
     plusBg = t.bgSubtle
     if win.hoverZone == 1 { plusBg = t.bgElevated }
     wFillBox(hdc, tx, 8, 28, 26, plusBg)
-    wDrawTextClipped(hdc, ctx.fontUi, "+", tx, 8, 28, 26, t.textPrimary, 37)
+    wVecPlus(gdip, float(tx) + 14.0, 21.0, 4.5, t.textPrimary, 1.35)
 
     shBg = t.bgSubtle
     if win.hoverZone == 2 || win.shellMenuOpen { shBg = t.bgElevated }
-    wFillBox(hdc, tx + 30, 8, 30, 26, shBg)
-    shBadge = ">"
+    wFillBox(hdc, tx + 30, 8, 38, 26, shBg)
+    shIk = 0
     if ctx.app.defaultShell >= 0 && ctx.app.defaultShell < len(ctx.app.shells) {
-        ik = ctx.app.shells[ctx.app.defaultShell].iconKind
-        if ik == 2 { shBadge = "U" } else if ik == 1 { shBadge = "W" }
+        shIk = ctx.app.shells[ctx.app.defaultShell].iconKind
     }
-    wDrawTextClipped(hdc, ctx.fontUiSm, shBadge, tx + 30, 8, 30, 26, t.textSecondary, 37)
+    wVecShellIcon(gdip, float(tx + 36), 14.0, 14.0, shIk, t.textPrimary)
+    wVecChevronDown(gdip, float(tx + 59), 21.0, t.textSecondary)
 
-    # '...' settings button & min/max/close caption controls
+    # '...' settings button & min/max/close caption controls (exact sub-pixel symmetry)
     dotBg = t.bgSubtle
     if win.hoverZone == 3 || win.settingsOpen { dotBg = t.bgElevated }
     wFillBox(hdc, w - 172, 8, 30, 26, dotBg)
-    wDrawTextClipped(hdc, ctx.fontUi, "...", w - 172, 6, 30, 26, t.textSecondary, 37)
+    wVecDots(gdip, float(w - 157), 21.0, t.textSecondary)
 
     minBg = t.bgSubtle
     if win.hoverZone == 7 { minBg = t.bgElevated }
     wFillBox(hdc, w - 138, 0, 46, 39, minBg)
-    wDrawLine(hdc, w - 120, 20, w - 110, 20, t.textPrimary, 1)
+    wVecMinimize(gdip, float(w - 115), 19.0, t.textPrimary)
 
     maxBg = t.bgSubtle
     if win.hoverZone == 8 { maxBg = t.bgElevated }
     wFillBox(hdc, w - 92, 0, 46, 39, maxBg)
-    wDrawLine(hdc, w - 74, 15, w - 64, 15, t.textPrimary, 1)
-    wDrawLine(hdc, w - 74, 24, w - 64, 24, t.textPrimary, 1)
-    wDrawLine(hdc, w - 74, 15, w - 74, 25, t.textPrimary, 1)
-    wDrawLine(hdc, w - 64, 15, w - 64, 25, t.textPrimary, 1)
+    isMaxWin = !win.handle.isNull() && wIsZoomed(win.handle) != 0
+    wVecMaximize(gdip, float(w - 69), 19.0, isMaxWin, t.textPrimary)
 
     clsBg = t.bgSubtle
-    if win.hoverZone == 9 { clsBg = 0xC42B1C }
+    clsFg = t.textPrimary
+    if win.hoverZone == 9 {
+        clsBg = 0xC42B1C
+        clsFg = 0xFFFFFF
+    }
     wFillBox(hdc, w - 46, 0, 46, 39, clsBg)
-    wDrawLine(hdc, w - 28, 15, w - 18, 25, t.textPrimary, 1)
-    wDrawLine(hdc, w - 18, 15, w - 28, 25, t.textPrimary, 1)
+    wVecCloseX(gdip, float(w - 23), 19.0, 4.5, clsFg, 1.3)
+    if !gdip.isNull() { wGdipDeleteGraphics(gdip) }
 
     # 3. Render active tab panes
     tOpt = win.activeTabObj()
@@ -680,7 +868,9 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
                     }
                 }
 
-                # Pass 1: Run-length batched non-default background fills
+                # Pass 1: Run-length batched non-default background & selection highlight fills
+                selBg = 0x264F78
+                if !t.isDark { selBg = 0xBFDBFE }
                 bgRunOn = false
                 bgRunX = 0
                 bgRunW = 0
@@ -693,19 +883,24 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
                     if hasSw { cx = lay.colX[col] }
                     if cx + cw > p.rectX + p.rectW { break }
                     cellW = cw * cl.width
-                    if cl.bg != t.termBg {
-                        if bgRunOn && cl.bg == bgRunCol && cx == bgRunX + bgRunW {
+                    effBg = cl.bg
+                    if p.isCellSelected(r, col) { effBg = selBg }
+                    if effBg != t.termBg {
+                        if bgRunOn && effBg == bgRunCol && cx == bgRunX + bgRunW {
                             bgRunW += cellW
                         } else {
                             if bgRunOn { wFillBox(hdc, bgRunX, ry, bgRunW, ch, bgRunCol) }
                             bgRunOn = true
                             bgRunX = cx
                             bgRunW = cellW
-                            bgRunCol = cl.bg
+                            bgRunCol = effBg
                         }
                     } else if bgRunOn {
                         wFillBox(hdc, bgRunX, ry, bgRunW, ch, bgRunCol)
                         bgRunOn = false
+                    }
+                    if cl.linkUrl != "" {
+                        wDrawLine(hdc, cx, ry + ch - 2, cx + cellW, ry + ch - 2, 0x60A5FA, 1)
                     }
                 }
                 if bgRunOn { wFillBox(hdc, bgRunX, ry, bgRunW, ch, bgRunCol) }
@@ -1224,9 +1419,9 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         }
     }
 
-    # 5. Shell profile dropdown menu
+    # 5. Shell profile dropdown menu with vector shell icons + checkmark
     if win.shellMenuOpen {
-        mw = 236
+        mw = 248
         mh = 26 + len(ctx.app.shells) * 32 + 8
         mx = win.shellMenuX
         if mx + mw > w - 8 { mx = w - mw - 8 }
@@ -1234,13 +1429,18 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         my = 43
         wFillBox(hdc, mx, my, mw, mh, t.bgSubtle)
         wDrawTextClipped(hdc, ctx.fontUiSm, "Default Shell", mx + 12, my + 4, mw - 24, 20, t.textSecondary, 34852)
+        gMenu = wGdipBegin(ctx, hdc)
         for i in range(len(ctx.app.shells)) {
             iy = my + 30 + i * 32
             if i == win.shellMenuHover { wFillBox(hdc, mx + 4, iy, mw - 8, 28, t.bgElevated) }
-            mark = "  "
-            if i == ctx.app.defaultShell { mark = "* " }
-            wDrawTextClipped(hdc, ctx.fontUi, mark + ctx.app.shells[i].name, mx + 12, iy, mw - 24, 28, t.textPrimary, 34852)
+            sh = ctx.app.shells[i]
+            wVecShellIcon(gMenu, float(mx + 12), float(iy + 7), 14.0, sh.iconKind, t.textPrimary)
+            wDrawTextClipped(hdc, ctx.fontUi, sh.name, mx + 34, iy, mw - 58, 28, t.textPrimary, 34852)
+            if i == ctx.app.defaultShell {
+                wVecCheckmark(gMenu, float(mx + mw - 18), float(iy + 14), t.textPrimary)
+            }
         }
+        if !gMenu.isNull() { wGdipDeleteGraphics(gMenu) }
     }
 
     # 6. Search overlay (Ctrl+F)
@@ -1278,16 +1478,86 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         }
     }
 
-    # 8. Settings drawer ('...')
+    # 8. Interactive Settings drawer ('...') with 88-theme selector & font zoom controls
     if win.settingsOpen {
         dw = 300
         dx = w - dw
         wFillBox(hdc, dx, 40, dw, h - 40, t.bgSubtle)
         wDrawLine(hdc, dx, 40, dx, h, t.bgElevated, 1)
         wDrawTextClipped(hdc, ctx.fontMonoBold, "Settings", dx + 16, 52, dw - 32, 24, t.textPrimary, 34852)
-        wDrawTextClipped(hdc, ctx.fontUiSm, "Theme: " + t.name, dx + 16, 86, dw - 32, 22, t.textSecondary, 34852)
-        wDrawTextClipped(hdc, ctx.fontUiSm, "Font: Menlo " + str(ctx.app.fontSize) + "pt", dx + 16, 114, dw - 32, 22, t.textSecondary, 34852)
-        wDrawTextClipped(hdc, ctx.fontUiSm, "Default Shell: " + ctx.app.getDefaultShellId(), dx + 16, 142, dw - 32, 22, t.textSecondary, 34852)
+        wDrawTextClipped(hdc, ctx.fontUiSm, "Font: Menlo " + str(ctx.app.fontSize) + "pt", dx + 16, 86, 160, 24, t.textSecondary, 34852)
+        wFillBox(hdc, dx + 190, 86, 36, 22, t.bgElevated)
+        wDrawTextClipped(hdc, ctx.fontMonoBold, "-", dx + 190, 86, 36, 22, t.textPrimary, 37)
+        wFillBox(hdc, dx + 234, 86, 36, 22, t.bgElevated)
+        wDrawTextClipped(hdc, ctx.fontMonoBold, "+", dx + 234, 86, 36, 22, t.textPrimary, 37)
+        wDrawTextClipped(hdc, ctx.fontUiSm, "Default Shell: " + ctx.app.getDefaultShellId(), dx + 16, 118, dw - 32, 20, t.textSecondary, 34852)
+        wDrawTextClipped(hdc, ctx.fontUiSm, "Themes (" + str(len(ctx.app.themes)) + ")  [scroll & click]", dx + 16, 146, dw - 32, 20, t.textSecondary, 34852)
+        visRows = max(1, (h - 178) / 26)
+        maxSc = max(0, len(ctx.app.themes) - visRows)
+        if win.settingsThemeScroll > maxSc { win.settingsThemeScroll = maxSc }
+        if win.settingsThemeScroll < 0 { win.settingsThemeScroll = 0 }
+        for ri in range(visRows) {
+            ti = win.settingsThemeScroll + ri
+            if ti >= len(ctx.app.themes) { break }
+            th = ctx.app.themes[ti]
+            iy = 172 + ri * 26
+            if ti == ctx.app.activeTheme { wFillBox(hdc, dx + 10, iy, dw - 20, 24, t.bgActive) }
+            wFillBox(hdc, dx + 16, iy + 5, 14, 14, th.bgCanvas)
+            wFillBox(hdc, dx + 32, iy + 5, 14, 14, th.textPrimary)
+            lbl = th.name
+            if ti == ctx.app.activeTheme { lbl = "* " + lbl }
+            wDrawTextClipped(hdc, ctx.fontUiSm, lbl, dx + 54, iy, dw - 68, 24, t.textPrimary, 34852)
+        }
+    }
+
+    # 8b. Tab right-click context menu
+    if win.tabCtxOpen {
+        mw = 188
+        mh = 124
+        mx = clamp(win.tabCtxX, 8, max(8, w - mw - 8))
+        my = clamp(win.tabCtxY, 42, max(42, h - mh - 8))
+        wFillBox(hdc, mx, my, mw, mh, t.bgSubtle)
+        bcol = 0x3F3F46
+        if !t.isDark { bcol = 0xD4D4D8 }
+        wDrawRoundBorder(hdc, mx, my, mw, mh, 6, bcol)
+        items = ["Rename Tab", "Close Other Tabs", "Close Tabs to Right", "Close Tab"]
+        for ci in range(4) {
+            iy = my + 6 + ci * 28
+            wDrawTextClipped(hdc, ctx.fontUiSm, items[ci], mx + 12, iy, mw - 24, 26, t.textPrimary, 34852)
+        }
+    }
+
+    # 8c. Inline tab rename box (double-click on tab)
+    if win.renameTabIdx >= 0 && win.renameTabIdx < len(win.tabs) {
+        rx = clamp(12 + win.renameTabIdx * 170, 8, max(8, w - 220))
+        wFillBox(hdc, rx, 6, 200, 28, t.bgActive)
+        wDrawRoundBorder(hdc, rx, 6, 200, 28, 4, 0x3B82F6)
+        wDrawTextClipped(hdc, ctx.fontUi, win.renameInput.buf + "|", rx + 8, 6, 184, 28, t.textPrimary, 34852)
+    }
+
+    # 8d. Clipboard History Picker (Alt+Shift+V)
+    if win.clipHistOpen {
+        cwP = min(520, w - 40)
+        nItems = min(8, len(ctx.app.clipHistory))
+        chP = 42 + max(1, nItems) * 28
+        cxP = (w - cwP) / 2
+        cyP = 64
+        wFillBox(hdc, cxP, cyP, cwP, chP, t.bgSubtle)
+        bcol = 0x3F3F46
+        if !t.isDark { bcol = 0xD4D4D8 }
+        wDrawRoundBorder(hdc, cxP, cyP, cwP, chP, 6, bcol)
+        wDrawTextClipped(hdc, ctx.fontMonoBold, "Clipboard History  [Up/Down/Enter, Esc]", cxP + 12, cyP + 8, cwP - 24, 22, t.textSecondary, 34852)
+        if nItems == 0 {
+            wDrawTextClipped(hdc, ctx.fontUiSm, "(empty)", cxP + 12, cyP + 36, cwP - 24, 24, t.textSecondary, 34852)
+        } else {
+            for ci in range(nItems) {
+                iy = cyP + 36 + ci * 28
+                if ci == win.clipHistSel { wFillBox(hdc, cxP + 6, iy, cwP - 12, 26, t.bgActive) }
+                oneLine = ctx.app.clipHistory[ci].text.replace("\n", " ").replace("\r", "")
+                if len(oneLine) > 64 { oneLine = oneLine.readN(0, 61).toStr() + "..." }
+                wDrawTextClipped(hdc, ctx.fontMono, oneLine, cxP + 12, iy, cwP - 24, 26, t.textPrimary, 34852)
+            }
+        }
     }
 
     # 9. Agent consent screen / Agent streaming HUD / Glowing blue border aura
@@ -1613,18 +1883,50 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
     # WM_ERASEBKGND = 20
     if msg == 20 { return 1 }
 
-    # WM_PAINT = 15 (reuses persistent backbuffer DC/bitmap -> 0 kernel bitmap allocs per paint!)
+    # WM_DPICHANGED = 0x02E0 = 736 (Per-Monitor DPI rescaling)
+    if msg == 736 {
+        newDpi = wp & 65535
+        if newDpi >= 72 && newDpi <= 384 {
+            win.dpiScale = newDpi
+            scaledFs = clamp((ctx.app.fontSize * newDpi + 48) / 96, 9, 48)
+            ctx.initFonts(scaledFs)
+        }
+        sugPtr = c.ptr(lp)
+        if !sugPtr.isNull() {
+            sx = sugPtr.readI32(0)
+            sy = sugPtr.readI32(4)
+            sw = sugPtr.readI32(8) - sx
+            sh = sugPtr.readI32(12) - sy
+            # SWP_NOZORDER (4) | SWP_NOACTIVATE (16) = 20
+            wSetWindowPos(hwnd, c.null(), sx, sy, max(320, sw), max(240, sh), 20)
+        }
+        winLayoutWindow(ctx, win)
+        wInvalidateRect(hwnd, c.null(), 0)
+        return 0
+    }
+
+    # WM_PAINT = 15 (persistent backbuffer + partial rcPaint BitBlt!)
     if msg == 15 {
         ps = WinPaintStruct()
         hdc = wBeginPaint(hwnd, ps.cPtr())
         memDc = winEnsureBackbuffer(hdc, win)
         winPaintWindow(ctx, win, memDc)
-        wBitBlt(hdc, 0, 0, win.winW, win.winH, memDc, 0, 0, 13369376)
+        pl = clamp(ps.rcLeft, 0, win.winW)
+        pt = clamp(ps.rcTop, 0, win.winH)
+        pr = clamp(ps.rcRight, pl, win.winW)
+        pb = clamp(ps.rcBottom, pt, win.winH)
+        bw = pr - pl
+        bh = pb - pt
+        if bw <= 0 || bh <= 0 {
+            wBitBlt(hdc, 0, 0, win.winW, win.winH, memDc, 0, 0, 13369376)
+        } else {
+            wBitBlt(hdc, pl, pt, bw, bh, memDc, pl, pt, 13369376)
+        }
         wEndPaint(hwnd, ps.cPtr())
         return 0
     }
 
-    # WM_APP + 1 (32769): Event-driven PTY output & async thumbnail completion wakeup (0 Hz idle polling!)
+    # WM_APP + 1 (32769): Event-driven PTY output & async thumbnail wakeup with 8ms 120fps coalescing!
     if msg == 32769 {
         dirty = false
         anySync = false
@@ -1653,12 +1955,30 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             }
             dirty = true
         }
-        if dirty && !anySync { wInvalidateRect(hwnd, c.null(), 0) }
+        if dirty && !anySync {
+            if !win.frameTimerActive {
+                win.frameTimerActive = true
+                win.paintPending = false
+                wInvalidateRect(hwnd, c.null(), 0)
+                wSetTimer(hwnd, 3, 8, c.null())
+            } else {
+                win.paintPending = true
+            }
+        }
         return 0
     }
 
-    # WM_TIMER = 275 (520ms focus-aware cursor blink only; 0 GDI work when unfocused/minimized!)
+    # WM_TIMER = 275 (timer 2 = 520ms focus-aware cursor blink; timer 3 = 8ms one-shot frame coalesce)
     if msg == 275 {
+        if wp == 3 {
+            wKillTimer(hwnd, 3)
+            win.frameTimerActive = false
+            if win.paintPending {
+                win.paintPending = false
+                wInvalidateRect(hwnd, c.null(), 0)
+            }
+            return 0
+        }
         if wp == 2 {
             if wIsIconic(hwnd) != 0 || wGetForegroundWindow().addr() != hwnd.addr() {
                 return 0
@@ -1714,6 +2034,22 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         po = win.activePaneObj()
         if !isNil(po) && my >= 40 && !win.lightboxOpen {
             p = expect(po, "pane")
+            if p.selDragging {
+                rowIdx = clamp((my - (p.rectY + 8)) / ctx.cellH, 0, p.vt.rows - 1)
+                row = p.vt.visibleRow(rowIdx)
+                colIdx = clamp(colFromPixelX(row, p.rectX + 10, ctx.cellW, ctx.cellH, mx), 0, p.vt.cols - 1)
+                p.selR1 = rowIdx
+                p.selC1 = colIdx
+                wInvalidateRect(hwnd, c.null(), 0)
+                return 0
+            }
+            if p.vt.mouseMode >= 1002 && (wp & 1) != 0 && (wGetKeyState(16) & 32768) == 0 && p.sid > 0 {
+                rowIdx = clamp((my - (p.rectY + 8)) / ctx.cellH, 0, p.vt.rows - 1)
+                row = p.vt.visibleRow(rowIdx)
+                colIdx = clamp(colFromPixelX(row, p.rectX + 10, ctx.cellW, ctx.cellH, mx), 0, p.vt.cols - 1)
+                ctx.app.pty.write(p.sid, p.vt.formatMouseReport(32, colIdx, rowIdx, false))
+                return 0
+            }
             # 1. Hovering an inline preview chip enlarges it into a preview card
             hitThumb = false
             for ti in range(len(p.thumbHits)) {
@@ -1781,15 +2117,100 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             wInvalidateRect(hwnd, c.null(), 0)
             return 0
         }
+        if win.settingsOpen {
+            if delta > 0 { win.settingsThemeScroll = max(0, win.settingsThemeScroll - 3) }
+            else { win.settingsThemeScroll += 3 }
+            wInvalidateRect(hwnd, c.null(), 0)
+            return 0
+        }
         po = win.activePaneObj()
         if !isNil(po) {
             p = expect(po, "pane")
+            if p.vt.mouseMode > 0 && (wGetKeyState(16) & 32768) == 0 && p.sid > 0 {
+                btn = 65
+                if delta > 0 { btn = 64 }
+                rowIdx = clamp((win.hoverMouseY - (p.rectY + 8)) / ctx.cellH, 0, p.vt.rows - 1)
+                colIdx = clamp((win.hoverMouseX - (p.rectX + 10)) / ctx.cellW, 0, p.vt.cols - 1)
+                ctx.app.pty.write(p.sid, p.vt.formatMouseReport(btn, colIdx, rowIdx, false))
+                return 0
+            }
             if delta > 0 {
                 p.vt.scrollOffset = clamp(p.vt.scrollOffset + 3, 0, len(p.vt.scrollback))
             } else {
                 p.vt.scrollOffset = clamp(p.vt.scrollOffset - 3, 0, len(p.vt.scrollback))
             }
             wInvalidateRect(hwnd, c.null(), 0)
+        }
+        return 0
+    }
+
+    # WM_RBUTTONDOWN = 516 (Tab right-click context menu or terminal copy/paste)
+    if msg == 516 {
+        mx = lp & 65535
+        my = (lp >> 16) & 65535
+        z = winHitTitlebarZone(win, mx, my)
+        if z >= 1000 && z < 1000 + len(win.tabs) {
+            win.tabCtxOpen = true
+            win.tabCtxIdx = z - 1000
+            win.tabCtxX = mx
+            win.tabCtxY = my
+            wInvalidateRect(hwnd, c.null(), 0)
+            return 0
+        }
+        po = win.activePaneObj()
+        if !isNil(po) && my >= 40 {
+            p = expect(po, "pane")
+            if p.selActive {
+                txt = p.selectedText()
+                if txt != "" {
+                    winClipboardWriteText(hwnd, txt)
+                    ctx.app.recordClipHistory(txt)
+                }
+                p.clearSelection()
+                wInvalidateRect(hwnd, c.null(), 0)
+            } else {
+                winPasteIntoPane(ctx, hwnd, p)
+            }
+        }
+        return 0
+    }
+
+    # WM_LBUTTONDBLCLK = 515 (Double-click tab to rename)
+    if msg == 515 {
+        mx = lp & 65535
+        my = (lp >> 16) & 65535
+        z = winHitTitlebarZone(win, mx, my)
+        if z >= 1000 && z < 1000 + len(win.tabs) {
+            ti = z - 1000
+            win.renameTabIdx = ti
+            win.renameInput.setText(win.tabs[ti].title)
+            wInvalidateRect(hwnd, c.null(), 0)
+            return 0
+        }
+        return 0
+    }
+
+    # WM_LBUTTONUP = 514 (Finish drag selection or send SGR mouse release)
+    if msg == 514 {
+        mx = lp & 65535
+        my = (lp >> 16) & 65535
+        po = win.activePaneObj()
+        if !isNil(po) {
+            p = expect(po, "pane")
+            if p.selDragging {
+                p.selDragging = false
+                wReleaseCapture()
+                if p.selR0 == p.selR1 && p.selC0 == p.selC1 { p.selActive = false }
+                wInvalidateRect(hwnd, c.null(), 0)
+                return 0
+            }
+            if p.vt.mouseMode > 0 && (wGetKeyState(16) & 32768) == 0 && p.sid > 0 && my >= 40 {
+                rowIdx = clamp((my - (p.rectY + 8)) / ctx.cellH, 0, p.vt.rows - 1)
+                row = p.vt.visibleRow(rowIdx)
+                colIdx = clamp(colFromPixelX(row, p.rectX + 10, ctx.cellW, ctx.cellH, mx), 0, p.vt.cols - 1)
+                ctx.app.pty.write(p.sid, p.vt.formatMouseReport(0, colIdx, rowIdx, true))
+                return 0
+            }
         }
         return 0
     }
@@ -1888,6 +2309,68 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             }
             return 0
         }
+        if win.tabCtxOpen {
+            mw = 188
+            mx0 = clamp(win.tabCtxX, 8, max(8, win.winW - mw - 8))
+            my0 = clamp(win.tabCtxY, 42, max(42, win.winH - 132))
+            if mx >= mx0 && mx < mx0 + mw && my >= my0 + 6 && my < my0 + 118 {
+                act = (my - (my0 + 6)) / 28
+                tidx = win.tabCtxIdx
+                if act == 0 && tidx >= 0 && tidx < len(win.tabs) {
+                    win.renameTabIdx = tidx
+                    win.renameInput.setText(win.tabs[tidx].title)
+                } else if act == 1 {
+                    ctx.app.closeOtherTabs(win, tidx)
+                    winLayoutWindow(ctx, win)
+                } else if act == 2 {
+                    ctx.app.closeTabsRight(win, tidx)
+                    winLayoutWindow(ctx, win)
+                } else if act == 3 && tidx >= 0 && tidx < len(win.tabs) {
+                    if len(win.tabs) > 1 {
+                        tb = win.tabs[tidx]
+                        for pi in range(len(tb.panes)) { ctx.app.teardownPane(tb.panes[pi]) }
+                        win.tabs.remove(tidx)
+                        if win.activeTab >= len(win.tabs) { win.activeTab = len(win.tabs) - 1 }
+                        winLayoutWindow(ctx, win)
+                    } else {
+                        wDestroyWindow(hwnd)
+                    }
+                }
+            }
+            win.tabCtxOpen = false
+            wInvalidateRect(hwnd, c.null(), 0)
+            return 0
+        }
+        if win.settingsOpen && mx >= win.winW - 300 && my >= 40 {
+            dx = win.winW - 300
+            if my >= 84 && my < 110 && mx >= dx + 190 && mx < dx + 226 {
+                ctx.app.fontSize = clamp(ctx.app.fontSize - 1, 9, 32)
+                ctx.initFonts(ctx.app.fontSize)
+                ctx.app.persistPrefs()
+                winLayoutWindow(ctx, win)
+                wInvalidateRect(hwnd, c.null(), 0)
+                return 0
+            }
+            if my >= 84 && my < 110 && mx >= dx + 234 && mx < dx + 270 {
+                ctx.app.fontSize = clamp(ctx.app.fontSize + 1, 9, 32)
+                ctx.initFonts(ctx.app.fontSize)
+                ctx.app.persistPrefs()
+                winLayoutWindow(ctx, win)
+                wInvalidateRect(hwnd, c.null(), 0)
+                return 0
+            }
+            if my >= 172 {
+                ri = (my - 172) / 26
+                ti = win.settingsThemeScroll + ri
+                if ti >= 0 && ti < len(ctx.app.themes) {
+                    ctx.app.setThemeById(ctx.app.themes[ti].id)
+                    winSyncDwm(ctx, hwnd)
+                    wInvalidateRect(hwnd, c.null(), 0)
+                }
+                return 0
+            }
+            return 0
+        }
         if win.hoverPreviewPath != "" || win.hoverPreviewYtId != "" || win.hoverPreviewUrl != "" {
             ctrlClick = (wGetKeyState(17) & 32768) != 0
             openTarget = win.hoverPreviewUrl
@@ -1915,6 +2398,39 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             wInvalidateRect(hwnd, c.null(), 0)
             return 0
         }
+        # Focus clicked pane, handle OSC 8 Ctrl+Click, SGR mouse press, or start cell drag selection
+        to = win.activeTabObj()
+        if !isNil(to) && my >= 40 {
+            tb = expect(to, "tab")
+            for pi in range(len(tb.panes)) {
+                pp = tb.panes[pi]
+                if pp.inUse && mx >= pp.rectX && mx < pp.rectX + pp.rectW && my >= pp.rectY && my < pp.rectY + pp.rectH {
+                    tb.activePane = pi
+                    rowIdx = clamp((my - (pp.rectY + 8)) / ctx.cellH, 0, pp.vt.rows - 1)
+                    row = pp.vt.visibleRow(rowIdx)
+                    colIdx = clamp(colFromPixelX(row, pp.rectX + 10, ctx.cellW, ctx.cellH, mx), 0, pp.vt.cols - 1)
+                    if (wGetKeyState(17) & 32768) != 0 && colIdx < len(row) && row[colIdx].linkUrl != "" {
+                        opW = c.utf16("open")
+                        uW = c.utf16(row[colIdx].linkUrl)
+                        wShellExecuteW(c.null(), opW.ptr(), uW.ptr(), c.null(), c.null(), 1)
+                        return 0
+                    }
+                    if pp.vt.mouseMode > 0 && (wGetKeyState(16) & 32768) == 0 && pp.sid > 0 {
+                        ctx.app.pty.write(pp.sid, pp.vt.formatMouseReport(0, colIdx, rowIdx, false))
+                        return 0
+                    }
+                    pp.selActive = true
+                    pp.selDragging = true
+                    pp.selR0 = rowIdx
+                    pp.selC0 = colIdx
+                    pp.selR1 = rowIdx
+                    pp.selC1 = colIdx
+                    wSetCapture(hwnd)
+                    wInvalidateRect(hwnd, c.null(), 0)
+                    break
+                }
+            }
+        }
         return 0
     }
 
@@ -1933,25 +2449,115 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         }
         po = win.activePaneObj()
 
-        # Ctrl+Shift+C / Ctrl+Shift+V (never send SIGINT!), plus Ctrl+V when clipboard has image (CF_DIB)
+        if win.clipHistOpen {
+            nItems = min(8, len(ctx.app.clipHistory))
+            if vk == 27 { win.clipHistOpen = false; wInvalidateRect(hwnd, c.null(), 0); return 0 }
+            if vk == 38 && nItems > 0 { win.clipHistSel = (win.clipHistSel + nItems - 1) % nItems; wInvalidateRect(hwnd, c.null(), 0); return 0 }
+            if vk == 40 && nItems > 0 { win.clipHistSel = (win.clipHistSel + 1) % nItems; wInvalidateRect(hwnd, c.null(), 0); return 0 }
+            if vk == 13 && nItems > 0 && !isNil(po) {
+                p = expect(po, "pane")
+                txt = ctx.app.clipHistory[win.clipHistSel].text
+                win.clipHistOpen = false
+                if p.sid > 0 && txt != "" {
+                    if p.vt.bracketedPaste { ctx.app.pty.write(p.sid, "\x1b[200~" + txt + "\x1b[201~") }
+                    else { ctx.app.pty.write(p.sid, txt) }
+                }
+                wInvalidateRect(hwnd, c.null(), 0)
+                return 0
+            }
+            return 0
+        }
+        # Ctrl+Shift+C / Ctrl+Insert (copy selection or active line), Ctrl+Shift+V, Ctrl+V image
         if ctrl && !shift && vk == 86 && wIsClipboardFormatAvailable(8) != 0 && wIsClipboardFormatAvailable(13) == 0 {
             win.swallowNextCtrlChar = true
             if !isNil(po) { winPasteIntoPane(ctx, hwnd, expect(po, "pane")) }
             return 0
         }
-        if ctrl && shift && vk == 67 {
+        if (ctrl && shift && vk == 67) || (ctrl && !shift && vk == 45) {
             win.swallowNextCtrlChar = true
             if !isNil(po) {
                 p = expect(po, "pane")
-                txt = p.vt.visibleRowText(p.vt.curRow)
+                txt = p.selectedText()
+                if txt == "" { txt = p.vt.visibleRowText(p.vt.curRow) }
                 winClipboardWriteText(hwnd, txt)
                 ctx.app.recordClipHistory(txt)
+                p.clearSelection()
+                wInvalidateRect(hwnd, c.null(), 0)
             }
             return 0
         }
         if ctrl && shift && vk == 86 {
             win.swallowNextCtrlChar = true
             if !isNil(po) { winPasteIntoPane(ctx, hwnd, expect(po, "pane")) }
+            return 0
+        }
+        # Alt+Shift+V: Clipboard history picker
+        if alt && shift && vk == 86 {
+            win.clipHistOpen = !win.clipHistOpen
+            win.clipHistSel = 0
+            wInvalidateRect(hwnd, c.null(), 0)
+            return 0
+        }
+        # Ctrl+Shift+D (split right), Ctrl+Shift+E (split down), Ctrl+Shift+W (close pane)
+        if ctrl && shift && vk == 68 {
+            win.swallowNextCtrlChar = true
+            if ctx.app.splitActivePaneInWindow(win, 0) {
+                winLayoutWindow(ctx, win)
+                winEnsurePaneReaders(ctx, win)
+                wInvalidateRect(hwnd, c.null(), 0)
+            }
+            return 0
+        }
+        if ctrl && shift && vk == 69 {
+            win.swallowNextCtrlChar = true
+            if ctx.app.splitActivePaneInWindow(win, 1) {
+                winLayoutWindow(ctx, win)
+                winEnsurePaneReaders(ctx, win)
+                wInvalidateRect(hwnd, c.null(), 0)
+            }
+            return 0
+        }
+        if ctrl && shift && vk == 87 {
+            win.swallowNextCtrlChar = true
+            if ctx.app.closeActivePaneInWindow(win) {
+                winLayoutWindow(ctx, win)
+                wInvalidateRect(hwnd, c.null(), 0)
+            } else if len(win.tabs) > 1 {
+                win.tabs.remove(win.activeTab)
+                if win.activeTab >= len(win.tabs) { win.activeTab = len(win.tabs) - 1 }
+                winLayoutWindow(ctx, win)
+                wInvalidateRect(hwnd, c.null(), 0)
+            } else {
+                wDestroyWindow(hwnd)
+            }
+            return 0
+        }
+        # Ctrl+ / Ctrl- / Ctrl+0 font zoom
+        if ctrl && !alt && (vk == 187 || vk == 107) {
+            win.swallowNextCtrlChar = true
+            ctx.app.fontSize = clamp(ctx.app.fontSize + 1, 9, 32)
+            ctx.initFonts(ctx.app.fontSize)
+            ctx.app.persistPrefs()
+            winLayoutWindow(ctx, win)
+            wInvalidateRect(hwnd, c.null(), 0)
+            return 0
+        }
+        if ctrl && !alt && (vk == 189 || vk == 109) {
+            win.swallowNextCtrlChar = true
+            ctx.app.fontSize = clamp(ctx.app.fontSize - 1, 9, 32)
+            ctx.initFonts(ctx.app.fontSize)
+            ctx.app.persistPrefs()
+            winLayoutWindow(ctx, win)
+            wInvalidateRect(hwnd, c.null(), 0)
+            return 0
+        }
+        if ctrl && !alt && (vk == 48 || vk == 96) {
+            win.swallowNextCtrlChar = true
+            ctx.app.fontSize = 13
+            ctx.initFonts(ctx.app.fontSize)
+            ctx.app.persistPrefs()
+            winLayoutWindow(ctx, win)
+            wInvalidateRect(hwnd, c.null(), 0)
             return 0
         }
         # Ctrl+Shift+F (bottom history search) / Ctrl+F (search)
@@ -1983,8 +2589,13 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         # Alt+C / Alt+V clipboard
         if alt && !shift && vk == 67 {
             if !isNil(po) {
-                txt = expect(po, "pane").vt.visibleRowText(expect(po, "pane").vt.curRow)
+                p = expect(po, "pane")
+                txt = p.selectedText()
+                if txt == "" { txt = p.vt.visibleRowText(p.vt.curRow) }
                 winClipboardWriteText(hwnd, txt)
+                ctx.app.recordClipHistory(txt)
+                p.clearSelection()
+                wInvalidateRect(hwnd, c.null(), 0)
             }
             return 0
         }
@@ -2028,6 +2639,20 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             return 0
         }
         cp = wp & 65535
+        if win.renameTabIdx >= 0 && win.renameTabIdx < len(win.tabs) {
+            if cp == 27 { win.renameTabIdx = -1 }
+            else if cp == 13 {
+                nt = win.renameInput.buf.trim()
+                if nt != "" {
+                    win.tabs[win.renameTabIdx].title = nt
+                    win.tabs[win.renameTabIdx].customTitle = true
+                }
+                win.renameTabIdx = -1
+            } else if cp == 8 { win.renameInput.backspace() }
+            else if cp >= 32 { win.renameInput.insertText(encodeUtf8Cp(cp)) }
+            wInvalidateRect(hwnd, c.null(), 0)
+            return 0
+        }
         if win.searchOpen {
             if cp == 27 { win.searchOpen = false }
             else if cp == 8 { win.searchInput.backspace(); ctx.app.runSearch(win) }
@@ -2151,6 +2776,7 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
     # WM_DESTROY = 2
     if msg == 2 {
         wKillTimer(hwnd, 2)
+        wKillTimer(hwnd, 3)
         c.setGlobal(201, c.null())
         winFreeBackbuffer(win)
         wPostQuitMessage(0)

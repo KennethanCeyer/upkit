@@ -263,6 +263,7 @@ class TermCell {
     fg: int
     bg: int
     bold: bool
+    linkUrl: str
 
     func init(fg: int, bg: int) {
         this.ch = 32
@@ -273,6 +274,7 @@ class TermCell {
         this.fg = fg
         this.bg = bg
         this.bold = false
+        this.linkUrl = ""
     }
 
     func reset(fg: int, bg: int) -> nil {
@@ -284,6 +286,7 @@ class TermCell {
         this.fg = fg
         this.bg = bg
         this.bold = false
+        this.linkUrl = ""
     }
 
     func copyFrom(src: TermCell) -> nil {
@@ -295,6 +298,7 @@ class TermCell {
         this.fg = src.fg
         this.bg = src.bg
         this.bold = src.bold
+        this.linkUrl = src.linkUrl
     }
 
     func toUtf8() -> str {
@@ -342,6 +346,9 @@ class TermVt {
     savedMainCurRow: int
     syncUpdate: bool
     syncUpdateSinceMs: int
+    mouseMode: int
+    mouseSgr: bool
+    curLinkUrl: str
     cwd: str
 
     grid: list<list<TermCell>>
@@ -385,6 +392,9 @@ class TermVt {
         this.savedMainCurRow = 0
         this.syncUpdate = false
         this.syncUpdateSinceMs = 0
+        this.mouseMode = 0
+        this.mouseSgr = false
+        this.curLinkUrl = ""
         this.cwd = ""
         this.grid = list<list<TermCell>>()
         for r in range(r2) {
@@ -616,6 +626,60 @@ class TermVt {
         return "rgb:" + this.hex4Chan(r) + "/" + this.hex4Chan(g) + "/" + this.hex4Chan(b)
     }
 
+    func formatMouseReport(btn: int, col: int, row: int, isRelease: bool) -> str {
+        if this.mouseMode == 0 { return "" }
+        c1 = clamp(col, 0, this.cols - 1) + 1
+        r1 = clamp(row, 0, this.rows - 1) + 1
+        if this.mouseSgr {
+            suf = "M"
+            if isRelease { suf = "m" }
+            return "\x1b[<" + str(btn) + ";" + str(c1) + ";" + str(r1) + suf
+        }
+        # Legacy X10 encoding (coords up to 223)
+        cb = btn
+        if isRelease { cb = 3 }
+        if c1 > 223 { c1 = 223 }
+        if r1 > 223 { r1 = 223 }
+        return "\x1b[M" + chr(32 + cb) + chr(32 + c1) + chr(32 + r1)
+    }
+
+    func extractSelectionText(r0: int, c0: int, r1: int, c1: int) -> str {
+        sr0 = r0
+        sc0 = c0
+        sr1 = r1
+        sc1 = c1
+        if sr0 > sr1 || (sr0 == sr1 && sc0 > sc1) {
+            sr0 = r1
+            sc0 = c1
+            sr1 = r0
+            sc1 = c0
+        }
+        sr0 = clamp(sr0, 0, this.rows - 1)
+        sr1 = clamp(sr1, 0, this.rows - 1)
+        sb = StrBuf()
+        for r in range(sr0, sr1 + 1) {
+            row = this.visibleRow(r)
+            lo = 0
+            hi = len(row) - 1
+            if r == sr0 { lo = clamp(sc0, 0, len(row) - 1) }
+            if r == sr1 { hi = clamp(sc1, 0, len(row) - 1) }
+            lineBuf = StrBuf()
+            lastNonSpace = 0
+            for col in range(lo, hi + 1) {
+                cl = row[col]
+                if cl.width == 0 { continue }
+                u = cl.toUtf8()
+                lineBuf.append(u)
+                if cl.ch > 32 { lastNonSpace = lineBuf.len() }
+            }
+            ls = lineBuf.str()
+            if lastNonSpace < len(ls) { ls = ls.readN(0, lastNonSpace).toStr() }
+            if r > sr0 { sb.append("\n") }
+            sb.append(ls)
+        }
+        return sb.str()
+    }
+
     func isSyncUpdating() -> bool {
         if !this.syncUpdate { return false }
         if time.nowMs() - this.syncUpdateSinceMs > 60 {
@@ -724,6 +788,7 @@ class TermVt {
         cl.fg = fg
         cl.bg = bg
         cl.bold = this.curBold
+        cl.linkUrl = this.curLinkUrl
         this.lastCp = cp
         if w == 2 && this.curCol + 1 < this.cols {
             this.clearWidePair(this.curRow, this.curCol + 1)
@@ -734,6 +799,7 @@ class TermVt {
             sp.fg = fg
             sp.bg = bg
             sp.bold = this.curBold
+            sp.linkUrl = this.curLinkUrl
         }
         if this.curCol + w >= this.cols {
             this.wrapPending = true
@@ -848,15 +914,21 @@ class TermVt {
                 else if qm == 2004 { if this.bracketedPaste { st = 1 } else { st = 2 } }
                 else if qm == 2026 { if this.syncUpdate { st = 1 } else { st = 2 } }
                 else if qm == 1049 || qm == 1047 || qm == 47 { if this.inAltScreen { st = 1 } else { st = 2 } }
+                else if qm == 1000 || qm == 1002 || qm == 1003 { if this.mouseMode == qm { st = 1 } else { st = 2 } }
+                else if qm == 1006 { if this.mouseSgr { st = 1 } else { st = 2 } }
                 this.pendingReplies.append("\x1b[?" + str(qm) + ";" + str(st) + "$y")
                 return
             }
-            # DEC Private Modes: ?25h/l, ?2004h/l, ?2026h/l (sync output), ?1049/?1047/?47 (alt screen)
+            # DEC Private Modes: ?25h/l, ?1000/?1002/?1003/?1006 (SGR mouse), ?2004h/l, ?2026h/l, ?1049/?1047/?47
             if finalByte == 104 || finalByte == 108 {
                 en = finalByte == 104
                 for k in range(len(params)) {
                     m = params[k]
                     if m == 25 { this.showCursor = en }
+                    else if m == 1000 || m == 1002 || m == 1003 {
+                        if en { this.mouseMode = m }
+                        else if this.mouseMode == m { this.mouseMode = 0 }
+                    } else if m == 1006 { this.mouseSgr = en }
                     else if m == 2004 { this.bracketedPaste = en }
                     else if m == 2026 {
                         this.syncUpdate = en
@@ -1193,6 +1265,16 @@ class TermVt {
         } else if s == "11;?" {
             # OSC 11 background color query -> reply immediately so TUIs detect dark/light theme instantly
             this.pendingReplies.append("\x1b]11;" + this.formatOscRgb(this.defBg) + "\x1b\\")
+        } else if s.startsWith("8;") {
+            # OSC 8;<params>;<uri> hyperlinks
+            rest8 = s.readN(2, len(s) - 2).toStr()
+            sep2 = rest8.indexOf(";")
+            if sep2 >= 0 {
+                uri = rest8.readN(sep2 + 1, len(rest8) - (sep2 + 1)).toStr().trim()
+                this.curLinkUrl = uri
+            } else {
+                this.curLinkUrl = ""
+            }
         } else if s.startsWith("7;") {
             p = s.readN(2, len(s) - 2).toStr()
             if p.startsWith("file://") {
@@ -2748,6 +2830,35 @@ class TermPane {
         this.cachedScanGen = -1
     }
 
+    func clearSelection() -> nil {
+        this.selActive = false
+        this.selDragging = false
+    }
+
+    func isCellSelected(r: int, col: int) -> bool {
+        if !this.selActive { return false }
+        r0 = this.selR0
+        c0 = this.selC0
+        r1 = this.selR1
+        c1 = this.selC1
+        if r0 > r1 || (r0 == r1 && c0 > c1) {
+            r0 = this.selR1
+            c0 = this.selC1
+            r1 = this.selR0
+            c1 = this.selC0
+        }
+        if r < r0 || r > r1 { return false }
+        if r0 == r1 { return col >= c0 && col <= c1 }
+        if r == r0 { return col >= c0 }
+        if r == r1 { return col <= c1 }
+        return true
+    }
+
+    func selectedText() -> str {
+        if !this.selActive { return "" }
+        return this.vt.extractSelectionText(this.selR0, this.selC0, this.selR1, this.selC1)
+    }
+
     func clearImages() -> nil {
         for i in range(len(this.imgs)) {
             this.imgs[i].clear()
@@ -2957,6 +3068,10 @@ class TermWindow {
     shellMenuX: int
     shellMenuHover: int
     settingsOpen: bool
+    settingsThemeScroll: int
+    dpiScale: int
+    paintPending: bool
+    frameTimerActive: bool
     searchOpen: bool
     searchInput: TermTextInput
     searchHits: list<TermSearchHit>
@@ -3017,6 +3132,10 @@ class TermWindow {
         this.shellMenuX = 0
         this.shellMenuHover = -1
         this.settingsOpen = false
+        this.settingsThemeScroll = 0
+        this.dpiScale = 96
+        this.paintPending = false
+        this.frameTimerActive = false
         this.searchOpen = false
         this.searchInput = TermTextInput()
         this.searchHits = list<TermSearchHit>()
@@ -3406,6 +3525,84 @@ class TermAppState {
         win.tabs.push(tb)
         win.activeTab = tIdx
         return tIdx
+    }
+
+    func teardownPane(p: TermPane) -> nil {
+        p.clearImages()
+        if !p.readerCtl.isNull() { p.readerCtl.writeI32(0, 1) }
+        if p.sid > 0 {
+            this.pty.close(p.sid)
+            p.sid = -1
+        }
+        if !p.readerCtl.isNull() {
+            if p.readerThreadId != 0 {
+                c.joinThread(p.readerThreadId)
+                p.readerThreadId = 0
+            }
+            c.free(p.readerCtl)
+            p.readerCtl = c.null()
+        }
+        p.inUse = false
+    }
+
+    func splitActivePaneInWindow(win: TermWindow, axis: int) -> bool {
+        to = win.activeTabObj()
+        if isNil(to) { return false }
+        tb = expect(to, "tab")
+        p = this.createPaneForShell(this.defaultShell, 80, 24, false)
+        res = tb.splitPane(tb.activePane, axis, p)
+        if res < 0 {
+            this.teardownPane(p)
+            return false
+        }
+        return true
+    }
+
+    func closeActivePaneInWindow(win: TermWindow) -> bool {
+        to = win.activeTabObj()
+        if isNil(to) { return false }
+        tb = expect(to, "tab")
+        if tb.livePaneCount() <= 1 {
+            if len(win.tabs) > 1 {
+                for pi in range(len(tb.panes)) { this.teardownPane(tb.panes[pi]) }
+                win.tabs.remove(win.activeTab)
+                if win.activeTab >= len(win.tabs) { win.activeTab = len(win.tabs) - 1 }
+                return true
+            }
+            return false
+        }
+        idx = tb.activePane
+        if idx < 0 || idx >= len(tb.panes) || !tb.panes[idx].inUse { return false }
+        victim = tb.panes[idx]
+        tb.closePane(idx)
+        this.teardownPane(victim)
+        return true
+    }
+
+    func closeOtherTabs(win: TermWindow, keepIdx: int) -> nil {
+        if keepIdx < 0 || keepIdx >= len(win.tabs) { return }
+        i = len(win.tabs) - 1
+        while i >= 0 {
+            if i != keepIdx {
+                tb = win.tabs[i]
+                for pi in range(len(tb.panes)) { this.teardownPane(tb.panes[pi]) }
+                win.tabs.remove(i)
+            }
+            i -= 1
+        }
+        win.activeTab = 0
+    }
+
+    func closeTabsRight(win: TermWindow, fromIdx: int) -> nil {
+        if fromIdx < 0 || fromIdx >= len(win.tabs) { return }
+        i = len(win.tabs) - 1
+        while i > fromIdx {
+            tb = win.tabs[i]
+            for pi in range(len(tb.panes)) { this.teardownPane(tb.panes[pi]) }
+            win.tabs.remove(i)
+            i -= 1
+        }
+        if win.activeTab >= len(win.tabs) { win.activeTab = len(win.tabs) - 1 }
     }
 
     func runSearch(win: TermWindow) -> nil {

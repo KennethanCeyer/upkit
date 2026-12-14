@@ -8,7 +8,7 @@ import time
 import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, detectCodeRefOnRow, saveClipboardRgbaToTempPng, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle, cPopen, cPclose from native.term_state
 import tokenizeCodeLine, syntaxColor from native.syntax
 import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo from native.media_preview
-import GdkRect, GdkEventKey, GdkEventButton, GdkEventMotion, GdkEventScroll, lxGtkInitCheck, lxGtkEventsPending, lxGtkMainIterDo, lxGtkMain, lxGtkMainQuit, lxGtkWindowNew, lxGtkWindowSetTitle, lxGtkWindowSetDefSize, lxGtkWindowSetDecorated, lxGtkWindowIconify, lxGtkWindowMaximize, lxGtkWindowUnmaximize, lxGtkWindowIsMaximized, lxGtkWindowBeginMove, lxGtkWindowClose, lxGtkDrawingAreaNew, lxGtkContainerAdd, lxGtkSetCanFocus, lxGtkGrabFocus, lxGtkAddEvents, lxGtkQueueDraw, lxGtkDestroy, lxGtkGetWindow, lxGtkAllocW, lxGtkAllocH, lxGtkShowAll, lxGtkImNew, lxGtkImSetWin, lxGtkImFilterKey, lxGtkImFocusIn, lxGtkImFocusOut, lxGtkImSetCursor, lxGtkImGetPreedit, lxGtkImUsePreedit, lxGdkAtomIntern, lxGtkClipboardGet, lxGtkClipboardSetText, lxGtkClipboardWaitText, lxGtkClipboardWaitImage, lxGdkKeyvalToUnicode, lxGSignalConnect, lxGObjectUnref, lxGFree, lxGTimeoutAdd, lxCairoImgSurfCreate, lxCairoCreate, lxCairoDestroy, lxCairoSurfDestroy, lxCairoSurfWritePng, lxCairoSetRgba, lxCairoRect, lxCairoFill, lxCairoStroke, lxCairoLineWidth, lxCairoMoveTo, lxCairoLineTo, lxCairoNewPath, lxCairoClosePath, lxCairoArc, lxCairoSave, lxCairoRestore, lxCairoClip, lxCairoScale, lxCairoTranslate, lxCairoPaint, lxCairoSelectFont, lxCairoFontSize, lxCairoShowText, lxPangoCreateLayout, lxPangoShowLayout, lxPangoSetText, lxPangoSetFontDesc, lxPangoFontFromStr, lxPangoFontFree, lxPangoGetPixelSize, lxPixbufFromFile, lxPixbufWidth, lxPixbufHeight, lxPixbufRowstride, lxPixbufNChannels, lxPixbufHasAlpha, lxPixbufPixels, lxGdkCairoSetPixbuf, lxGUnixFdAdd, lxGSourceRemove, lxGIdleAdd, lxGtkWindowIsActive, lxCairoSetHex from native.linux_api
+import GdkRect, GdkEventKey, GdkEventButton, GdkEventMotion, GdkEventScroll, lxGtkInitCheck, lxGtkEventsPending, lxGtkMainIterDo, lxGtkMain, lxGtkMainQuit, lxGtkWindowNew, lxGtkWindowSetTitle, lxGtkWindowSetDefSize, lxGtkWindowSetDecorated, lxGtkWindowIconify, lxGtkWindowMaximize, lxGtkWindowUnmaximize, lxGtkWindowIsMaximized, lxGtkWindowBeginMove, lxGtkWindowClose, lxGtkDrawingAreaNew, lxGtkContainerAdd, lxGtkSetCanFocus, lxGtkGrabFocus, lxGtkAddEvents, lxGtkQueueDraw, lxGtkDestroy, lxGtkGetWindow, lxGtkAllocW, lxGtkAllocH, lxGtkShowAll, lxGtkImNew, lxGtkImSetWin, lxGtkImFilterKey, lxGtkImFocusIn, lxGtkImFocusOut, lxGtkImSetCursor, lxGtkImGetPreedit, lxGtkImUsePreedit, lxGdkAtomIntern, lxGtkClipboardGet, lxGtkClipboardSetText, lxGtkClipboardWaitText, lxGtkClipboardWaitImage, lxGdkKeyvalToUnicode, lxGSignalConnect, lxGObjectUnref, lxGFree, lxGTimeoutAdd, lxCairoImgSurfCreate, lxCairoCreate, lxCairoDestroy, lxCairoSurfDestroy, lxCairoSurfWritePng, lxCairoSetRgba, lxCairoRect, lxCairoFill, lxCairoStroke, lxCairoLineWidth, lxCairoLineCap, lxCairoLineJoin, lxCairoMoveTo, lxCairoLineTo, lxCairoNewPath, lxCairoClosePath, lxCairoArc, lxCairoSave, lxCairoRestore, lxCairoClip, lxCairoScale, lxCairoTranslate, lxCairoPaint, lxCairoSelectFont, lxCairoFontSize, lxCairoShowText, lxPangoCreateLayout, lxPangoShowLayout, lxPangoSetText, lxPangoSetFontDesc, lxPangoFontFromStr, lxPangoFontFree, lxPangoGetPixelSize, lxPixbufFromFile, lxPixbufWidth, lxPixbufHeight, lxPixbufRowstride, lxPixbufNChannels, lxPixbufHasAlpha, lxPixbufPixels, lxGdkCairoSetPixbuf, lxGUnixFdAdd, lxGSourceRemove, lxGIdleAdd, lxGtkWindowIsActive, lxCairoSetHex from native.linux_api
 
 class LxImgCacheEntry {
     filePath: str
@@ -158,6 +158,187 @@ func lxDrawLine(cr: Ptr, x1: int, y1: int, x2: int, y2: int, rgb: int, thick: fl
     lxCairoMoveTo(cr, float(x1) + 0.5, float(y1) + 0.5)
     lxCairoLineTo(cr, float(x2) + 0.5, float(y2) + 0.5)
     lxCairoStroke(cr)
+}
+
+# === Cairo Anti-Aliased Vector Icon Primitives (exact sub-pixel symmetry) ===
+
+func lxVecCloseX(cr: Ptr, cx: float, cy: float, half: float, rgb: int, thick: float) -> nil {
+    lxCairoSave(cr)
+    lxCairoSetHex(cr, rgb, 1.0)
+    lxCairoLineWidth(cr, thick)
+    lxCairoLineCap(cr, 1)
+    lxCairoMoveTo(cr, cx - half, cy - half)
+    lxCairoLineTo(cr, cx + half, cy + half)
+    lxCairoMoveTo(cr, cx + half, cy - half)
+    lxCairoLineTo(cr, cx - half, cy + half)
+    lxCairoStroke(cr)
+    lxCairoRestore(cr)
+}
+
+func lxVecPlus(cr: Ptr, cx: float, cy: float, half: float, rgb: int, thick: float) -> nil {
+    lxCairoSave(cr)
+    lxCairoSetHex(cr, rgb, 1.0)
+    lxCairoLineWidth(cr, thick)
+    lxCairoLineCap(cr, 1)
+    lxCairoMoveTo(cr, cx - half, cy)
+    lxCairoLineTo(cr, cx + half, cy)
+    lxCairoMoveTo(cr, cx, cy - half)
+    lxCairoLineTo(cr, cx, cy + half)
+    lxCairoStroke(cr)
+    lxCairoRestore(cr)
+}
+
+func lxVecDots(cr: Ptr, cx: float, cy: float, rgb: int) -> nil {
+    lxCairoSetHex(cr, rgb, 1.0)
+    pi2 = 6.283185307179586
+    lxCairoNewPath(cr)
+    lxCairoArc(cr, cx - 5.0, cy, 1.3, 0.0, pi2)
+    lxCairoFill(cr)
+    lxCairoNewPath(cr)
+    lxCairoArc(cr, cx, cy, 1.3, 0.0, pi2)
+    lxCairoFill(cr)
+    lxCairoNewPath(cr)
+    lxCairoArc(cr, cx + 5.0, cy, 1.3, 0.0, pi2)
+    lxCairoFill(cr)
+}
+
+func lxVecChevronDown(cr: Ptr, cx: float, cy: float, rgb: int) -> nil {
+    lxCairoSave(cr)
+    lxCairoSetHex(cr, rgb, 1.0)
+    lxCairoLineWidth(cr, 1.3)
+    lxCairoLineCap(cr, 1)
+    lxCairoLineJoin(cr, 1)
+    lxCairoMoveTo(cr, cx - 3.2, cy - 1.5)
+    lxCairoLineTo(cr, cx, cy + 1.8)
+    lxCairoLineTo(cr, cx + 3.2, cy - 1.5)
+    lxCairoStroke(cr)
+    lxCairoRestore(cr)
+}
+
+func lxVecCheckmark(cr: Ptr, cx: float, cy: float, rgb: int) -> nil {
+    lxCairoSave(cr)
+    lxCairoSetHex(cr, rgb, 1.0)
+    lxCairoLineWidth(cr, 1.5)
+    lxCairoLineCap(cr, 1)
+    lxCairoLineJoin(cr, 1)
+    lxCairoMoveTo(cr, cx - 4.0, cy + 0.2)
+    lxCairoLineTo(cr, cx - 1.2, cy + 3.2)
+    lxCairoLineTo(cr, cx + 4.4, cy - 3.0)
+    lxCairoStroke(cr)
+    lxCairoRestore(cr)
+}
+
+func lxVecMinimize(cr: Ptr, cx: float, cy: float, rgb: int) -> nil {
+    lxCairoSave(cr)
+    lxCairoSetHex(cr, rgb, 1.0)
+    lxCairoLineWidth(cr, 1.2)
+    lxCairoLineCap(cr, 1)
+    lxCairoMoveTo(cr, cx - 5.0, cy)
+    lxCairoLineTo(cr, cx + 5.0, cy)
+    lxCairoStroke(cr)
+    lxCairoRestore(cr)
+}
+
+func lxVecMaximize(cr: Ptr, cx: float, cy: float, maximized: bool, rgb: int) -> nil {
+    lxCairoSave(cr)
+    lxCairoSetHex(cr, rgb, 1.0)
+    lxCairoLineWidth(cr, 1.0)
+    x0 = float(int(cx) - 5) + 0.5
+    y0 = float(int(cy) - 5) + 0.5
+    if maximized {
+        lxCairoRect(cr, x0, y0 + 2.0, 7.0, 7.0)
+        lxCairoStroke(cr)
+        lxCairoMoveTo(cr, x0 + 2.0, y0)
+        lxCairoLineTo(cr, x0 + 9.0, y0)
+        lxCairoLineTo(cr, x0 + 9.0, y0 + 7.0)
+        lxCairoStroke(cr)
+    } else {
+        lxCairoRect(cr, x0, y0, 9.0, 9.0)
+        lxCairoStroke(cr)
+    }
+    lxCairoRestore(cr)
+}
+
+func lxVecCircleFill(cr: Ptr, cx: float, cy: float, rad: float, rgb: int) -> nil {
+    lxCairoSetHex(cr, rgb, 1.0)
+    lxCairoNewPath(cr)
+    lxCairoArc(cr, cx, cy, rad, 0.0, 6.283185307179586)
+    lxCairoFill(cr)
+}
+
+func lxVecShellIcon(cr: Ptr, x: float, y: float, sz: float, iconKind: int, fgRgb: int) -> nil {
+    if iconKind == 1 {
+        # Crisp 4-pane Windows logo (#00A4EF)
+        lxCairoSetHex(cr, 0x00A4EF, 1.0)
+        gap = 1.6
+        p = (sz - gap) * 0.5
+        lxCairoRect(cr, x, y, p, p)
+        lxCairoRect(cr, x + p + gap, y, p, p)
+        lxCairoRect(cr, x, y + p + gap, p, p)
+        lxCairoRect(cr, x + p + gap, y + p + gap, p, p)
+        lxCairoFill(cr)
+        return
+    }
+    if iconKind == 2 {
+        # Authentic Ubuntu Circle of Friends (#E95420 badge + white ring + 3 symmetric 120-deg nodes)
+        pi2 = 6.283185307179586
+        cx = x + sz * 0.5
+        cy = y + sz * 0.5
+        lxCairoSave(cr)
+        lxCairoSetHex(cr, 0xE95420, 1.0)
+        lxCairoNewPath(cr)
+        lxCairoArc(cr, cx, cy, sz * 0.5, 0.0, pi2)
+        lxCairoFill(cr)
+        ringR = sz * 0.25
+        lxCairoSetHex(cr, 0xFFFFFF, 1.0)
+        lxCairoLineWidth(cr, sz * 0.11)
+        lxCairoNewPath(cr)
+        lxCairoArc(cr, cx, cy, ringR, 0.0, pi2)
+        lxCairoStroke(cr)
+        haloR = sz * 0.155
+        dotR = sz * 0.095
+        dx1 = -ringR
+        dy1 = 0.0
+        dx2 = ringR * 0.5
+        dy2 = -ringR * 0.866
+        dx3 = ringR * 0.5
+        dy3 = ringR * 0.866
+        lxCairoSetHex(cr, 0xE95420, 1.0)
+        lxCairoNewPath(cr)
+        lxCairoArc(cr, cx + dx1, cy + dy1, haloR, 0.0, pi2)
+        lxCairoFill(cr)
+        lxCairoNewPath(cr)
+        lxCairoArc(cr, cx + dx2, cy + dy2, haloR, 0.0, pi2)
+        lxCairoFill(cr)
+        lxCairoNewPath(cr)
+        lxCairoArc(cr, cx + dx3, cy + dy3, haloR, 0.0, pi2)
+        lxCairoFill(cr)
+        lxCairoSetHex(cr, 0xFFFFFF, 1.0)
+        lxCairoNewPath(cr)
+        lxCairoArc(cr, cx + dx1, cy + dy1, dotR, 0.0, pi2)
+        lxCairoFill(cr)
+        lxCairoNewPath(cr)
+        lxCairoArc(cr, cx + dx2, cy + dy2, dotR, 0.0, pi2)
+        lxCairoFill(cr)
+        lxCairoNewPath(cr)
+        lxCairoArc(cr, cx + dx3, cy + dy3, dotR, 0.0, pi2)
+        lxCairoFill(cr)
+        lxCairoRestore(cr)
+        return
+    }
+    # Generic / POSIX terminal >_ vector prompt glyph
+    lxCairoSave(cr)
+    lxCairoSetHex(cr, fgRgb, 1.0)
+    lxCairoLineWidth(cr, 1.45)
+    lxCairoLineCap(cr, 1)
+    lxCairoLineJoin(cr, 1)
+    lxCairoMoveTo(cr, x + sz * 0.14, y + sz * 0.24)
+    lxCairoLineTo(cr, x + sz * 0.46, y + sz * 0.50)
+    lxCairoLineTo(cr, x + sz * 0.14, y + sz * 0.76)
+    lxCairoMoveTo(cr, x + sz * 0.54, y + sz * 0.76)
+    lxCairoLineTo(cr, x + sz * 0.88, y + sz * 0.76)
+    lxCairoStroke(cr)
+    lxCairoRestore(cr)
 }
 
 func lxDrawText(ctx: LxGuiCtx, cr: Ptr, fontDesc: Ptr, text: str, x: int, y: int, rgb: int) -> nil {
@@ -331,22 +512,22 @@ func lxHitTitlebarZone(win: TermWindow, x: int, y: int) -> int {
     if x >= w - 160 { return 3 }
     tx = 12
     visTabs = len(win.tabs)
-    tw = 160
-    avail = w - 250
+    tw = 168
+    avail = w - 260
     if visTabs > 0 && visTabs * tw > avail {
         tw = avail / visTabs
-        if tw < 96 { tw = 96 }
+        if tw < 104 { tw = 104 }
     }
     for i in range(visTabs) {
-        if tx + tw > w - 200 { break }
+        if tx + tw > w - 210 { break }
         if x >= tx && x < tx + tw {
-            if x >= tx + tw - 24 { return 2000 + i }
+            if x >= tx + tw - 26 { return 2000 + i }
             return 1000 + i
         }
         tx += tw + 4
     }
     if x >= tx && x < tx + 28 { return 1 }
-    if x >= tx + 30 && x < tx + 60 { return 2 }
+    if x >= tx + 30 && x < tx + 68 { return 2 }
     return 0
 }
 
@@ -379,51 +560,69 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
     lxFillBox(cr, 0, 0, w, 40, t.bgSubtle)
     lxDrawLine(cr, 0, 39, w, 39, t.bgElevated, 1.0)
 
-    # Tabs in native CSD titlebar
+    # Tabs in native CSD titlebar with crisp Cairo vector icons
     tx = 12
     visTabs = len(win.tabs)
-    tw = 160
-    avail = w - 250
+    tw = 168
+    avail = w - 260
     if visTabs > 0 && visTabs * tw > avail {
         tw = avail / visTabs
-        if tw < 96 { tw = 96 }
+        if tw < 104 { tw = 104 }
     }
     for i in range(visTabs) {
-        if tx + tw > w - 200 { break }
+        if tx + tw > w - 210 { break }
         tb = win.tabs[i]
         isAct = i == win.activeTab
         bg = t.bgSubtle
         if isAct { bg = t.termBg } else if win.hoverZone == 1000 + i { bg = t.bgElevated }
         lxFillBox(cr, tx, 6, tw, 34, bg)
         if isAct { lxFillBox(cr, tx, 6, tw, 2, t.textPrimary) }
-        lbl = tb.title
-        if win.altHeld && i < 9 { lbl = "[" + str(i + 1) + "] " + lbl }
         fg = t.textSecondary
         if isAct { fg = t.textPrimary }
-        lxDrawText(ctx, cr, ctx.pangoUi, lbl, tx + 10, 13, fg)
-        lxDrawText(ctx, cr, ctx.pangoUiSm, "x", tx + tw - 18, 14, t.textSecondary)
+        lxVecShellIcon(cr, float(tx + 10), 16.5, 13.0, tb.iconKind, fg)
+        lbl = tb.title
+        if win.altHeld && i < 9 { lbl = "[" + str(i + 1) + "] " + lbl }
+        lxCairoSave(cr)
+        lxCairoRect(cr, float(tx + 28), 6.0, float(tw - 54), 34.0)
+        lxCairoClip(cr)
+        lxDrawText(ctx, cr, ctx.pangoUi, lbl, tx + 29, 13, fg)
+        lxCairoRestore(cr)
+        xCx = float(tx + tw - 14)
+        xCy = 23.0
+        xFg = t.textSecondary
+        if win.hoverZone == 2000 + i {
+            lxVecCircleFill(cr, xCx, xCy, 8.5, t.bgElevated)
+            xFg = t.textPrimary
+        }
+        lxVecCloseX(cr, xCx, xCy, 3.2, xFg, 1.25)
         tx += tw + 4
     }
 
     # '+' and shell dropdown button
     if win.hoverZone == 1 { lxFillBox(cr, tx, 8, 28, 26, t.bgElevated) }
-    lxDrawText(ctx, cr, ctx.pangoUi, "+", tx + 9, 12, t.textPrimary)
-    if win.hoverZone == 2 || win.shellMenuOpen { lxFillBox(cr, tx + 30, 8, 30, 26, t.bgElevated) }
-    lxDrawText(ctx, cr, ctx.pangoUiSm, "v", tx + 41, 14, t.textSecondary)
+    lxVecPlus(cr, float(tx) + 14.0, 21.0, 4.5, t.textPrimary, 1.35)
+    if win.hoverZone == 2 || win.shellMenuOpen { lxFillBox(cr, tx + 30, 8, 38, 26, t.bgElevated) }
+    shIk = 0
+    if ctx.app.defaultShell >= 0 && ctx.app.defaultShell < len(ctx.app.shells) {
+        shIk = ctx.app.shells[ctx.app.defaultShell].iconKind
+    }
+    lxVecShellIcon(cr, float(tx + 36), 14.0, 14.0, shIk, t.textPrimary)
+    lxVecChevronDown(cr, float(tx + 59), 21.0, t.textSecondary)
 
-    # '...' settings and window controls
+    # '...' settings and window controls (exact sub-pixel symmetry)
     if win.hoverZone == 3 || win.settingsOpen { lxFillBox(cr, w - 160, 8, 30, 26, t.bgElevated) }
-    lxDrawText(ctx, cr, ctx.pangoUi, "...", w - 152, 10, t.textSecondary)
+    lxVecDots(cr, float(w - 145), 21.0, t.textSecondary)
     if win.hoverZone == 7 { lxFillBox(cr, w - 126, 0, 42, 39, t.bgElevated) }
-    lxDrawLine(cr, w - 110, 20, w - 100, 20, t.textPrimary, 1.0)
+    lxVecMinimize(cr, float(w - 105), 19.5, t.textPrimary)
     if win.hoverZone == 8 { lxFillBox(cr, w - 84, 0, 42, 39, t.bgElevated) }
-    lxCairoSetHex(cr, t.textPrimary, 1.0)
-    lxCairoLineWidth(cr, 1.0)
-    lxCairoRect(cr, float(w - 68) + 0.5, 14.5, 10.0, 10.0)
-    lxCairoStroke(cr)
-    if win.hoverZone == 9 { lxFillBox(cr, w - 42, 0, 42, 39, 0xC42B1C) }
-    lxDrawLine(cr, w - 26, 15, w - 16, 25, t.textPrimary, 1.0)
-    lxDrawLine(cr, w - 16, 15, w - 26, 25, t.textPrimary, 1.0)
+    isMaxWin = !win.handle.isNull() && lxGtkWindowIsMaximized(win.handle) != 0
+    lxVecMaximize(cr, float(w - 63), 19.5, isMaxWin, t.textPrimary)
+    clsFg = t.textPrimary
+    if win.hoverZone == 9 {
+        lxFillBox(cr, w - 42, 0, 42, 39, 0xC42B1C)
+        clsFg = 0xFFFFFF
+    }
+    lxVecCloseX(cr, float(w - 21), 19.5, 4.5, clsFg, 1.35)
 
     # Panes
     tOpt = win.activeTabObj()
@@ -462,7 +661,9 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
                     }
                 }
 
-                # Pass 1: Run-length batched non-default background fills
+                # Pass 1: Run-length batched non-default background & selection highlight fills
+                selBg = 0x264F78
+                if !t.isDark { selBg = 0xBFDBFE }
                 bgRunOn = false
                 bgRunX = 0
                 bgRunW = 0
@@ -475,19 +676,24 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
                     if hasSw { cx = lay.colX[col] }
                     if cx + cw > p.rectX + p.rectW { break }
                     cellW = cw * cl.width
-                    if cl.bg != t.termBg {
-                        if bgRunOn && cl.bg == bgRunCol && cx == bgRunX + bgRunW {
+                    effBg = cl.bg
+                    if p.isCellSelected(r, col) { effBg = selBg }
+                    if effBg != t.termBg {
+                        if bgRunOn && effBg == bgRunCol && cx == bgRunX + bgRunW {
                             bgRunW += cellW
                         } else {
                             if bgRunOn { lxFillBox(cr, bgRunX, ry, bgRunW, ch, bgRunCol) }
                             bgRunOn = true
                             bgRunX = cx
                             bgRunW = cellW
-                            bgRunCol = cl.bg
+                            bgRunCol = effBg
                         }
                     } else if bgRunOn {
                         lxFillBox(cr, bgRunX, ry, bgRunW, ch, bgRunCol)
                         bgRunOn = false
+                    }
+                    if cl.linkUrl != "" {
+                        lxDrawLine(cr, cx, ry + ch - 2, cx + cellW, ry + ch - 2, 0x60A5FA, 1.0)
                     }
                 }
                 if bgRunOn { lxFillBox(cr, bgRunX, ry, bgRunW, ch, bgRunCol) }
@@ -939,9 +1145,9 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
         }
     }
 
-    # Shell menu
+    # Shell menu with crisp vector icons + default checkmark
     if win.shellMenuOpen {
-        mw = 236
+        mw = 248
         mh = 26 + len(ctx.app.shells) * 32 + 8
         mx = clamp(win.shellMenuX, 8, max(8, w - mw - 8))
         my = 43
@@ -950,9 +1156,12 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
         for i in range(len(ctx.app.shells)) {
             iy = my + 30 + i * 32
             if i == win.shellMenuHover { lxFillBox(cr, mx + 4, iy, mw - 8, 28, t.bgElevated) }
-            mark = "  "
-            if i == ctx.app.defaultShell { mark = "* " }
-            lxDrawText(ctx, cr, ctx.pangoUi, mark + ctx.app.shells[i].name, mx + 12, iy + 5, t.textPrimary)
+            sh = ctx.app.shells[i]
+            lxVecShellIcon(cr, float(mx + 12), float(iy + 7), 14.0, sh.iconKind, t.textPrimary)
+            lxDrawText(ctx, cr, ctx.pangoUi, sh.name, mx + 34, iy + 5, t.textPrimary)
+            if i == ctx.app.defaultShell {
+                lxVecCheckmark(cr, float(mx + mw - 18), float(iy + 14), t.textPrimary)
+            }
         }
     }
 
@@ -987,6 +1196,88 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
             lxDrawText(ctx, cr, ctx.pangoMono, it, 18, rowY + 4, t.textPrimary)
             rowY += 26
             shown += 1
+        }
+    }
+
+    # Interactive Settings drawer ('...') with 88-theme selector & font zoom
+    if win.settingsOpen {
+        dw = 300
+        dx = w - dw
+        lxFillBox(cr, dx, 40, dw, h - 40, t.bgSubtle)
+        lxDrawLine(cr, dx, 40, dx, h, t.bgElevated, 1.0)
+        lxDrawText(ctx, cr, ctx.pangoMonoBold, "Settings", dx + 16, 54, t.textPrimary)
+        lxDrawText(ctx, cr, ctx.pangoUiSm, "Font: Menlo " + str(ctx.app.fontSize) + "pt", dx + 16, 88, t.textSecondary)
+        lxFillBox(cr, dx + 190, 84, 36, 22, t.bgElevated)
+        lxDrawText(ctx, cr, ctx.pangoMonoBold, "-", dx + 204, 87, t.textPrimary)
+        lxFillBox(cr, dx + 234, 84, 36, 22, t.bgElevated)
+        lxDrawText(ctx, cr, ctx.pangoMonoBold, "+", dx + 248, 87, t.textPrimary)
+        lxDrawText(ctx, cr, ctx.pangoUiSm, "Default Shell: " + ctx.app.getDefaultShellId(), dx + 16, 118, t.textSecondary)
+        lxDrawText(ctx, cr, ctx.pangoUiSm, "Themes (" + str(len(ctx.app.themes)) + ")  [scroll & click]", dx + 16, 146, t.textSecondary)
+        visRows = max(1, (h - 178) / 26)
+        maxSc = max(0, len(ctx.app.themes) - visRows)
+        if win.settingsThemeScroll > maxSc { win.settingsThemeScroll = maxSc }
+        if win.settingsThemeScroll < 0 { win.settingsThemeScroll = 0 }
+        for ri in range(visRows) {
+            ti = win.settingsThemeScroll + ri
+            if ti >= len(ctx.app.themes) { break }
+            th = ctx.app.themes[ti]
+            iy = 172 + ri * 26
+            if ti == ctx.app.activeTheme { lxFillBox(cr, dx + 10, iy, dw - 20, 24, t.bgActive) }
+            lxFillBox(cr, dx + 16, iy + 5, 14, 14, th.bgCanvas)
+            lxFillBox(cr, dx + 32, iy + 5, 14, 14, th.textPrimary)
+            lbl = th.name
+            if ti == ctx.app.activeTheme { lbl = "* " + lbl }
+            lxDrawText(ctx, cr, ctx.pangoUiSm, lbl, dx + 54, iy + 5, t.textPrimary)
+        }
+    }
+
+    # Tab right-click context menu
+    if win.tabCtxOpen {
+        mw = 188
+        mh = 124
+        mx = clamp(win.tabCtxX, 8, max(8, w - mw - 8))
+        my = clamp(win.tabCtxY, 42, max(42, h - mh - 8))
+        lxFillBox(cr, mx, my, mw, mh, t.bgSubtle)
+        bcol = 0x3F3F46
+        if !t.isDark { bcol = 0xD4D4D8 }
+        lxDrawRoundBorder(cr, mx, my, mw, mh, 6.0, bcol)
+        items = ["Rename Tab", "Close Other Tabs", "Close Tabs to Right", "Close Tab"]
+        for ci in range(4) {
+            iy = my + 6 + ci * 28
+            lxDrawText(ctx, cr, ctx.pangoUiSm, items[ci], mx + 12, iy + 5, t.textPrimary)
+        }
+    }
+
+    # Inline tab rename box
+    if win.renameTabIdx >= 0 && win.renameTabIdx < len(win.tabs) {
+        rx = clamp(12 + win.renameTabIdx * 170, 8, max(8, w - 220))
+        lxFillBox(cr, rx, 6, 200, 28, t.bgActive)
+        lxDrawRoundBorder(cr, rx, 6, 200, 28, 4.0, 0x3B82F6)
+        lxDrawText(ctx, cr, ctx.pangoUi, win.renameInput.buf + "|", rx + 8, 12, t.textPrimary)
+    }
+
+    # Clipboard History Picker (Alt+Shift+V)
+    if win.clipHistOpen {
+        cwP = min(520, w - 40)
+        nItems = min(8, len(ctx.app.clipHistory))
+        chP = 42 + max(1, nItems) * 28
+        cxP = (w - cwP) / 2
+        cyP = 64
+        lxFillBox(cr, cxP, cyP, cwP, chP, t.bgSubtle)
+        bcol = 0x3F3F46
+        if !t.isDark { bcol = 0xD4D4D8 }
+        lxDrawRoundBorder(cr, cxP, cyP, cwP, chP, 6.0, bcol)
+        lxDrawText(ctx, cr, ctx.pangoMonoBold, "Clipboard History  [Up/Down/Enter, Esc]", cxP + 12, cyP + 10, t.textSecondary)
+        if nItems == 0 {
+            lxDrawText(ctx, cr, ctx.pangoUiSm, "(empty)", cxP + 12, cyP + 40, t.textSecondary)
+        } else {
+            for ci in range(nItems) {
+                iy = cyP + 36 + ci * 28
+                if ci == win.clipHistSel { lxFillBox(cr, cxP + 6, iy, cwP - 12, 26, t.bgActive) }
+                oneLine = ctx.app.clipHistory[ci].text.replace("\n", " ").replace("\r", "")
+                if len(oneLine) > 64 { oneLine = oneLine.readN(0, 61).toStr() + "..." }
+                lxDrawText(ctx, cr, ctx.pangoMono, oneLine, cxP + 12, iy + 5, t.textPrimary)
+            }
         }
     }
 
@@ -1172,6 +1463,22 @@ func lxOnMotion(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
     po = win.activePaneObj()
     if !isNil(po) && my >= 40 && !win.lightboxOpen {
         p = expect(po, "pane")
+        if p.selDragging {
+            rowIdx = clamp((my - (p.rectY + 8)) / ctx.cellH, 0, p.vt.rows - 1)
+            row = p.vt.visibleRow(rowIdx)
+            colIdx = clamp(colFromPixelX(row, p.rectX + 10, ctx.cellW, ctx.cellH, mx), 0, p.vt.cols - 1)
+            p.selR1 = rowIdx
+            p.selC1 = colIdx
+            lxGtkQueueDraw(widget)
+            return 1
+        }
+        if p.vt.mouseMode >= 1002 && (ev.state & 256) != 0 && (ev.state & 1) == 0 && p.sid > 0 {
+            rowIdx = clamp((my - (p.rectY + 8)) / ctx.cellH, 0, p.vt.rows - 1)
+            row = p.vt.visibleRow(rowIdx)
+            colIdx = clamp(colFromPixelX(row, p.rectX + 10, ctx.cellW, ctx.cellH, mx), 0, p.vt.cols - 1)
+            ctx.app.pty.write(p.sid, p.vt.formatMouseReport(32, colIdx, rowIdx, false))
+            return 1
+        }
         hitThumb = false
         for ti in range(len(p.thumbHits)) {
             th = p.thumbHits[ti]
@@ -1312,6 +1619,114 @@ func lxOnButton(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         }
         return 1
     }
+    if win.tabCtxOpen {
+        mw = 188
+        mx0 = clamp(win.tabCtxX, 8, max(8, win.winW - mw - 8))
+        my0 = clamp(win.tabCtxY, 42, max(42, win.winH - 132))
+        if mx >= mx0 && mx < mx0 + mw && my >= my0 + 6 && my < my0 + 118 {
+            act = (my - (my0 + 6)) / 28
+            tidx = win.tabCtxIdx
+            if act == 0 && tidx >= 0 && tidx < len(win.tabs) {
+                win.renameTabIdx = tidx
+                win.renameInput.setText(win.tabs[tidx].title)
+            } else if act == 1 {
+                ctx.app.closeOtherTabs(win, tidx)
+                lxLayoutWindow(ctx, win)
+            } else if act == 2 {
+                ctx.app.closeTabsRight(win, tidx)
+                lxLayoutWindow(ctx, win)
+            } else if act == 3 && tidx >= 0 && tidx < len(win.tabs) {
+                if len(win.tabs) > 1 {
+                    tb = win.tabs[tidx]
+                    for pi in range(len(tb.panes)) {
+                        if tb.panes[pi].lxWatchId > 0 { lxGSourceRemove(tb.panes[pi].lxWatchId); tb.panes[pi].lxWatchId = 0 }
+                        ctx.app.teardownPane(tb.panes[pi])
+                    }
+                    win.tabs.remove(tidx)
+                    if win.activeTab >= len(win.tabs) { win.activeTab = len(win.tabs) - 1 }
+                    lxLayoutWindow(ctx, win)
+                } else {
+                    lxGtkWindowClose(win.handle)
+                }
+            }
+        }
+        win.tabCtxOpen = false
+        lxGtkQueueDraw(widget)
+        return 1
+    }
+    # Right-click (button 3) on tab -> context menu; on terminal -> copy selection or paste
+    if ev.button == 3 {
+        z3 = lxHitTitlebarZone(win, mx, my)
+        if z3 >= 1000 && z3 < 1000 + len(win.tabs) {
+            win.tabCtxOpen = true
+            win.tabCtxIdx = z3 - 1000
+            win.tabCtxX = mx
+            win.tabCtxY = my
+            lxGtkQueueDraw(widget)
+            return 1
+        }
+        po3 = win.activePaneObj()
+        if !isNil(po3) && my >= 40 {
+            p3 = expect(po3, "pane")
+            if p3.selActive {
+                txt = p3.selectedText()
+                if txt != "" {
+                    lxClipboardCopy(txt)
+                    ctx.app.recordClipHistory(txt)
+                }
+                p3.clearSelection()
+                lxGtkQueueDraw(widget)
+            } else {
+                txt = lxClipboardPaste()
+                if txt != "" && p3.sid > 0 {
+                    ctx.app.recordClipHistory(txt)
+                    if p3.vt.bracketedPaste { ctx.app.pty.write(p3.sid, "\x1b[200~" + txt + "\x1b[201~") }
+                    else { ctx.app.pty.write(p3.sid, txt) }
+                }
+            }
+        }
+        return 1
+    }
+    # Double-click on tab (GDK_2BUTTON_PRESS = 5) -> inline rename
+    if ev.evType == 5 {
+        zd = lxHitTitlebarZone(win, mx, my)
+        if zd >= 1000 && zd < 1000 + len(win.tabs) {
+            ti = zd - 1000
+            win.renameTabIdx = ti
+            win.renameInput.setText(win.tabs[ti].title)
+            lxGtkQueueDraw(widget)
+            return 1
+        }
+    }
+    if win.settingsOpen && mx >= win.winW - 300 && my >= 40 {
+        dx = win.winW - 300
+        if my >= 82 && my < 108 && mx >= dx + 190 && mx < dx + 226 {
+            ctx.app.fontSize = clamp(ctx.app.fontSize - 1, 9, 32)
+            ctx.initFonts(ctx.app.fontSize)
+            ctx.app.persistPrefs()
+            lxLayoutWindow(ctx, win)
+            lxGtkQueueDraw(widget)
+            return 1
+        }
+        if my >= 82 && my < 108 && mx >= dx + 234 && mx < dx + 270 {
+            ctx.app.fontSize = clamp(ctx.app.fontSize + 1, 9, 32)
+            ctx.initFonts(ctx.app.fontSize)
+            ctx.app.persistPrefs()
+            lxLayoutWindow(ctx, win)
+            lxGtkQueueDraw(widget)
+            return 1
+        }
+        if my >= 172 {
+            ri = (my - 172) / 26
+            ti = win.settingsThemeScroll + ri
+            if ti >= 0 && ti < len(ctx.app.themes) {
+                ctx.app.setThemeById(ctx.app.themes[ti].id)
+                lxGtkQueueDraw(widget)
+            }
+            return 1
+        }
+        return 1
+    }
     if win.hoverPreviewPath != "" || win.hoverPreviewYtId != "" || win.hoverPreviewUrl != "" {
         ctrlClick = (ev.state & 4) != 0
         openTarget = win.hoverPreviewUrl
@@ -1338,6 +1753,66 @@ func lxOnButton(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         lxGtkQueueDraw(widget)
         return 1
     }
+    # Focus clicked pane, OSC 8 Ctrl+Click, SGR mouse press, or start drag selection
+    to = win.activeTabObj()
+    if !isNil(to) && my >= 40 {
+        tb = expect(to, "tab")
+        for pi in range(len(tb.panes)) {
+            pp = tb.panes[pi]
+            if pp.inUse && mx >= pp.rectX && mx < pp.rectX + pp.rectW && my >= pp.rectY && my < pp.rectY + pp.rectH {
+                tb.activePane = pi
+                rowIdx = clamp((my - (pp.rectY + 8)) / ctx.cellH, 0, pp.vt.rows - 1)
+                row = pp.vt.visibleRow(rowIdx)
+                colIdx = clamp(colFromPixelX(row, pp.rectX + 10, ctx.cellW, ctx.cellH, mx), 0, pp.vt.cols - 1)
+                if (ev.state & 4) != 0 && colIdx < len(row) && row[colIdx].linkUrl != "" {
+                    fp = cPopen("xdg-open '" + row[colIdx].linkUrl + "' >/dev/null 2>&1 &", "r")
+                    if !fp.isNull() { cPclose(fp) }
+                    return 1
+                }
+                if pp.vt.mouseMode > 0 && (ev.state & 1) == 0 && pp.sid > 0 {
+                    ctx.app.pty.write(pp.sid, pp.vt.formatMouseReport(0, colIdx, rowIdx, false))
+                    return 1
+                }
+                pp.selActive = true
+                pp.selDragging = true
+                pp.selR0 = rowIdx
+                pp.selC0 = colIdx
+                pp.selR1 = rowIdx
+                pp.selC1 = colIdx
+                lxGtkQueueDraw(widget)
+                break
+            }
+        }
+    }
+    return 0
+}
+
+@c.callback
+func lxOnButtonRelease(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
+    if userData.isNull() || evPtr.isNull() { return 0 }
+    ctx = c.fromHandle<LxGuiCtx>(userData)
+    if len(ctx.app.windows) == 0 { return 0 }
+    win = ctx.app.windows[0]
+    ev = c.load<GdkEventButton>(evPtr)
+    mx = int(ev.x)
+    my = int(ev.y)
+    po = win.activePaneObj()
+    if !isNil(po) {
+        p = expect(po, "pane")
+        if p.selDragging {
+            p.selDragging = false
+            if p.selR0 == p.selR1 && p.selC0 == p.selC1 { p.selActive = false }
+            lxGtkQueueDraw(widget)
+            return 1
+        }
+        if p.vt.mouseMode > 0 && (ev.state & 1) == 0 && p.sid > 0 && my >= 40 {
+            rowIdx = clamp((my - (p.rectY + 8)) / ctx.cellH, 0, p.vt.rows - 1)
+            row = p.vt.visibleRow(rowIdx)
+            colIdx = clamp(colFromPixelX(row, p.rectX + 10, ctx.cellW, ctx.cellH, mx), 0, p.vt.cols - 1)
+            ctx.app.pty.write(p.sid, p.vt.formatMouseReport(0, colIdx, rowIdx, true))
+            return 1
+        }
+    }
     return 0
 }
 
@@ -1356,9 +1831,23 @@ func lxOnScroll(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         lxGtkQueueDraw(widget)
         return 1
     }
+    if win.settingsOpen {
+        if ev.direction == 0 || ev.deltaY < 0.0 { win.settingsThemeScroll = max(0, win.settingsThemeScroll - 3) }
+        else { win.settingsThemeScroll += 3 }
+        lxGtkQueueDraw(widget)
+        return 1
+    }
     po = win.activePaneObj()
     if !isNil(po) {
         p = expect(po, "pane")
+        if p.vt.mouseMode > 0 && (ev.state & 1) == 0 && p.sid > 0 {
+            btn = 65
+            if ev.direction == 0 || ev.deltaY < 0.0 { btn = 64 }
+            rowIdx = clamp((win.hoverMouseY - (p.rectY + 8)) / ctx.cellH, 0, p.vt.rows - 1)
+            colIdx = clamp((win.hoverMouseX - (p.rectX + 10)) / ctx.cellW, 0, p.vt.cols - 1)
+            ctx.app.pty.write(p.sid, p.vt.formatMouseReport(btn, colIdx, rowIdx, false))
+            return 1
+        }
         if ev.direction == 0 || ev.deltaY < 0.0 {
             p.vt.scrollOffset = clamp(p.vt.scrollOffset + 3, 0, len(p.vt.scrollback))
         } else {
@@ -1388,13 +1877,111 @@ func lxOnKey(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         lxGtkQueueDraw(widget)
         return 1
     }
-    if ctrl && shift && (kv == 67 || kv == 99) {
+    if win.renameTabIdx >= 0 && win.renameTabIdx < len(win.tabs) {
+        if kv == 65307 { win.renameTabIdx = -1 }
+        else if kv == 65293 {
+            nt = win.renameInput.buf.trim()
+            if nt != "" {
+                win.tabs[win.renameTabIdx].title = nt
+                win.tabs[win.renameTabIdx].customTitle = true
+            }
+            win.renameTabIdx = -1
+        } else if kv == 65288 { win.renameInput.backspace() }
+        else {
+            uc = lxGdkKeyvalToUnicode(kv)
+            if uc >= 32 { win.renameInput.insertText(encodeUtf8Cp(uc)) }
+        }
+        lxGtkQueueDraw(widget)
+        return 1
+    }
+    if win.clipHistOpen {
+        nItems = min(8, len(ctx.app.clipHistory))
+        if kv == 65307 { win.clipHistOpen = false; lxGtkQueueDraw(widget); return 1 }
+        if kv == 65362 && nItems > 0 { win.clipHistSel = (win.clipHistSel + nItems - 1) % nItems; lxGtkQueueDraw(widget); return 1 }
+        if kv == 65364 && nItems > 0 { win.clipHistSel = (win.clipHistSel + 1) % nItems; lxGtkQueueDraw(widget); return 1 }
+        if kv == 65293 && nItems > 0 && !isNil(po) {
+            p = expect(po, "pane")
+            txt = ctx.app.clipHistory[win.clipHistSel].text
+            win.clipHistOpen = false
+            if p.sid > 0 && txt != "" {
+                if p.vt.bracketedPaste { ctx.app.pty.write(p.sid, "\x1b[200~" + txt + "\x1b[201~") }
+                else { ctx.app.pty.write(p.sid, txt) }
+            }
+            lxGtkQueueDraw(widget)
+            return 1
+        }
+        return 1
+    }
+    if (ctrl && shift && (kv == 67 || kv == 99)) || (alt && !ctrl && !shift && (kv == 67 || kv == 99)) || (ctrl && !shift && kv == 65379) {
         if !isNil(po) {
             p = expect(po, "pane")
-            txt = p.vt.visibleRowText(p.vt.curRow)
+            txt = p.selectedText()
+            if txt == "" { txt = p.vt.visibleRowText(p.vt.curRow) }
             lxClipboardCopy(txt)
             ctx.app.recordClipHistory(txt)
+            p.clearSelection()
+            lxGtkQueueDraw(widget)
         }
+        return 1
+    }
+    if alt && shift && (kv == 86 || kv == 118) {
+        win.clipHistOpen = !win.clipHistOpen
+        win.clipHistSel = 0
+        lxGtkQueueDraw(widget)
+        return 1
+    }
+    if ctrl && shift && (kv == 68 || kv == 100) {
+        if ctx.app.splitActivePaneInWindow(win, 0) {
+            lxLayoutWindow(ctx, win)
+            lxEnsurePaneWatches(ctx, win, userData)
+            lxGtkQueueDraw(widget)
+        }
+        return 1
+    }
+    if ctrl && shift && (kv == 69 || kv == 101) {
+        if ctx.app.splitActivePaneInWindow(win, 1) {
+            lxLayoutWindow(ctx, win)
+            lxEnsurePaneWatches(ctx, win, userData)
+            lxGtkQueueDraw(widget)
+        }
+        return 1
+    }
+    if ctrl && shift && (kv == 87 || kv == 119) {
+        if ctx.app.closeActivePaneInWindow(win) {
+            lxLayoutWindow(ctx, win)
+            lxGtkQueueDraw(widget)
+        } else if len(win.tabs) > 1 {
+            win.tabs.remove(win.activeTab)
+            if win.activeTab >= len(win.tabs) { win.activeTab = len(win.tabs) - 1 }
+            lxLayoutWindow(ctx, win)
+            lxGtkQueueDraw(widget)
+        } else {
+            lxGtkWindowClose(win.handle)
+        }
+        return 1
+    }
+    if ctrl && !alt && (kv == 61 || kv == 43) {
+        ctx.app.fontSize = clamp(ctx.app.fontSize + 1, 9, 32)
+        ctx.initFonts(ctx.app.fontSize)
+        ctx.app.persistPrefs()
+        lxLayoutWindow(ctx, win)
+        lxGtkQueueDraw(widget)
+        return 1
+    }
+    if ctrl && !alt && kv == 45 {
+        ctx.app.fontSize = clamp(ctx.app.fontSize - 1, 9, 32)
+        ctx.initFonts(ctx.app.fontSize)
+        ctx.app.persistPrefs()
+        lxLayoutWindow(ctx, win)
+        lxGtkQueueDraw(widget)
+        return 1
+    }
+    if ctrl && !alt && kv == 48 {
+        ctx.app.fontSize = 13
+        ctx.initFonts(ctx.app.fontSize)
+        ctx.app.persistPrefs()
+        lxLayoutWindow(ctx, win)
+        lxGtkQueueDraw(widget)
         return 1
     }
     if (ctrl && shift && (kv == 86 || kv == 118)) || (alt && !ctrl && !shift && (kv == 86 || kv == 118)) {
@@ -1580,6 +2167,7 @@ func linuxRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
     lxGSignalConnect(da, "draw", c.fnPtr(lxOnDraw), ud, c.null(), 0)
     lxGSignalConnect(da, "motion-notify-event", c.fnPtr(lxOnMotion), ud, c.null(), 0)
     lxGSignalConnect(da, "button-press-event", c.fnPtr(lxOnButton), ud, c.null(), 0)
+    lxGSignalConnect(da, "button-release-event", c.fnPtr(lxOnButtonRelease), ud, c.null(), 0)
     lxGSignalConnect(da, "scroll-event", c.fnPtr(lxOnScroll), ud, c.null(), 0)
     lxGSignalConnect(gw, "key-press-event", c.fnPtr(lxOnKey), ud, c.null(), 0)
     lxGSignalConnect(gw, "destroy", c.fnPtr(lxOnDestroy), ud, c.null(), 0)
