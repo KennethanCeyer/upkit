@@ -1,33 +1,55 @@
 # Theming and Media Guide
 
-This guide covers switching between `upkit`'s 88 built-in Light and Dark themes, importing and exporting `.colortheme` palettes, validating CSS compliance, and rendering clipboard or local media inline with a zoomable lightbox.
+This guide explains how `upkit` manages Light and Dark color tokens, how to let users load custom `.colortheme` or JSON palettes, and how to display images, audio, and video clips inside your application with a zoomable lightbox viewer.
 
-## 1. Switching Built-In Themes
+## 1. Switching Between 88 Built-In Themes
 
-`ThemeRegistry` starts with flat monochrome Light and Dark defaults (`mono-dark`, `mono-light`, `up-dark`, `up-light`, `monochrome-ink`, `nord-slate`) alongside 82 well-known developer themes (`brogrammer`, `dracula`, `tokyo-night`, `one-dark`, `catppuccin-mocha`, `solarized-dark`, `gruvbox-dark`, `monokai-pro`, `github-dark`, `nord`, `ayu-dark`, `rose-pine`, `kanagawa`, `everforest`, `night-owl`, `vesper`, `oxocarbon-dark`, `flexoki-dark`, and more).
+Every visual token in `upkit` (canvas background, elevated surfaces, borders, primary and secondary text, accent buttons, and 16 syntax/status colors) is grouped inside a `ThemeSpec` object managed by `ThemeRegistry`.
+
+By default, `ThemeRegistry` ships 88 ready-to-use themes: flat monochrome defaults (`mono-dark`, `mono-light`, `up-minimal-dark`, `up-minimal-light`, `monochrome-ink`, `nord-slate`) plus 82 popular developer palettes (`brogrammer`, `dracula`, `tokyo-night`, `one-dark`, `catppuccin-mocha`, `solarized-dark`, `gruvbox-dark`, `monokai-pro`, `github-dark`, `nord`, `rose-pine`, `kanagawa`, and more).
 
 ```up
 import ThemeRegistry, themeEmitCssVariables from upkit.theme.tokens
 
-func listAndApplyThemes() {
+func inspectThemes() {
     reg = ThemeRegistry()
-    print("Built-in themes:", len(reg.listIds()))
+    print("Total built-in themes:", len(reg.listIds()))
 
     dark = reg.get("mono-dark")
     light = reg.get("mono-light")
-    print("Dark canvas:", dark.bgCanvas, "Light canvas:", light.bgCanvas)
+    print("mono-dark  canvas:", dark.bgCanvas, "| text:", dark.textPrimary)
+    print("mono-light canvas:", light.bgCanvas, "| text:", light.textPrimary)
 
+    # Generate CSS custom properties (--bg-canvas, --text-primary, etc.) for rendering
     cssVars = themeEmitCssVariables(dark)
-    print("Emitted CSS custom properties:", len(cssVars), "bytes")
+    print("CSS variables generated:", len(cssVars), "bytes")
 }
 ```
 
-## 2. Importing and Exporting `.colortheme` and JSON Palettes
+Expected output:
 
-Users can customize colors with plain key-value `.colortheme` files or JSON payloads. Call `loadColorThemeFile` to read from disk, `loadColorThemeContent` to parse an in-memory string, or `exportColorTheme` to save any registered theme back to `.colortheme` format.
+```text
+Total built-in themes: 88
+mono-dark  canvas: #0B0B0C | text: #F4F4F5
+mono-light canvas: #FFFFFF | text: #111113
+CSS variables generated: 1091 bytes
+```
+
+### Visual Preview of Built-In Palettes
+
+Here are 6 of the 88 palettes rendered directly from `ThemeRegistry.get(id)` tokens:
+
+<p align="center">
+  <img src="../assets/guide_themes_dark.png#gh-dark-mode-only" width="820" alt="Six built-in upkit ThemeRegistry palettes shown on dark canvas" />
+  <img src="../assets/guide_themes_light.png#gh-light-mode-only" width="820" alt="Six built-in upkit ThemeRegistry palettes shown on light canvas" />
+</p>
+
+## 2. Importing and Exporting Custom `.colortheme` Files
+
+A `.colortheme` file is a plain text key-value file that lets your users share or tweak color schemes without recompiling your app. Here is a minimal Light theme file (`slate-day.colortheme`):
 
 ```ini
-# custom.colortheme
+# slate-day.colortheme
 id = slate-day
 name = Slate Day
 mode = light
@@ -35,57 +57,70 @@ bgCanvas = #FFFFFF
 bgSubtle = #F5F5F6
 textPrimary = #111113
 textSecondary = #5E5E66
-termBg = #FFFFFF
-termFg = #111113
-ansi0 = #111113
-ansi1 = #B91C1C
-ansi2 = #15803D
 ```
+
+Load it from disk with `loadColorThemeFile`, export any built-in theme to `.colortheme` text with `exportColorTheme`, or load a JSON object with `loadFromJson`. You can also pass emitted CSS to `designAuditCss` to catch accidental drop shadows (`box-shadow`, `drop-shadow`, `text-shadow`) or emoji characters automatically:
 
 ```up
 import ThemeRegistry, designAuditCss, themeEmitCssVariables from upkit.theme.tokens
 
-func manageCustomThemes() {
+func loadAndAuditTheme() {
     reg = ThemeRegistry()
 
-    loadedId = reg.loadColorThemeFile("./themes/custom.colortheme")
+    loadedId = reg.loadColorThemeFile("./themes/slate-day.colortheme")
     if loadedId != "" {
-        print("Loaded custom theme:", reg.get(loadedId).name)
+        t = reg.get(loadedId)
+        css = themeEmitCssVariables(t)
+        issues = designAuditCss(css)
+        print("Loaded:", t.name, "| compliance issues:", len(issues))
     }
 
-    exported = reg.exportColorTheme("brogrammer")
-    print("Exported brogrammer bytes:", len(exported))
-
-    jsonTheme = reg.loadFromJson("{\"id\":\"paper\",\"name\":\"Paper\",\"mode\":\"light\",\"bgCanvas\":\"#FAFAFA\"}")
-    if isSome(jsonTheme) {
-        css = themeEmitCssVariables(expect(jsonTheme, "paper"))
-        print("Audit issues:", len(designAuditCss(css)))
-    }
+    # Export any registered theme so users can customize it
+    exported = reg.exportColorTheme("nord")
+    print("Exported nord.colortheme:", len(exported), "bytes")
 }
 ```
 
-## 3. Clipboard Media and Inline Lightbox Zoom
+If an invalid file extension or malformed JSON is supplied, `loadColorThemeFile` returns `""` and `loadFromJson` returns `nil` safely without crashing your application.
 
-`upkit` detects image, audio, video, text, and file payloads from either data URIs or local file paths. Pair `platformClipboardFromDataUri` and `platformClipboardFromFile` with `uiImageView`, `uiAudioPlayer`, `uiVideoPlayer`, and `uiMediaLightbox` (supporting 25% to 400% zoom) to render rich media directly inside your views.
+## 3. Inline Images, Audio, Video, and Zoom Lightbox
+
+When users paste an image from the clipboard or attach a local media file in a notes, chat, or documentation app, `upkit` classifies the media type automatically using `platformClipboardFromDataUri` or `platformClipboardFromFile` and renders it with dedicated flat widgets:
+
+- `uiImageView` displays a bounded image card with a click-to-zoom action.
+- `uiMediaLightbox` opens a full-window flat overlay supporting `25%` to `400%` zoom when the user clicks the image.
+- `uiAudioPlayer` and `uiVideoPlayer` render inline playback controls with title and duration metadata.
 
 ```up
-import ClipboardKind, platformClipboardFromFile, platformClipboardFromDataUri from upkit.platform.platform
+import ClipboardKind, platformClipboardFromDataUri from upkit.platform.platform
 import uiColumn, uiImageView, uiAudioPlayer, uiVideoPlayer, uiMediaLightbox from upkit.widgets.widgets
 
-func buildMediaFeed(dataUri: str, zoomPct: int) -> UiNode {
-    clip = platformClipboardFromDataUri(dataUri, "capture.png")
-    feed = uiColumn("mediaFeed", 12)
+func buildMediaPanel(imageUri: str, audioUri: str) -> UiNode {
+    panel = uiColumn("mediaPanel", 12)
 
-    if clip.kind == ClipboardKind.Image {
-        feed.addChild(uiImageView("previewImg", dataUri, clip.fileName, 420, 240, "lightbox:open"))
-        feed.addChild(uiMediaLightbox("lightbox", true, "image", dataUri, clip.fileName, zoomPct, "lightbox:close"))
-    } else if clip.kind == ClipboardKind.Audio {
-        feed.addChild(uiAudioPlayer("audioClip", dataUri, clip.fileName, 12, clip.mimeType))
-    } else if clip.kind == ClipboardKind.Video {
-        feed.addChild(uiVideoPlayer("videoClip", dataUri, clip.fileName, "", clip.mimeType, "lightbox:open"))
+    imgClip = platformClipboardFromDataUri(imageUri, "layout_preview.svg")
+    if imgClip.kind == ClipboardKind.Image {
+        panel.addChild(uiImageView("img1", imageUri, imgClip.fileName + " (click to zoom)", 360, 150, "lb:open"))
+        panel.addChild(uiMediaLightbox("lb1", false, "image", imageUri, imgClip.fileName, 150, "lb:close"))
     }
-    return feed
+
+    audClip = platformClipboardFromDataUri(audioUri, "voice_note.wav")
+    if audClip.kind == ClipboardKind.Audio {
+        panel.addChild(uiAudioPlayer("aud1", audioUri, audClip.fileName + " (0:04)", 4, audClip.mimeType))
+    }
+    return panel
 }
 ```
 
-When you are ready to connect your UI to native OS shells, embedded JavaScript plugins, and automated E2E tests, continue to the [Native Host and Testing Guide](./native_and_testing.md).
+### Rendered Visual Result
+
+Below is the real output rendered by `upkit` for `uiImageView` (left) and `uiAudioPlayer` (right) in Dark and Light modes:
+
+<p align="center">
+  <img src="../assets/guide_media_dark.png#gh-dark-mode-only" width="820" alt="Rendered upkit inline image card and audio player in dark mode" />
+  <img src="../assets/guide_media_light.png#gh-light-mode-only" width="820" alt="Rendered upkit inline image card and audio player in light mode" />
+</p>
+
+## Next Steps
+
+To package your app into a single native binary, use optional OS shell/scripting modules, or write automated CI tests without a display server, continue to the [Native Host and Testing Guide](./native_and_testing.md).

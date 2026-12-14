@@ -1,15 +1,21 @@
 # Build Your First Native Sample App
 
-This tutorial walks through building a real native desktop Notes application in [`up`](https://github.com/KennethanCeyer/up) using `upkit`. It includes a native OS window titlebar (`GtkHeaderBar` on Linux, Win32 DWM on Windows), a custom window icon, a system tray icon, a split sidebar and monospace editor, and Light/Dark themes. The complete runnable file is at [examples/notes_app.up](../../examples/notes_app.up).
+This tutorial walks through building a real desktop Notes application in [`up`](https://github.com/KennethanCeyer/up) using `upkit`. By the end, you will have a native desktop window with an OS titlebar, a custom app icon, a system tray icon, a selectable file list on the left, a monospace text editor on the right, and support for both Light and Dark themes.
+
+The complete runnable file is included in this repository at [examples/notes_app.up](../../examples/notes_app.up).
+
+## What You Will Build
+
+Running the finished app opens a native OS window (GTK3 on Linux, Win32 on Windows). Every element you see below — the window bar, minimize/maximize/close buttons, search field, sidebar list, text editor, and status bar — is rendered natively without a browser engine.
 
 <p align="center">
-  <img src="../assets/sample_app_dark.png#gh-dark-mode-only" width="820" alt="upkit native desktop Notes sample app in dark mode" />
-  <img src="../assets/sample_app_light.png#gh-light-mode-only" width="820" alt="upkit native desktop Notes sample app in light mode" />
+  <img src="../assets/sample_app_dark.png#gh-dark-mode-only" width="820" alt="Real native GTK3 window capture of examples/notes_app.up in dark mode" />
+  <img src="../assets/sample_app_light.png#gh-light-mode-only" width="820" alt="Real native GTK3 window capture of examples/notes_app.up in light mode" />
 </p>
 
 ## Prerequisites
 
-Install [`up`](https://github.com/KennethanCeyer/up), [Zig](https://github.com/ziglang/zig), and `git`, then build and install the `upkit` native bridge once:
+Install [`up`](https://github.com/KennethanCeyer/up), [Zig](https://github.com/ziglang/zig), and `git`. Then build and install the shared native runtime once for `up run` development:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upkit/main/install.sh | sh
@@ -17,7 +23,7 @@ curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upkit/main/install.s
 
 ## Step 1: Create Your Project Manifest
 
-Create a folder beside `upkit` and declare the dependency in `upkg.toml`:
+Create a new project directory next to `upkit` and declare `upkit` as a dependency in `upkg.toml`. This tells the `up` compiler where to resolve `import ... from upkit.*` modules.
 
 ```toml
 [package]
@@ -28,9 +34,9 @@ version = "0.1.0"
 upkit = "../upkit"
 ```
 
-## Step 2: Set the Window Icon and System Tray
+## Step 2: Load NativeHost and Attach Icons
 
-Load `NativeHost`, attach your `.png` or `.ico` application icon with `setWindowIcon`, and register a tray icon with `trayCreate`. See the [App Icons and System Tray Guide](./icons_and_tray.md) for OS packaging formats and tooltip updates.
+Create `src/main.up` and initialize `NativeHost`. `NativeHost` connects your `up` code to the OS windowing system. Before opening the window, call `setWindowIcon` so your app displays a custom icon in the titlebar and taskbar, and call `trayCreate` if you also want an icon in the system tray.
 
 ```up
 import NativeHost from upkit.platform.native_host
@@ -43,50 +49,100 @@ func main() {
     }
 
     host.setWindowIcon("docs/assets/app_icon.png")
-    tray = host.trayCreate("notes-app", "docs/assets/app_icon.png", "Notes — Active")
+    tray = host.trayCreate("notes-app", "docs/assets/app_icon.png", "upkit Notes — Active")
+```
 
+What each call does:
+
+- `NativeHost("native")` binds statically linked symbols when built with `scripts/build_single.sh`, or loads `libupkit_native` automatically when running with `up run`.
+- `host.setWindowIcon(...)` loads the `.png` or `.ico` image into the native window frame and OS taskbar.
+- `host.trayCreate(id, iconPath, tooltip)` registers an OS system tray entry and returns a handle (`> 0`) so you can update its tooltip later or remove it cleanly on exit.
+
+## Step 3: Populate Documents and Open the Window
+
+Next, clear any previous items with `desktopReset()`, add each document with `desktopAddItem(title, subtitle, body)`, and call `desktopRun(...)` to start the native event loop.
+
+```up
     host.desktopReset()
-    host.desktopAddItem("release-notes.md", "docs/   1.4 KB", "# upkit 0.1 Release Notes\n\nNative desktop app in up.\n")
-    host.desktopAddItem("upkg.toml", "root/   112 B", "[dependencies]\nupkit = \"../upkit\"\n")
+    host.desktopAddItem(
+        "release-notes.md",
+        "docs/   1.4 KB",
+        "# upkit 0.1 Release Notes\n\nNative desktop UI built with upkit.\n"
+    )
+    host.desktopAddItem(
+        "upkg.toml",
+        "root/   112 B",
+        "[dependencies]\nupkit = \"../upkit\"\n"
+    )
+    host.desktopAddItem(
+        "tray-config.up",
+        "src/    420 B",
+        "import NativeHost from upkit.platform.native_host\n"
+    )
 
-    host.desktopRun("Notes — upkit", "~/workspace/upkit", "dark", 920, 560, 0, "GTK3 Native   Tray Ready")
+    host.desktopRun(
+        "Notes — upkit",          # Window title shown in the OS titlebar
+        "~/workspace/upkit",      # Subtitle shown under the window title
+        "dark",                   # Theme mode: "dark" or "light"
+        920, 560,                 # Initial window width and height in pixels
+        0,                        # Initially selected document index (0 = first item)
+        "GTK3 Native   Tray Ready" # Status text shown on the bottom-right status bar
+    )
+
     if tray > 0 { host.trayDestroy(tray) }
 }
 ```
 
-## Step 3: Run or Build a Single Native Binary
+When the window is open, clicking any row in the left sidebar automatically loads that document's text into the right editor pane and updates the active filename in the bottom status bar. Here is the real native window after selecting the fourth item (`tray-config.up`):
 
-Run the bundled example directly from the `upkit` repository to open the live native desktop window:
+<p align="center">
+  <img src="../assets/guide_sample_selected_dark.png#gh-dark-mode-only" width="820" alt="Native GTK3 Notes window with tray-config.up selected in dark mode" />
+  <img src="../assets/guide_sample_selected_light.png#gh-light-mode-only" width="820" alt="Native GTK3 Notes window with tray-config.up selected in light mode" />
+</p>
+
+Closing the window ends `desktopRun`, and `host.trayDestroy(tray)` removes the tray icon before the process exits.
+
+## Step 4: Run or Package as a Single Native Binary
+
+During development, run the bundled sample directly with `up run`:
 
 ```bash
+# Default Dark mode
 up run examples/notes_app.up
+
+# Light mode
+UPKIT_THEME_MODE=light up run examples/notes_app.up
 ```
 
-To compile your app into one standalone native binary (~405 KB on Linux, with no external `libupkit_native.so` file required):
+When you are ready to distribute your app, use `scripts/build_single.sh` to compile your `up` code and `upkit`'s native layer into one standalone executable (about 414 KB on Linux, with no separate `.so` file to distribute):
 
 ```bash
 ./scripts/build_single.sh examples/notes_app.up dist/notes-app -O3
 ./dist/notes-app
 ```
 
-To launch in Light mode instead of Dark mode, pass `UPKIT_THEME_MODE=light`:
+Expected build output:
 
-```bash
-UPKIT_THEME_MODE=light up run examples/notes_app.up
+```text
+built single-binary executable -> dist/notes-app
 ```
 
-To capture real native Dark and Light screenshots from the actual GTK3 window in CI or release scripts:
+You can also capture real native Dark and Light window screenshots automatically in CI by setting `UPKIT_CAPTURE_DARK` and `UPKIT_CAPTURE_LIGHT`:
 
 ```bash
 UPKIT_CAPTURE_DARK=out_dark.png UPKIT_CAPTURE_LIGHT=out_light.png up run examples/notes_app.up
 ```
 
-## Step 4: Add Declarative Widgets and Headless Tests
-
-When building custom screens or testing interactions without a display server, combine `upkit.widgets.widgets` with `HeadlessDriver`. See [examples/task_app.up](../../examples/task_app.up) and [examples/showcase_app.up](../../examples/showcase_app.up) for runnable widget-tree examples.
+```text
+captured dark: out_dark.png rc= 0
+captured light: out_light.png rc= 0
+```
 
 ## Next Steps
 
-- [App Icons and System Tray](./icons_and_tray.md) for custom window icons, system tray icons, `.ico`/`.png`/`.icns` packaging, and Remix Icons.
-- [Developer Guide](../GUIDE.md) for reactive state batching, undo/redo history, layouts, shortcuts, and routing.
-- [GUI Toolkit Benchmarks](../../benchmarks/README.md) for startup time, memory, and binary footprint comparisons with full source code.
+Now that you have built and run a native desktop window, continue to the focused guides:
+
+- [App Icons and System Tray](./icons_and_tray.md) to customize window icons, system tray tooltips, OS icon packaging, and in-app Remix Icons.
+- [Layout and Widgets](./layout_and_widgets.md) to compose custom screens, forms, and split layouts using `upkit`'s widget library.
+- [Theming and Media](./theming_and_media.md) to switch between 88 built-in palettes, load `.colortheme` files, and render images or audio.
+- [Native Host and Testing](./native_and_testing.md) to test UI trees headlessly in CI without opening a window.

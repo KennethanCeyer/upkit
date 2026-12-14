@@ -1,102 +1,114 @@
 # App Icons, Window Icons, and System Tray Guide
 
-This guide explains how to attach a custom application icon to native desktop windows, display and update a system tray icon, package OS-specific icon assets, and use [Remix Icons](https://github.com/Remix-Design/RemixIcon) inside widgets.
+Every polished desktop program needs three kinds of icons: a window and taskbar icon so users recognize the app in their OS switcher, an optional system tray icon for background status, and clean in-app icons for buttons and tabs. This guide walks through all three in `upkit` and shows what each step produces on screen.
 
-## 1. Setting the Native Window Icon
+## 1. Preparing and Setting a Window Icon
 
-Call `host.setWindowIcon(path)` before launching your desktop window so the OS window titlebar, taskbar, and Alt+Tab switcher display your application icon.
+Start with a square PNG icon (64x64 or 256x256 pixels with transparent padding around the edges). This repository ships a 64x64 sample icon at [docs/assets/app_icon.png](../assets/app_icon.png):
+
+<p align="center">
+  <img src="../assets/app_icon.png" width="64" height="64" alt="64x64 monochrome upkit sample app icon" />
+</p>
+
+Call `host.setWindowIcon(path)` before calling `host.desktopRun(...)`:
 
 ```up
 import NativeHost from upkit.platform.native_host
 
-func launchWithIcon() {
+func main() {
     host = NativeHost("native")
     host.setWindowIcon("docs/assets/app_icon.png")
 
     host.desktopReset()
-    host.desktopAddItem("welcome.md", "docs/   120 B", "# Welcome\nCustom icon applied to window and taskbar.\n")
-    host.desktopRun("Notes — upkit", "~/workspace", "dark", 920, 560, 0, "GTK3 Native")
+    host.desktopAddItem("release-notes.md", "docs/   1.4 KB", "# Notes\nWindow icon active.\n")
+    host.desktopRun("Notes — upkit", "~/workspace/upkit", "dark", 920, 560, 0, "GTK3 Native")
 }
 ```
 
-### Recommended Icon Formats by OS
+### What Appears on Screen
 
-| Platform | Runtime API Support | Recommended Packaging Format |
+On Linux (GTK3), `setWindowIcon` loads the PNG into both the OS taskbar/Alt+Tab switcher (`gtk_window_set_icon_from_file`) and the left side of the native `GtkHeaderBar` titlebar. Below is a real close-up capture of the window bar created by the snippet above:
+
+<p align="center">
+  <img src="../assets/guide_icon_header_dark.png#gh-dark-mode-only" width="820" alt="Real GTK3 HeaderBar capture showing the app icon on the left in dark mode" />
+  <img src="../assets/guide_icon_header_light.png#gh-light-mode-only" width="820" alt="Real GTK3 HeaderBar capture showing the app icon on the left in light mode" />
+</p>
+
+On Windows (Win32), the same call loads an `.ico` file via `LoadImage` and applies both `ICON_SMALL` (titlebar) and `ICON_BIG` (taskbar and Alt+Tab) through `WM_SETICON`.
+
+### Recommended Icon Files by Operating System
+
+| Platform | Runtime File Format | Desktop Distribution Packaging |
 | --- | --- | --- |
-| **Linux (GTK3)** | `.png` (64x64 or 256x256) or `.svg` via `gtk_window_set_icon_from_file` | Install PNGs under `~/.local/share/icons/hicolor/256x256/apps/<app>.png` and set `Icon=<app>` in your `.desktop` launcher |
-| **Windows (Win32)** | `.ico` (multi-size 16/32/48/256 px) via `LoadImage` + `WM_SETICON`, or built-in preset (`0` to `3`) | Embed a `.ico` resource or ship alongside your `.exe` and call `host.setWindowIcon("app.ico")` |
-| **macOS (AppKit)** | `.png` / `.icns` inside `.app/Contents/Resources/` | Set `CFBundleIconFile` in `Info.plist` to your bundled `.icns` file |
-
-For terminal-style apps using `host.appRun(...)`, you can also select one of the four built-in vector icon presets (`0` = up mark, `1` = box, `2` = window, `3` = linux) or pass a custom `.ico` path:
-
-```up
-host.appSetAppIcon(0, "")
-# Or override with a custom icon file on Windows
-host.appSetAppIcon(0, "./assets/app.ico")
-```
+| **Linux (GTK3)** | `.png` (64x64 or 256x256) or `.svg` | Install PNGs into `~/.local/share/icons/hicolor/256x256/apps/<app>.png` and reference `Icon=<app>` in your `.desktop` file |
+| **Windows (Win32)** | Multi-resolution `.ico` (16, 32, 48, 256 px) | Bundle `app.ico` next to your `.exe` or embed it as a Win32 resource |
+| **macOS (AppKit)** | `.png` or `.icns` | Place `AppIcon.icns` in `MyApp.app/Contents/Resources/` and set `CFBundleIconFile` in `Info.plist` |
 
 ## 2. Adding a System Tray Icon
 
-Use `host.trayCreate(id, iconPath, tooltip)` to place an icon in the desktop notification area (Linux AppIndicator3 / `GtkStatusIcon`, Windows `Shell_NotifyIconW`). Update the hover tooltip dynamically with `traySetTooltip` and remove the tray icon cleanly on exit with `trayDestroy`.
+If your app runs background sync, watches files, or stays accessible when minimized, register a system tray icon with `host.trayCreate(id, iconPath, tooltip)`.
 
 ```up
 import NativeHost from upkit.platform.native_host
 
-func runWithSystemTray() {
+func runWithTray() {
     host = NativeHost("native")
     host.setWindowIcon("docs/assets/app_icon.png")
 
-    tray = host.trayCreate("upkit-notes", "docs/assets/app_icon.png", "upkit Notes — Syncing")
+    # 1. Create the system tray icon and store its integer handle
+    tray = host.trayCreate("my-notes", "docs/assets/app_icon.png", "Notes — Connecting")
+
+    # 2. Update the hover tooltip text whenever app status changes
     if tray > 0 {
-        host.traySetTooltip(tray, "upkit Notes — All changes saved")
+        host.traySetTooltip(tray, "Notes — All files synced")
     }
 
     host.desktopReset()
-    host.desktopAddItem("notes.md", "docs/   240 B", "Running with system tray active.\n")
+    host.desktopAddItem("notes.md", "docs/   240 B", "Hover the system tray icon to see the live tooltip.\n")
     host.desktopRun("Notes — upkit", "~/workspace", "dark", 920, 560, 0, "Tray Active")
 
+    # 3. Always remove the tray icon cleanly before exiting
     if tray > 0 {
         host.trayDestroy(tray)
     }
 }
 ```
 
-### Linux System Tray Requirements
+How `upkit` handles the tray across operating systems:
 
-- On GNOME, Ubuntu, and KDE desktop sessions, `upkit` dynamically loads `libappindicator3.so.1` first (supporting modern StatusNotifier / AppIndicator trays) and falls back to `GtkStatusIcon` automatically when AppIndicator is unavailable.
-- Always pass an absolute or repository-relative `.png` path (for example `docs/assets/app_icon.png`, 32x32 or 64x64 with transparent margins) so the icon scales crisply on both 1x and 2x HiDPI panels.
+- **Linux:** Dynamically loads `libappindicator3.so.1` first (supported by Ubuntu, GNOME with AppIndicator extension, and KDE Plasma StatusNotifier), and falls back automatically to `GtkStatusIcon` on X11 desktops without AppIndicator.
+- **Windows:** Uses `Shell_NotifyIconW` (`NIM_ADD`, `NIM_MODIFY`, `NIM_DELETE`) with UTF-16 tooltip text up to 127 characters. Calling `trayDestroy` on shutdown ensures Windows clears the icon immediately instead of leaving a ghost icon until mouse hover.
+- **Headless CI:** When no display server is running, `trayCreate` returns a handle safely without crashing your tests.
 
-### Windows System Tray Notes
+## 3. Using Icons Inside Toolbars and Widgets
 
-- On Windows, `upkit` uses `Shell_NotifyIconW` (`NIM_ADD`, `NIM_MODIFY`, `NIM_DELETE`) with UTF-16 tooltip strings up to 127 characters.
-- Always call `host.trayDestroy(tray)` before process exit so Windows removes the tray icon immediately instead of leaving a stale icon until mouse hover.
-
-## 3. Using Icons Inside Widgets
-
-For toolbar buttons, tabs, empty states, and command palette rows, `upkit` standardizes on [Remix Icons](https://github.com/Remix-Design/RemixIcon) (`ri-*` class names) and forbids emojis in UI chrome.
+For icons inside buttons, tabs, and empty-state screens, `upkit` uses [Remix Icons](https://github.com/Remix-Design/RemixIcon) names (`ri-*`) rather than emojis so icons render at uniform stroke weights across Light and Dark themes.
 
 ```up
 import TabSpec, uiRow, uiIcon, uiIconButton, uiTabBar, uiEmptyState from upkit.widgets.widgets
 
-func buildIconControls() -> UiNode {
+func buildToolbar() -> UiNode {
     tabs = [
         TabSpec("files", "Files", "ri-folder-line", false),
         TabSpec("search", "Search", "ri-search-line", false)
     ]
 
     bar = uiRow("toolbar", 8)
-    bar.addChild(uiIcon("statusIc", "ri-checkbox-circle-line", 16))
+    bar.addChild(uiIcon("syncIc", "ri-checkbox-circle-line", 16))
     bar.addChild(uiIconButton("newBtn", "ri-add-line", "New File", "file:new"))
     bar.addChild(uiIconButton("themeBtn", "ri-contrast-2-line", "Toggle Theme", "theme:toggle"))
     bar.addChild(uiTabBar("navTabs", tabs, "files", "tab:select", "tab:close"))
-    bar.addChild(uiEmptyState("empty", "ri-inbox-line", "No results", "Try a different filter."))
+    bar.addChild(uiEmptyState("empty", "ri-inbox-line", "No matching files", "Try another keyword."))
     return bar
 }
 ```
 
-If an invalid icon identifier is passed to `uiIcon`, `upkit` substitutes `ri-checkbox-blank-circle-line` automatically, and `HeadlessDriver.auditDesignCompliance()` verifies that zero emoji characters enter your UI.
+How icon validation protects your UI:
+
+- `uiIcon(id, remixName, sizePx)` verifies that `remixName` starts with `ri-` and contains no emoji characters. If a typo is passed, `upkit` substitutes `ri-checkbox-blank-circle-line` automatically instead of leaving a broken box.
+- `uiIconButton(id, remixIcon, ariaLabel, actionId)` attaches `aria-label` automatically so icon-only buttons stay accessible to screen readers.
 
 ## Next Steps
 
-- See [examples/notes_app.up](../../examples/notes_app.up) for a complete runnable desktop app combining `setWindowIcon`, `trayCreate`, and `desktopRun`.
-- Follow the [Sample App Tutorial](./sample_app.md) to build and run your first native window from scratch.
+- Run [examples/notes_app.up](../../examples/notes_app.up) to see `setWindowIcon` and `trayCreate` working together in a live native window.
+- Continue to the [Layout and Widgets Guide](./layout_and_widgets.md) to build custom forms, split views, and keyboard-driven menus.
