@@ -98,7 +98,7 @@ func generateUpCode(preset, sidebarWidth, density, previewTheme, showTray, showS
             "    host = NativeHost(\"native\")",
             "    host.setWindowIcon(\"docs/assets/app_icon.png\")",
             showTray ? "    tray = host.trayCreate(\"upkit-palette\", \"docs/assets/app_icon.png\", \"Command Palette\")" : "    # System tray disabled",
-            "    host.desktopRun(\"Command Palette — upkit\", \"~/workspace\", \"" + modeStr + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")",
+            "    host.desktopRun(\"Command Palette | upkit\", \"~/workspace\", \"" + modeStr + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")",
             showTray ? "    if tray > 0 { host.trayDestroy(tray) }" : "",
             "}"
         ].filter((line) => line !== "").join("\n")
@@ -126,7 +126,7 @@ func generateUpCode(preset, sidebarWidth, density, previewTheme, showTray, showS
             "    host = NativeHost(\"native\")",
             "    host.setWindowIcon(\"docs/assets/app_icon.png\")",
             showTray ? "    tray = host.trayCreate(\"upkit-dash\", \"docs/assets/app_icon.png\", \"Dashboard Grid\")" : "    # System tray disabled",
-            "    host.desktopRun(\"Dashboard Grid — upkit\", \"~/workspace\", \"" + modeStr + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")",
+            "    host.desktopRun(\"Dashboard Grid | upkit\", \"~/workspace\", \"" + modeStr + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")",
             showTray ? "    if tray > 0 { host.trayDestroy(tray) }" : "",
             "}"
         ].filter((line) => line !== "").join("\n")
@@ -151,7 +151,7 @@ func generateUpCode(preset, sidebarWidth, density, previewTheme, showTray, showS
         lines.push("    host.desktopAddItem(\"" + escapeUpStr(n.id) + "\", \"" + escapeUpStr(n.meta) + "\", \"" + escapeUpStr(previewSnippet) + "\")")
     }
     lines.push("")
-    lines.push("    host.desktopRun(\"Notes — upkit\", \"~/workspace/upkit\", \"" + modeStr + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")")
+    lines.push("    host.desktopRun(\"Notes | upkit\", \"~/workspace/upkit\", \"" + modeStr + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")")
     if showTray {
         lines.push("    if tray > 0 { host.trayDestroy(tray) }")
     }
@@ -231,10 +231,10 @@ export func PlaygroundPage({ initialPreset, appTheme }) {
     const gapStr = Math.max(4, Math.floor(density * 0.65)) + "px"
 
     const winTitle = preset === "palette"
-        ? "Command Palette — upkit"
+        ? "Command Palette | upkit"
         : preset === "dashboard"
-            ? "Dashboard Grid — upkit"
-            : "Notes — upkit"
+            ? "Dashboard Grid | upkit"
+            : "Notes | upkit"
 
     return <div className="section">
         <div className="container">
@@ -344,7 +344,7 @@ export func PlaygroundPage({ initialPreset, appTheme }) {
                             <span className="native-path">~/workspace/upkit</span>
                         </div>
                         <div className="native-header-right">
-                            {showTray && <span className="native-tray-pill" title="upkit Notes — All files synced">
+                            {showTray && <span className="native-tray-pill" title="upkit Notes | All files synced">
                                 <i className="ri-checkbox-blank-circle-fill" style={{ fontSize: "7px" }} aria-hidden="true" />
                                 <span>Tray</span>
                             </span>}

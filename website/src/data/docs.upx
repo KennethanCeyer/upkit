@@ -22,7 +22,7 @@ func main() {
     host.desktopAddItem("release-notes.md", "docs/   1.4 KB", "# upkit 0.1\\nNative desktop UI in up.\\n")
     host.desktopAddItem("upkg.toml", "root/   112 B", "[dependencies]\\nupkit = \\"../upkit\\"\\n")
 
-    host.desktopRun("Notes — upkit", "~/workspace/upkit", "dark", 920, 560, 0, "GTK3 Native")
+    host.desktopRun("Notes | upkit", "~/workspace/upkit", "dark", 920, 560, 0, "GTK3 Native")
 }`
             },
             {
@@ -45,7 +45,7 @@ func main() {
                 codeTitle: "capture.up",
                 codeLang: "up",
                 code: `rc = host.desktopCapture(
-    "Notes — upkit",
+    "Notes | upkit",
     "~/workspace/upkit",
     "light",
     920,
@@ -171,14 +171,14 @@ func runWithTray() {
     host = NativeHost("native")
     host.setWindowIcon("docs/assets/app_icon.png")
 
-    tray = host.trayCreate("upkit-notes", "docs/assets/app_icon.png", "upkit Notes — Syncing")
+    tray = host.trayCreate("upkit-notes", "docs/assets/app_icon.png", "upkit Notes | Syncing")
     if tray > 0 {
-        host.traySetTooltip(tray, "upkit Notes — All files synced")
+        host.traySetTooltip(tray, "upkit Notes | All files synced")
     }
 
     host.desktopReset()
     host.desktopAddItem("notes.md", "docs/   240 B", "System tray icon active.\\n")
-    host.desktopRun("Notes — upkit", "~/workspace", "dark", 920, 560, 0, "Tray Active")
+    host.desktopRun("Notes | upkit", "~/workspace", "dark", 920, 560, 0, "Tray Active")
 
     if tray > 0 {
         host.trayDestroy(tray)

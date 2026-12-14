@@ -37,7 +37,7 @@ export func Footer({ navigate }) {
 
         <div className="footer-inner">
             <div>
-                <strong>upkit</strong> — Apache-2.0. Built in .upx with uptrans web bundle.
+                <strong>upkit</strong> | Apache-2.0. Built in .upx with uptrans web bundle.
             </div>
             <div className="footer-links">
                 <a href="/install" onClick={(e) => go(e, "/install")}>Install</a>

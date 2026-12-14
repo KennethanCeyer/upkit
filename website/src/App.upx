@@ -22,19 +22,19 @@ export func getRouteMeta(route) {
     const p = normalizePath(route)
     if p === "/install" {
         return {
-            title: "Install — upkit",
+            title: "Install | upkit",
             description: "Install upkit with up pkg add, run examples/notes_app.up directly, and package a ~405 KB single native binary."
         }
     }
     if p === "/benchmarks" {
         return {
-            title: "Benchmarks — upkit",
+            title: "Benchmarks | upkit",
             description: "Interactive desktop GUI benchmarks comparing upkit against GTK3 (C), Tkinter, PyQt6, WebKit2GTK, Avalonia, and Electron."
         }
     }
     if p === "/playground" {
         return {
-            title: "Layout Studio — upkit",
+            title: "Layout Studio | upkit",
             description: "Interactive client-side native layout, theme token, and live upkit .up code studio."
         }
     }
@@ -43,18 +43,18 @@ export func getRouteMeta(route) {
         for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
             if DOC_CHAPTERS[i].slug === slug {
                 return {
-                    title: DOC_CHAPTERS[i].title + " — upkit Docs",
+                    title: DOC_CHAPTERS[i].title + " | upkit Docs",
                     description: DOC_CHAPTERS[i].description
                 }
             }
         }
         return {
-            title: "Documentation — upkit",
+            title: "Documentation | upkit",
             description: "Reference documentation for upkit native windows, layout solvers, system tray icons, 88 themes, PTY, FastJsRuntime, and headless testing."
         }
     }
     return {
-        title: "upkit — Native Cross-Platform GUI Toolkit in up",
+        title: "upkit | Native Cross-Platform GUI Toolkit in up",
         description: "A cross-platform native GUI toolkit written in up targeting GTK3/Cairo, Win32/DWM, and AppKit with zero C wrapper files, no bundled browser engine, and ~405 KB single binaries."
     }
 }

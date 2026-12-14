@@ -14,7 +14,7 @@ func main() {
     host.desktopAddItem("release-notes.md", "docs/   1.4 KB", "# upkit 0.1\\nNative desktop UI in up.\\n")
     host.desktopAddItem("upkg.toml", "root/   112 B", "[dependencies]\\nupkit = \\"../upkit\\"\\n")
 
-    host.desktopRun("Notes — upkit", "~/workspace/upkit", "dark", 920, 560, 0, "GTK3 Native   Tray Ready")
+    host.desktopRun("Notes | upkit", "~/workspace/upkit", "dark", 920, 560, 0, "GTK3 Native   Tray Ready")
     if tray > 0 { host.trayDestroy(tray) }
 }`
 
@@ -212,7 +212,7 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
                     <div className="term-mockup" aria-label="upterm split terminal preview">
                         <div className="term-mockup-bar">
                             <div className="term-mockup-tabs">
-                                <span className="term-mockup-tab is-active">zsh — ~/upkit</span>
+                                <span className="term-mockup-tab is-active">zsh | ~/upkit</span>
                                 <span className="term-mockup-tab">benchmarks</span>
                             </div>
                             <span className="tnum">GTK3 + Cairo</span>
