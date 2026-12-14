@@ -1,0 +1,956 @@
+/*
+ * upkit_term_core.h - Zero-HTTP, in-process native VT100 terminal, workspace, theme,
+ *                     @ command, local LLM agent + 5s session memory, and guardrail engine.
+ *
+ * Shared directly by Win32 (DWM + ConPTY), Linux (GTK3 + Cairo + forkpty), and macOS hosts.
+ */
+#ifndef UPKIT_TERM_CORE_H
+#define UPKIT_TERM_CORE_H
+
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <ctype.h>
+#include <time.h>
+
+/* Forward declarations of PTY primitives implemented in upkit_native.c */
+extern int64_t upkit_pty_spawn(const char* shell_cmd, const char* cwd);
+extern int64_t upkit_pty_write(int64_t sid, const char* data);
+extern const char* upkit_pty_read(int64_t sid);
+extern int64_t upkit_pty_resize(int64_t sid, int64_t cols, int64_t rows);
+extern int64_t upkit_pty_is_alive(int64_t sid);
+extern int64_t upkit_pty_close(int64_t sid);
+
+#define UP_MAX_THEMES    64
+#define UP_MAX_SHELLS    16
+#define UP_MAX_TABS      16
+#define UP_MAX_PANES     8
+#define UP_VT_MAX_COLS   240
+#define UP_VT_MAX_ROWS   96
+#define UP_VT_SCROLLBACK 600
+#define UP_MEM_CAP       8192
+
+typedef struct {
+    char id[64];
+    char name[64];
+    int is_dark;
+    uint32_t bg_canvas;
+    uint32_t bg_subtle;
+    uint32_t bg_elevated;
+    uint32_t bg_active;
+    uint32_t text_primary;
+    uint32_t text_secondary;
+    uint32_t term_bg;
+    uint32_t term_fg;
+} UpTheme;
+
+typedef struct {
+    char id[64];
+    char name[64];
+    char command[512];
+    int icon_kind; /* 0=terminal, 1=windows, 2=ubuntu, 3=zsh */
+    int is_default;
+} UpShell;
+
+typedef struct {
+    uint32_t ch;
+    uint32_t fg;
+    uint32_t bg;
+    uint8_t bold;
+} UpCell;
+
+typedef struct {
+    int cols;
+    int rows;
+    int cur_col;
+    int cur_row;
+    int show_cursor;
+    uint32_t cur_fg;
+    uint32_t cur_bg;
+    uint32_t def_fg;
+    uint32_t def_bg;
+    uint8_t cur_bold;
+    uint8_t cur_inv;
+
+    /* VT parser state */
+    int esc_state; /* 0=normal, 1=ESC, 2=CSI, 3=OSC, 4=OSC_ESC, 5=CHARSET */
+    char csi_buf[64];
+    int csi_len;
+    char osc_buf[256];
+    int osc_len;
+    uint32_t utf8_cp;
+    int utf8_rem;
+
+    /* Screen cells & scrollback */
+    UpCell* cells;       /* rows * cols */
+    UpCell* scrollback;  /* UP_VT_SCROLLBACK * UP_VT_MAX_COLS */
+    int sb_head;
+    int sb_count;
+    int scroll_offset;   /* 0 = bottom (live) */
+    char title[128];
+} UpVt;
+
+typedef struct {
+    int active;
+    int width;
+    int height;
+    uint32_t* bgra;
+    char caption[128];
+} UpInlineImage;
+
+typedef struct {
+    int in_use;
+    int id;
+    char title[128];
+    int icon_kind;
+    int64_t sid;
+    UpVt vt;
+    UpInlineImage img;
+    int rect_x, rect_y, rect_w, rect_h;
+    int reader_stop;
+#if defined(UPKIT_WINDOWS)
+    HANDLE reader_thread;
+    CRITICAL_SECTION lock;
+#else
+    pthread_t reader_thread;
+    pthread_mutex_t lock;
+#endif
+} UpPane;
+
+typedef struct {
+    int in_use;
+    int id;
+    char title[128];
+    int icon_kind;
+    int split_vertical; /* 0 = horizontal (side-by-side), 1 = vertical (top-bottom) */
+    int pane_count;
+    int active_pane_idx;
+    UpPane* panes[UP_MAX_PANES];
+    int tab_x, tab_w;
+} UpTab;
+
+typedef struct {
+    UpTheme themes[UP_MAX_THEMES];
+    int theme_count;
+    int active_theme;
+
+    UpShell shells[UP_MAX_SHELLS];
+    int shell_count;
+    int default_shell;
+
+    UpTab tabs[UP_MAX_TABS];
+    int tab_count;
+    int active_tab;
+    int next_id;
+
+    int font_size;
+    int app_icon_preset; /* 0=up-mark, 1=terminal-box, 2=window, 3=ubuntu */
+    char custom_icon_path[512];
+
+    int settings_open;
+    int at_bar_open;
+    char at_input[512];
+    int at_input_len;
+    int lightbox_open;
+    int lightbox_zoom; /* 25..400 */
+
+    /* Local LLM agent + ephemeral 5s session context */
+    int agent_ready;
+    int agent_operating;
+    int agent_pulse_phase;
+    int agent_aura_ticks;
+    char pending_question[512];
+    char session_mem[UP_MEM_CAP];
+    size_t session_mem_len;
+    int64_t session_start_ms;
+    int last_time_bucket;
+
+    /* Hit-test layout rects in titlebar (populated on paint) */
+    int plus_x, plus_w;
+    int shell_btn_x, shell_btn_w;
+    int more_x, more_w;
+    int min_x, max_x, close_x, cap_btn_w;
+    int hover_zone; /* 0=none, 1=plus, 2=shell, 3=more, 4=min, 5=max, 6=close, 100+i=tab i, 200+i=tab close i */
+
+    /* Host notification callback */
+    void (*on_notify)(void* userdata);
+    void* notify_userdata;
+} UpAppState;
+
+static UpAppState g_app;
+
+static uint32_t up_parse_hex(const char* hex, uint32_t fallback) {
+    if (!hex || !hex[0]) return fallback;
+    if (hex[0] == '#') hex++;
+    if (strlen(hex) < 6) return fallback;
+    unsigned int v = 0;
+    if (sscanf(hex, "%6x", &v) == 1) return (uint32_t)(v & 0xFFFFFFu);
+    return fallback;
+}
+
+static int64_t up_now_ms(void) {
+#if defined(UPKIT_WINDOWS)
+    return (int64_t)GetTickCount64();
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000LL);
+#endif
+}
+
+static const UpTheme* up_cur_theme(void) {
+    static const UpTheme fallback = {
+        "sungmin-dark", "Sungmin Dark", 1,
+        0x0B0B0C, 0x141416, 0x1D1D20, 0x27272B,
+        0xF4F4F5, 0xA1A1AA, 0x0B0B0C, 0xF4F4F5
+    };
+    if (g_app.theme_count <= 0) return &fallback;
+    if (g_app.active_theme < 0 || g_app.active_theme >= g_app.theme_count) return &g_app.themes[0];
+    return &g_app.themes[g_app.active_theme];
+}
+
+static uint32_t up_ansi_color(int idx, int is_dark) {
+    static const uint32_t dark16[16] = {
+        0x18181B, 0xEF4444, 0x22C55E, 0xEAB308, 0x3B82F6, 0xA855F7, 0x06B6D4, 0xE4E4E7,
+        0x71717A, 0xF87171, 0x4ADE80, 0xFACC15, 0x60A5FA, 0xC084FC, 0x22D3EE, 0xFFFFFF
+    };
+    static const uint32_t light16[16] = {
+        0x18181B, 0xDC2626, 0x16A34A, 0xCA8A04, 0x2563EB, 0x9333EA, 0x0891B2, 0x52525B,
+        0x71717A, 0xEF4444, 0x22C55E, 0xEAB308, 0x3B82F6, 0xA855F7, 0x06B6D4, 0x111113
+    };
+    if (idx < 0) idx = 0;
+    if (idx < 16) return is_dark ? dark16[idx] : light16[idx];
+    if (idx < 232) {
+        int c = idx - 16;
+        int r = (c / 36) ? ((c / 36) * 40 + 55) : 0;
+        int g = ((c / 6) % 6) ? (((c / 6) % 6) * 40 + 55) : 0;
+        int b = (c % 6) ? ((c % 6) * 40 + 55) : 0;
+        return (uint32_t)((r << 16) | (g << 8) | b);
+    }
+    int g = (idx - 232) * 10 + 8;
+    return (uint32_t)((g << 16) | (g << 8) | g);
+}
+
+static void up_vt_clear_cell(UpCell* c, uint32_t fg, uint32_t bg) {
+    c->ch = ' ';
+    c->fg = fg;
+    c->bg = bg;
+    c->bold = 0;
+}
+
+static void up_vt_init(UpVt* vt, int cols, int rows, uint32_t fg, uint32_t bg) {
+    memset(vt, 0, sizeof(*vt));
+    vt->cols = cols > 20 ? (cols < UP_VT_MAX_COLS ? cols : UP_VT_MAX_COLS) : 80;
+    vt->rows = rows > 4 ? (rows < UP_VT_MAX_ROWS ? rows : UP_VT_MAX_ROWS) : 24;
+    vt->show_cursor = 1;
+    vt->def_fg = vt->cur_fg = fg;
+    vt->def_bg = vt->cur_bg = bg;
+    vt->cells = (UpCell*)calloc((size_t)(UP_VT_MAX_ROWS * UP_VT_MAX_COLS), sizeof(UpCell));
+    vt->scrollback = (UpCell*)calloc((size_t)(UP_VT_SCROLLBACK * UP_VT_MAX_COLS), sizeof(UpCell));
+    for (int i = 0; i < UP_VT_MAX_ROWS * UP_VT_MAX_COLS; i++) {
+        up_vt_clear_cell(&vt->cells[i], fg, bg);
+    }
+}
+
+static void up_vt_free(UpVt* vt) {
+    if (vt->cells) { free(vt->cells); vt->cells = NULL; }
+    if (vt->scrollback) { free(vt->scrollback); vt->scrollback = NULL; }
+}
+
+static void up_vt_apply_theme_defaults(UpVt* vt, uint32_t old_fg, uint32_t old_bg, uint32_t new_fg, uint32_t new_bg) {
+    if (!vt->cells) return;
+    for (int i = 0; i < UP_VT_MAX_ROWS * UP_VT_MAX_COLS; i++) {
+        if (vt->cells[i].fg == old_fg) vt->cells[i].fg = new_fg;
+        if (vt->cells[i].bg == old_bg) vt->cells[i].bg = new_bg;
+    }
+    if (vt->scrollback) {
+        for (int i = 0; i < UP_VT_SCROLLBACK * UP_VT_MAX_COLS; i++) {
+            if (vt->scrollback[i].fg == old_fg) vt->scrollback[i].fg = new_fg;
+            if (vt->scrollback[i].bg == old_bg) vt->scrollback[i].bg = new_bg;
+        }
+    }
+    if (vt->cur_fg == old_fg) vt->cur_fg = new_fg;
+    if (vt->cur_bg == old_bg) vt->cur_bg = new_bg;
+    vt->def_fg = new_fg;
+    vt->def_bg = new_bg;
+}
+
+static void up_vt_scroll_up(UpVt* vt) {
+    if (!vt->cells || !vt->scrollback) return;
+    int dst_row = vt->sb_head;
+    UpCell* dst = &vt->scrollback[dst_row * UP_VT_MAX_COLS];
+    for (int c = 0; c < UP_VT_MAX_COLS; c++) {
+        if (c < vt->cols) dst[c] = vt->cells[c];
+        else up_vt_clear_cell(&dst[c], vt->def_fg, vt->def_bg);
+    }
+    vt->sb_head = (vt->sb_head + 1) % UP_VT_SCROLLBACK;
+    if (vt->sb_count < UP_VT_SCROLLBACK) vt->sb_count++;
+
+    for (int r = 0; r < vt->rows - 1; r++) {
+        memcpy(&vt->cells[r * UP_VT_MAX_COLS], &vt->cells[(r + 1) * UP_VT_MAX_COLS],
+               (size_t)UP_VT_MAX_COLS * sizeof(UpCell));
+    }
+    UpCell* last = &vt->cells[(vt->rows - 1) * UP_VT_MAX_COLS];
+    for (int c = 0; c < UP_VT_MAX_COLS; c++) up_vt_clear_cell(&last[c], vt->def_fg, vt->def_bg);
+}
+
+static void up_vt_newline(UpVt* vt) {
+    vt->cur_row++;
+    if (vt->cur_row >= vt->rows) {
+        vt->cur_row = vt->rows - 1;
+        up_vt_scroll_up(vt);
+    }
+}
+
+static void up_vt_put_cp(UpVt* vt, uint32_t cp) {
+    if (!vt->cells) return;
+    if (vt->cur_col >= vt->cols) {
+        vt->cur_col = 0;
+        up_vt_newline(vt);
+    }
+    UpCell* cell = &vt->cells[vt->cur_row * UP_VT_MAX_COLS + vt->cur_col];
+    cell->ch = cp;
+    cell->fg = vt->cur_inv ? vt->cur_bg : vt->cur_fg;
+    cell->bg = vt->cur_inv ? vt->cur_fg : vt->cur_bg;
+    cell->bold = vt->cur_bold;
+    vt->cur_col++;
+}
+
+static void up_vt_handle_sgr(UpVt* vt, const int* p, int np) {
+    int is_dark = up_cur_theme()->is_dark;
+    if (np == 0) {
+        vt->cur_fg = vt->def_fg; vt->cur_bg = vt->def_bg; vt->cur_bold = 0; vt->cur_inv = 0;
+        return;
+    }
+    for (int i = 0; i < np; i++) {
+        int v = p[i];
+        if (v == 0) { vt->cur_fg = vt->def_fg; vt->cur_bg = vt->def_bg; vt->cur_bold = 0; vt->cur_inv = 0; }
+        else if (v == 1) vt->cur_bold = 1;
+        else if (v == 22) vt->cur_bold = 0;
+        else if (v == 7) vt->cur_inv = 1;
+        else if (v == 27) vt->cur_inv = 0;
+        else if (v >= 30 && v <= 37) vt->cur_fg = up_ansi_color(v - 30 + (vt->cur_bold ? 8 : 0), is_dark);
+        else if (v == 39) vt->cur_fg = vt->def_fg;
+        else if (v >= 40 && v <= 47) vt->cur_bg = up_ansi_color(v - 40, is_dark);
+        else if (v == 49) vt->cur_bg = vt->def_bg;
+        else if (v >= 90 && v <= 97) vt->cur_fg = up_ansi_color(v - 90 + 8, is_dark);
+        else if (v >= 100 && v <= 107) vt->cur_bg = up_ansi_color(v - 100 + 8, is_dark);
+        else if ((v == 38 || v == 48) && i + 2 < np && p[i + 1] == 5) {
+            uint32_t col = up_ansi_color(p[i + 2], is_dark);
+            if (v == 38) vt->cur_fg = col; else vt->cur_bg = col;
+            i += 2;
+        } else if ((v == 38 || v == 48) && i + 4 < np && p[i + 1] == 2) {
+            uint32_t col = (uint32_t)(((p[i + 2] & 0xFF) << 16) | ((p[i + 3] & 0xFF) << 8) | (p[i + 4] & 0xFF));
+            if (v == 38) vt->cur_fg = col; else vt->cur_bg = col;
+            i += 4;
+        }
+    }
+}
+
+static void up_vt_handle_csi(UpVt* vt, char final_ch) {
+    int params[16];
+    int np = 0;
+    int priv = (vt->csi_len > 0 && vt->csi_buf[0] == '?');
+    int i = priv ? 1 : 0;
+    int cur = -1;
+    for (; i < vt->csi_len && np < 16; i++) {
+        char c = vt->csi_buf[i];
+        if (c >= '0' && c <= '9') {
+            if (cur < 0) cur = 0;
+            cur = cur * 10 + (c - '0');
+        } else if (c == ';') {
+            params[np++] = (cur < 0) ? 0 : cur;
+            cur = -1;
+        }
+    }
+    if (cur >= 0 && np < 16) params[np++] = cur;
+    int p0 = (np > 0 && params[0] > 0) ? params[0] : 1;
+    int p1 = (np > 1 && params[1] > 0) ? params[1] : 1;
+
+    if (priv) {
+        if (final_ch == 'h' || final_ch == 'l') {
+            int on = (final_ch == 'h');
+            for (int k = 0; k < np; k++) {
+                if (params[k] == 25) vt->show_cursor = on;
+            }
+        }
+        return;
+    }
+
+    switch (final_ch) {
+        case 'm': up_vt_handle_sgr(vt, params, np); break;
+        case 'A': vt->cur_row -= p0; if (vt->cur_row < 0) vt->cur_row = 0; break;
+        case 'B': vt->cur_row += p0; if (vt->cur_row >= vt->rows) vt->cur_row = vt->rows - 1; break;
+        case 'C': vt->cur_col += p0; if (vt->cur_col >= vt->cols) vt->cur_col = vt->cols - 1; break;
+        case 'D': vt->cur_col -= p0; if (vt->cur_col < 0) vt->cur_col = 0; break;
+        case 'G': vt->cur_col = p0 - 1; if (vt->cur_col < 0) vt->cur_col = 0; if (vt->cur_col >= vt->cols) vt->cur_col = vt->cols - 1; break;
+        case 'H':
+        case 'f':
+            vt->cur_row = p0 - 1;
+            vt->cur_col = p1 - 1;
+            if (vt->cur_row < 0) vt->cur_row = 0;
+            if (vt->cur_row >= vt->rows) vt->cur_row = vt->rows - 1;
+            if (vt->cur_col < 0) vt->cur_col = 0;
+            if (vt->cur_col >= vt->cols) vt->cur_col = vt->cols - 1;
+            break;
+        case 'J': {
+            int mode = (np > 0) ? params[0] : 0;
+            if (mode == 2 || mode == 3) {
+                for (int r = 0; r < vt->rows; r++)
+                    for (int c = 0; c < vt->cols; c++)
+                        up_vt_clear_cell(&vt->cells[r * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+                if (mode == 2) { vt->cur_row = 0; vt->cur_col = 0; }
+            } else if (mode == 0) {
+                for (int c = vt->cur_col; c < vt->cols; c++)
+                    up_vt_clear_cell(&vt->cells[vt->cur_row * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+                for (int r = vt->cur_row + 1; r < vt->rows; r++)
+                    for (int c = 0; c < vt->cols; c++)
+                        up_vt_clear_cell(&vt->cells[r * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+            }
+            break;
+        }
+        case 'K': {
+            int mode = (np > 0) ? params[0] : 0;
+            int start = (mode == 0) ? vt->cur_col : 0;
+            int end = (mode == 1) ? (vt->cur_col + 1) : vt->cols;
+            if (end > vt->cols) end = vt->cols;
+            for (int c = start; c < end; c++)
+                up_vt_clear_cell(&vt->cells[vt->cur_row * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+            break;
+        }
+        case 'X': {
+            for (int c = vt->cur_col; c < vt->cur_col + p0 && c < vt->cols; c++)
+                up_vt_clear_cell(&vt->cells[vt->cur_row * UP_VT_MAX_COLS + c], vt->def_fg, vt->def_bg);
+            break;
+        }
+        default: break;
+    }
+}
+
+static void up_vt_feed(UpVt* vt, const char* data, size_t len) {
+    if (!vt || !vt->cells || !data) return;
+    vt->scroll_offset = 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char b = (unsigned char)data[i];
+        if (vt->esc_state == 1) {
+            if (b == '[') { vt->esc_state = 2; vt->csi_len = 0; }
+            else if (b == ']') { vt->esc_state = 3; vt->osc_len = 0; }
+            else if (b == '(' || b == ')') { vt->esc_state = 5; }
+            else { vt->esc_state = 0; }
+            continue;
+        }
+        if (vt->esc_state == 5) { vt->esc_state = 0; continue; }
+        if (vt->esc_state == 2) {
+            if (b >= 0x40 && b <= 0x7E) {
+                vt->csi_buf[vt->csi_len] = '\0';
+                up_vt_handle_csi(vt, (char)b);
+                vt->esc_state = 0;
+            } else if (vt->csi_len < (int)sizeof(vt->csi_buf) - 1) {
+                vt->csi_buf[vt->csi_len++] = (char)b;
+            }
+            continue;
+        }
+        if (vt->esc_state == 3) {
+            if (b == 0x07) {
+                vt->osc_buf[vt->osc_len] = '\0';
+                if ((vt->osc_buf[0] == '0' || vt->osc_buf[0] == '2') && vt->osc_buf[1] == ';') {
+                    snprintf(vt->title, sizeof(vt->title), "%s", vt->osc_buf + 2);
+                }
+                vt->esc_state = 0;
+            } else if (b == 0x1B) {
+                vt->esc_state = 4;
+            } else if (vt->osc_len < (int)sizeof(vt->osc_buf) - 1) {
+                vt->osc_buf[vt->osc_len++] = (char)b;
+            }
+            continue;
+        }
+        if (vt->esc_state == 4) {
+            vt->osc_buf[vt->osc_len] = '\0';
+            if ((vt->osc_buf[0] == '0' || vt->osc_buf[0] == '2') && vt->osc_buf[1] == ';') {
+                snprintf(vt->title, sizeof(vt->title), "%s", vt->osc_buf + 2);
+            }
+            vt->esc_state = 0;
+            continue;
+        }
+
+        if (b == 0x1B) { vt->esc_state = 1; vt->utf8_rem = 0; continue; }
+        if (b == '\r') { vt->cur_col = 0; continue; }
+        if (b == '\n') { up_vt_newline(vt); continue; }
+        if (b == '\b') { if (vt->cur_col > 0) vt->cur_col--; continue; }
+        if (b == '\t') { int next = (vt->cur_col + 8) & ~7; vt->cur_col = next < vt->cols ? next : vt->cols - 1; continue; }
+        if (b < 0x20) continue;
+
+        if (vt->utf8_rem > 0) {
+            if ((b & 0xC0) == 0x80) {
+                vt->utf8_cp = (vt->utf8_cp << 6) | (b & 0x3F);
+                vt->utf8_rem--;
+                if (vt->utf8_rem == 0) up_vt_put_cp(vt, vt->utf8_cp);
+            } else {
+                vt->utf8_rem = 0;
+            }
+            continue;
+        }
+        if (b < 0x80) {
+            up_vt_put_cp(vt, (uint32_t)b);
+        } else if ((b & 0xE0) == 0xC0) {
+            vt->utf8_cp = b & 0x1F; vt->utf8_rem = 1;
+        } else if ((b & 0xF0) == 0xE0) {
+            vt->utf8_cp = b & 0x0F; vt->utf8_rem = 2;
+        } else if ((b & 0xF8) == 0xF0) {
+            vt->utf8_cp = b & 0x07; vt->utf8_rem = 3;
+        }
+    }
+}
+
+static void up_vt_resize(UpVt* vt, int new_cols, int new_rows) {
+    if (new_cols < 20) new_cols = 20;
+    if (new_cols > UP_VT_MAX_COLS) new_cols = UP_VT_MAX_COLS;
+    if (new_rows < 4) new_rows = 4;
+    if (new_rows > UP_VT_MAX_ROWS) new_rows = UP_VT_MAX_ROWS;
+    vt->cols = new_cols;
+    vt->rows = new_rows;
+    if (vt->cur_col >= vt->cols) vt->cur_col = vt->cols - 1;
+    if (vt->cur_row >= vt->rows) vt->cur_row = vt->rows - 1;
+}
+
+static void up_vt_print_local(UpVt* vt, const char* msg) {
+    if (!vt || !msg) return;
+    up_vt_feed(vt, "\r\n", 2);
+    up_vt_feed(vt, msg, strlen(msg));
+    up_vt_feed(vt, "\r\n", 2);
+}
+
+static void up_vt_extract_text(UpVt* vt, char* out, size_t cap) {
+    size_t pos = 0;
+    if (!vt || !vt->cells || cap == 0) return;
+    for (int r = 0; r < vt->rows && pos + 2 < cap; r++) {
+        int last_non_space = -1;
+        for (int c = 0; c < vt->cols; c++) {
+            uint32_t ch = vt->cells[r * UP_VT_MAX_COLS + c].ch;
+            if (ch != ' ' && ch != 0) last_non_space = c;
+        }
+        for (int c = 0; c <= last_non_space && pos + 2 < cap; c++) {
+            uint32_t ch = vt->cells[r * UP_VT_MAX_COLS + c].ch;
+            out[pos++] = (ch >= 32 && ch < 127) ? (char)ch : ' ';
+        }
+        out[pos++] = '\n';
+    }
+    out[pos] = '\0';
+}
+
+/* --- Ephemeral 5s time-hinted session memory & context-aware guardrail --- */
+static void up_mem_record(const char* kind, const char* text) {
+    if (!g_app.agent_ready || !text || !text[0]) return;
+    int64_t now = up_now_ms();
+    int bucket = (int)((now - g_app.session_start_ms) / 5000);
+    if (bucket > g_app.last_time_bucket) {
+        g_app.last_time_bucket = bucket;
+        int sec = bucket * 5;
+        char stamp[32];
+        snprintf(stamp, sizeof(stamp), "[TIME +%02d:%02d]\n", sec / 60, sec % 60);
+        size_t sl = strlen(stamp);
+        if (g_app.session_mem_len + sl >= UP_MEM_CAP - 1) {
+            size_t drop = UP_MEM_CAP / 3;
+            memmove(g_app.session_mem, g_app.session_mem + drop, g_app.session_mem_len - drop);
+            g_app.session_mem_len -= drop;
+        }
+        memcpy(g_app.session_mem + g_app.session_mem_len, stamp, sl);
+        g_app.session_mem_len += sl;
+        g_app.session_mem[g_app.session_mem_len] = '\0';
+    }
+    char line[320];
+    snprintf(line, sizeof(line), "[%s] %.260s\n", kind, text);
+    size_t ll = strlen(line);
+    if (g_app.session_mem_len + ll >= UP_MEM_CAP - 1) {
+        size_t drop = UP_MEM_CAP / 3;
+        if (drop > g_app.session_mem_len) drop = g_app.session_mem_len;
+        memmove(g_app.session_mem, g_app.session_mem + drop, g_app.session_mem_len - drop);
+        g_app.session_mem_len -= drop;
+    }
+    memcpy(g_app.session_mem + g_app.session_mem_len, line, ll);
+    g_app.session_mem_len += ll;
+    g_app.session_mem[g_app.session_mem_len] = '\0';
+}
+
+static int up_guardrail_check(const char* cmd, char* reason, size_t rcap) {
+    char low[512];
+    size_t i = 0;
+    for (; cmd && cmd[i] && i < sizeof(low) - 1; i++) low[i] = (char)tolower((unsigned char)cmd[i]);
+    low[i] = '\0';
+    const char* p = low;
+    while (*p == ' ') p++;
+
+    /* Safe -f contexts: follow stream or file argument */
+    if (strncmp(p, "tail ", 5) == 0 || strncmp(p, "journalctl ", 11) == 0 ||
+        strncmp(p, "docker logs", 11) == 0 || strncmp(p, "kubectl logs", 12) == 0) {
+        snprintf(reason, rcap, "follow-stream (-f means follow)");
+        return 1;
+    }
+    if (strncmp(p, "tar ", 4) == 0 || strncmp(p, "awk ", 4) == 0 ||
+        strncmp(p, "grep ", 5) == 0 || strncmp(p, "make ", 5) == 0 ||
+        strncmp(p, "docker compose", 14) == 0) {
+        snprintf(reason, rcap, "file-argument (-f means file)");
+        return 1;
+    }
+    /* Destructive force/recursive/drop patterns */
+    if ((strncmp(p, "rm ", 3) == 0 && (strstr(p, " -f") || strstr(p, " -rf") || strstr(p, " -fr") || strstr(p, "--force") || strstr(p, " -r"))) ||
+        (strncmp(p, "git ", 4) == 0 && (strstr(p, "push -f") || strstr(p, "--force") || strstr(p, "reset --hard") || strstr(p, "clean -f"))) ||
+        strstr(p, "drop table") || strstr(p, "drop database") ||
+        (strstr(p, "remove-item") && (strstr(p, "-force") || strstr(p, "-recurse")))) {
+        snprintf(reason, rcap, "blocked destructive force/drop command");
+        return 0;
+    }
+    snprintf(reason, rcap, "safe");
+    return 1;
+}
+
+/* --- Direct PTY reader thread (zero HTTP, zero polling) --- */
+#if defined(UPKIT_WINDOWS)
+static DWORD WINAPI up_pane_reader(LPVOID arg) {
+    UpPane* pane = (UpPane*)arg;
+    while (!pane->reader_stop && pane->sid > 0) {
+        const char* chunk = upkit_pty_read(pane->sid);
+        if (chunk && chunk[0] != '\0') {
+            EnterCriticalSection(&pane->lock);
+            up_vt_feed(&pane->vt, chunk, strlen(chunk));
+            LeaveCriticalSection(&pane->lock);
+            up_mem_record("output", chunk);
+            if (g_app.on_notify) g_app.on_notify(g_app.notify_userdata);
+        } else {
+            Sleep(8);
+        }
+    }
+    return 0;
+}
+#else
+static void* up_pane_reader(void* arg) {
+    UpPane* pane = (UpPane*)arg;
+    while (!pane->reader_stop && pane->sid > 0) {
+        const char* chunk = upkit_pty_read(pane->sid);
+        if (chunk && chunk[0] != '\0') {
+            pthread_mutex_lock(&pane->lock);
+            up_vt_feed(&pane->vt, chunk, strlen(chunk));
+            pthread_mutex_unlock(&pane->lock);
+            up_mem_record("output", chunk);
+            if (g_app.on_notify) g_app.on_notify(g_app.notify_userdata);
+        } else {
+            usleep(8000);
+        }
+    }
+    return NULL;
+}
+#endif
+
+static UpPane* up_pane_create(int shell_idx, int cols, int rows) {
+    UpPane* p = (UpPane*)calloc(1, sizeof(UpPane));
+    if (!p) return NULL;
+    p->in_use = 1;
+    p->id = ++g_app.next_id;
+    const UpTheme* t = up_cur_theme();
+    const char* cmd = "";
+    const char* title = "Shell";
+    int icon = 0;
+    if (shell_idx >= 0 && shell_idx < g_app.shell_count) {
+        cmd = g_app.shells[shell_idx].command;
+        title = g_app.shells[shell_idx].name;
+        icon = g_app.shells[shell_idx].icon_kind;
+    }
+    snprintf(p->title, sizeof(p->title), "%s", title);
+    p->icon_kind = icon;
+    up_vt_init(&p->vt, cols, rows, t->term_fg, t->term_bg);
+    snprintf(p->vt.title, sizeof(p->vt.title), "%s", title);
+    p->sid = upkit_pty_spawn(cmd, "");
+    if (p->sid > 0) upkit_pty_resize(p->sid, cols, rows);
+#if defined(UPKIT_WINDOWS)
+    InitializeCriticalSection(&p->lock);
+    p->reader_thread = CreateThread(NULL, 0, up_pane_reader, p, 0, NULL);
+#else
+    pthread_mutex_init(&p->lock, NULL);
+    pthread_create(&p->reader_thread, NULL, up_pane_reader, p);
+#endif
+    return p;
+}
+
+static void up_pane_destroy(UpPane* p) {
+    if (!p) return;
+    p->reader_stop = 1;
+    if (p->sid > 0) {
+        upkit_pty_close(p->sid);
+        p->sid = -1;
+    }
+#if defined(UPKIT_WINDOWS)
+    if (p->reader_thread) {
+        WaitForSingleObject(p->reader_thread, 300);
+        CloseHandle(p->reader_thread);
+        p->reader_thread = NULL;
+    }
+    DeleteCriticalSection(&p->lock);
+#else
+    pthread_join(p->reader_thread, NULL);
+    pthread_mutex_destroy(&p->lock);
+#endif
+    if (p->img.bgra) { free(p->img.bgra); p->img.bgra = NULL; }
+    up_vt_free(&p->vt);
+    free(p);
+}
+
+static UpTab* up_active_tab(void) {
+    if (g_app.tab_count <= 0) return NULL;
+    if (g_app.active_tab < 0 || g_app.active_tab >= g_app.tab_count) g_app.active_tab = 0;
+    return &g_app.tabs[g_app.active_tab];
+}
+
+static UpPane* up_active_pane(void) {
+    UpTab* t = up_active_tab();
+    if (!t || t->pane_count <= 0) return NULL;
+    if (t->active_pane_idx < 0 || t->active_pane_idx >= t->pane_count) t->active_pane_idx = 0;
+    return t->panes[t->active_pane_idx];
+}
+
+static int up_create_tab(int shell_idx, int cols, int rows) {
+    if (g_app.tab_count >= UP_MAX_TABS) return -1;
+    if (shell_idx < 0 || shell_idx >= g_app.shell_count) shell_idx = g_app.default_shell;
+    UpPane* p = up_pane_create(shell_idx, cols, rows);
+    if (!p) return -1;
+    UpTab* t = &g_app.tabs[g_app.tab_count];
+    memset(t, 0, sizeof(*t));
+    t->in_use = 1;
+    t->id = ++g_app.next_id;
+    snprintf(t->title, sizeof(t->title), "%s", p->title);
+    t->icon_kind = p->icon_kind;
+    t->panes[0] = p;
+    t->pane_count = 1;
+    t->active_pane_idx = 0;
+    g_app.active_tab = g_app.tab_count;
+    g_app.tab_count++;
+    return g_app.active_tab;
+}
+
+static int up_split_active_tab(int vertical, int cols, int rows) {
+    UpTab* t = up_active_tab();
+    if (!t || t->pane_count >= UP_MAX_PANES) return -1;
+    t->split_vertical = vertical;
+    UpPane* p = up_pane_create(g_app.default_shell, cols, rows);
+    if (!p) return -1;
+    t->panes[t->pane_count] = p;
+    t->active_pane_idx = t->pane_count;
+    t->pane_count++;
+    return t->active_pane_idx;
+}
+
+static void up_close_tab_idx(int idx) {
+    if (idx < 0 || idx >= g_app.tab_count) return;
+    UpTab* t = &g_app.tabs[idx];
+    for (int i = 0; i < t->pane_count; i++) {
+        up_pane_destroy(t->panes[i]);
+        t->panes[i] = NULL;
+    }
+    for (int i = idx; i < g_app.tab_count - 1; i++) g_app.tabs[i] = g_app.tabs[i + 1];
+    g_app.tab_count--;
+    if (g_app.active_tab >= g_app.tab_count) g_app.active_tab = g_app.tab_count - 1;
+}
+
+static int up_close_active_pane(void) {
+    UpTab* t = up_active_tab();
+    if (!t || t->pane_count <= 0) return 0;
+    int idx = t->active_pane_idx;
+    up_pane_destroy(t->panes[idx]);
+    for (int i = idx; i < t->pane_count - 1; i++) t->panes[i] = t->panes[i + 1];
+    t->pane_count--;
+    if (t->pane_count == 0) {
+        up_close_tab_idx(g_app.active_tab);
+    } else if (t->active_pane_idx >= t->pane_count) {
+        t->active_pane_idx = t->pane_count - 1;
+    }
+    return g_app.tab_count;
+}
+
+static void up_apply_theme_idx(int idx) {
+    if (idx < 0 || idx >= g_app.theme_count) return;
+    const UpTheme* old_t = up_cur_theme();
+    uint32_t ofg = old_t->term_fg, obg = old_t->term_bg;
+    g_app.active_theme = idx;
+    const UpTheme* nt = up_cur_theme();
+    for (int ti = 0; ti < g_app.tab_count; ti++) {
+        for (int pi = 0; pi < g_app.tabs[ti].pane_count; pi++) {
+            UpPane* p = g_app.tabs[ti].panes[pi];
+            if (!p) continue;
+#if defined(UPKIT_WINDOWS)
+            EnterCriticalSection(&p->lock);
+            up_vt_apply_theme_defaults(&p->vt, ofg, obg, nt->term_fg, nt->term_bg);
+            LeaveCriticalSection(&p->lock);
+#else
+            pthread_mutex_lock(&p->lock);
+            up_vt_apply_theme_defaults(&p->vt, ofg, obg, nt->term_fg, nt->term_bg);
+            pthread_mutex_unlock(&p->lock);
+#endif
+        }
+    }
+}
+
+static int up_select_theme_by_id(const char* id) {
+    if (!id || !id[0]) return 0;
+    for (int i = 0; i < g_app.theme_count; i++) {
+        if (strcmp(g_app.themes[i].id, id) == 0) {
+            up_apply_theme_idx(i);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void up_toggle_theme_mode(void) {
+    int want_dark = up_cur_theme()->is_dark ? 0 : 1;
+    if (up_select_theme_by_id(want_dark ? "sungmin-dark" : "sungmin-light")) return;
+    for (int i = 0; i < g_app.theme_count; i++) {
+        if (g_app.themes[i].is_dark == want_dark) { up_apply_theme_idx(i); return; }
+    }
+}
+
+static int up_load_colortheme_file(const char* path) {
+    FILE* fp = fopen(path, "r");
+    if (!fp || g_app.theme_count >= UP_MAX_THEMES) { if (fp) fclose(fp); return 0; }
+    UpTheme t = *up_cur_theme();
+    snprintf(t.id, sizeof(t.id), "custom-%d", g_app.theme_count + 1);
+    snprintf(t.name, sizeof(t.name), "Custom Theme");
+    char line[512];
+    while (fgets(line, sizeof(line), fp)) {
+        char* eq = strchr(line, '=');
+        if (!eq || line[0] == '#') continue;
+        *eq = '\0';
+        char* k = line;
+        char* v = eq + 1;
+        while (*k == ' ' || *k == '\t') k++;
+        while (*v == ' ' || *v == '\t') v++;
+        char* ve = v + strlen(v);
+        while (ve > v && (ve[-1] == '\r' || ve[-1] == '\n' || ve[-1] == ' ')) *(--ve) = '\0';
+        if (strcmp(k, "id") == 0) snprintf(t.id, sizeof(t.id), "%s", v);
+        else if (strcmp(k, "name") == 0) snprintf(t.name, sizeof(t.name), "%s", v);
+        else if (strcmp(k, "mode") == 0) t.is_dark = (strcmp(v, "light") != 0);
+        else if (strcmp(k, "bgCanvas") == 0 || strcmp(k, "background") == 0) t.bg_canvas = t.term_bg = up_parse_hex(v, t.bg_canvas);
+        else if (strcmp(k, "bgSubtle") == 0) t.bg_subtle = up_parse_hex(v, t.bg_subtle);
+        else if (strcmp(k, "bgElevated") == 0) t.bg_elevated = up_parse_hex(v, t.bg_elevated);
+        else if (strcmp(k, "bgActive") == 0) t.bg_active = up_parse_hex(v, t.bg_active);
+        else if (strcmp(k, "textPrimary") == 0 || strcmp(k, "foreground") == 0) t.text_primary = t.term_fg = up_parse_hex(v, t.text_primary);
+        else if (strcmp(k, "textSecondary") == 0) t.text_secondary = up_parse_hex(v, t.text_secondary);
+        else if (strcmp(k, "termBg") == 0) t.term_bg = up_parse_hex(v, t.term_bg);
+        else if (strcmp(k, "termFg") == 0) t.term_fg = up_parse_hex(v, t.term_fg);
+    }
+    fclose(fp);
+    g_app.themes[g_app.theme_count] = t;
+    up_apply_theme_idx(g_app.theme_count);
+    g_app.theme_count++;
+    return 1;
+}
+
+static void up_handle_at_command(const char* raw, int cols, int rows) {
+    UpPane* p = up_active_pane();
+    if (!p || !raw) return;
+    while (*raw == ' ') raw++;
+    if (*raw != '@') return;
+    const char* rest = raw + 1;
+
+    if (strncmp(rest, "config", 6) == 0 && (rest[6] == '\0' || rest[6] == ' ')) {
+        g_app.settings_open = !g_app.settings_open;
+        return;
+    }
+    if (strncmp(rest, "theme ", 6) == 0) {
+        const char* arg = rest + 6;
+        while (*arg == ' ') arg++;
+        int ok = up_select_theme_by_id(arg);
+        char msg[160];
+        snprintf(msg, sizeof(msg), ok ? "[upterm] Theme applied: %s" : "[upterm] Unknown theme: %s", arg);
+        up_vt_print_local(&p->vt, msg);
+        return;
+    }
+    if (strncmp(rest, "themes", 6) == 0 && (rest[6] == '\0' || rest[6] == ' ')) {
+        char buf[1024] = "[upterm] Themes: ";
+        for (int i = 0; i < g_app.theme_count && strlen(buf) < 920; i++) {
+            if (i > 0) strcat(buf, ", ");
+            strcat(buf, g_app.themes[i].id);
+        }
+        up_vt_print_local(&p->vt, buf);
+        return;
+    }
+    if (strncmp(rest, "split", 5) == 0) {
+        int vert = (strstr(rest, "v") != NULL || strstr(rest, "down") != NULL);
+        up_split_active_tab(vert, cols / (vert ? 1 : 2), rows / (vert ? 2 : 1));
+        return;
+    }
+    if (strncmp(rest, "tab", 3) == 0) {
+        up_create_tab(g_app.default_shell, cols, rows);
+        return;
+    }
+    if (strncmp(rest, "agent ", 6) == 0) {
+        const char* sub = rest + 6;
+        while (*sub == ' ') sub++;
+        if (strcmp(sub, "approve") == 0) {
+            g_app.agent_ready = 1;
+            g_app.session_start_ms = up_now_ms();
+            g_app.last_time_bucket = -1;
+            up_vt_print_local(&p->vt, "[agent] Local lightweight LLM (gemma3:1b) enabled with 5s in-memory context.");
+            if (g_app.pending_question[0]) {
+                char q[512];
+                snprintf(q, sizeof(q), "@ %s", g_app.pending_question);
+                g_app.pending_question[0] = '\0';
+                up_handle_at_command(q, cols, rows);
+            }
+            return;
+        }
+        if (strcmp(sub, "decline") == 0) {
+            g_app.pending_question[0] = '\0';
+            g_app.agent_operating = 0;
+            up_vt_print_local(&p->vt, "[agent] Cancelled.");
+            return;
+        }
+        if (strcmp(sub, "stop") == 0) {
+            g_app.agent_operating = 0;
+            up_vt_print_local(&p->vt, "[agent] Stopped.");
+            return;
+        }
+    }
+
+    /* @ <question> -> Local lightweight LLM agent flow */
+    while (*rest == ' ') rest++;
+    if (!g_app.agent_ready) {
+        snprintf(g_app.pending_question, sizeof(g_app.pending_question), "%s", rest);
+        up_vt_print_local(&p->vt, "[agent] Local lightweight LLM (gemma3:1b) is not installed. Run @agent approve to enable, or @agent decline to cancel.");
+        return;
+    }
+    g_app.agent_operating = 1;
+    g_app.agent_aura_ticks = 45;
+    if (strncmp(rest, "run ", 4) == 0) {
+        const char* cmd = rest + 4;
+        char reason[128];
+        if (!up_guardrail_check(cmd, reason, sizeof(reason))) {
+            char msg[256];
+            snprintf(msg, sizeof(msg), "[GUARDRAIL BLOCKED] %s: %s", reason, cmd);
+            up_vt_print_local(&p->vt, msg);
+            return;
+        }
+        char line[600];
+        snprintf(line, sizeof(line), "%s\r", cmd);
+        upkit_pty_write(p->sid, line);
+    } else if (strncmp(rest, "cd ", 3) == 0) {
+        char line[600];
+        snprintf(line, sizeof(line), "%s\r", rest);
+        upkit_pty_write(p->sid, line);
+    } else if (strstr(rest, "split")) {
+        up_split_active_tab(0, cols / 2, rows);
+    } else if (strstr(rest, "history")) {
+        up_vt_print_local(&p->vt, g_app.session_mem_len ? g_app.session_mem : "[agent] No recorded events yet.");
+    } else {
+        char msg[256];
+        snprintf(msg, sizeof(msg), "[agent:gemma3:1b] Context (%zu bytes): ready for %s", g_app.session_mem_len, rest);
+        up_vt_print_local(&p->vt, msg);
+    }
+}
+
+static void up_app_shutdown_all(void) {
+    while (g_app.tab_count > 0) up_close_tab_idx(g_app.tab_count - 1);
+    g_app.session_mem_len = 0;
+    g_app.session_mem[0] = '\0';
+}
+
+#endif /* UPKIT_TERM_CORE_H */

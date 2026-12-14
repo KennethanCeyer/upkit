@@ -19,8 +19,6 @@
 
 #if defined(_WIN32)
   #define UPKIT_WINDOWS 1
-  #include <winsock2.h>
-  #include <ws2tcpip.h>
   #include <windows.h>
   #include <shellapi.h>
   #define UPKIT_EXPORT __declspec(dllexport)
@@ -32,9 +30,6 @@
   #include <errno.h>
   #include <signal.h>
   #include <pthread.h>
-  #include <sys/socket.h>
-  #include <netinet/in.h>
-  #include <arpa/inet.h>
   #include <sys/ioctl.h>
   #include <sys/wait.h>
   #include <util.h>
@@ -48,9 +43,6 @@
   #include <errno.h>
   #include <signal.h>
   #include <pthread.h>
-  #include <sys/socket.h>
-  #include <netinet/in.h>
-  #include <arpa/inet.h>
   #include <sys/ioctl.h>
   #include <sys/wait.h>
   #include <pty.h>
@@ -528,8 +520,17 @@ UPKIT_EXPORT int64_t upkit_js_destroy(int64_t ctx_id) {
 }
 
 /* =========================================================================
- * 3. Native Desktop Window Host (GTK3+WebKit2GTK / Cocoa / Win32)
+ * 3. True Native In-Process Desktop GUI Runtime (Zero HTTP, Zero Browser)
+ *    - Windows: Win32 NonClientIslandWindow + DWM + GDI + direct ConPTY
+ *    - Linux:   GTK3 CSD Frameless + Cairo + direct forkpty
  * ========================================================================= */
+
+#include "upkit_term_core.h"
+#if defined(UPKIT_WINDOWS)
+#include "upkit_win32_gui.h"
+#elif defined(UPKIT_LINUX)
+#include "upkit_linux_gui.h"
+#endif
 
 UPKIT_EXPORT int64_t upkit_win_available(void) {
 #if defined(UPKIT_WINDOWS)
@@ -538,413 +539,111 @@ UPKIT_EXPORT int64_t upkit_win_available(void) {
     return 1;
 #else
     void* gtk = dlopen("libgtk-3.so.0", RTLD_LAZY | RTLD_LOCAL);
-    void* wk  = dlopen("libwebkit2gtk-4.0.so.37", RTLD_LAZY | RTLD_LOCAL);
-    int ok = (gtk != NULL && wk != NULL) ? 1 : 0;
-    if (wk) dlclose(wk);
+    void* cr  = dlopen("libcairo.so.2", RTLD_LAZY | RTLD_LOCAL);
+    int ok = (gtk != NULL && cr != NULL) ? 1 : 0;
+    if (cr) dlclose(cr);
     if (gtk) dlclose(gtk);
     return ok;
 #endif
 }
 
-UPKIT_EXPORT int64_t upkit_win_open_url(const char* title, const char* url, int64_t width, int64_t height) {
-#if defined(UPKIT_LINUX)
-    void* gtk = dlopen("libgtk-3.so.0", RTLD_LAZY | RTLD_GLOBAL);
-    void* wk  = dlopen("libwebkit2gtk-4.0.so.37", RTLD_LAZY | RTLD_GLOBAL);
-    if (!gtk || !wk) return -1;
-
-    typedef int   (*fn_gtk_init_check)(int*, char***);
-    typedef void* (*fn_gtk_window_new)(int);
-    typedef void  (*fn_gtk_window_set_title)(void*, const char*);
-    typedef void  (*fn_gtk_window_set_default_size)(void*, int, int);
-    typedef void  (*fn_gtk_container_add)(void*, void*);
-    typedef void  (*fn_gtk_widget_show_all)(void*);
-    typedef void  (*fn_gtk_main)(void);
-    typedef void  (*fn_gtk_main_quit)(void);
-    typedef unsigned long (*fn_g_signal_connect_data)(void*, const char*, void*, void*, void*, int);
-    typedef void* (*fn_webkit_web_view_new)(void);
-    typedef void  (*fn_webkit_web_view_load_uri)(void*, const char*);
-
-    fn_gtk_init_check p_init = (fn_gtk_init_check)dlsym(gtk, "gtk_init_check");
-    fn_gtk_window_new p_win  = (fn_gtk_window_new)dlsym(gtk, "gtk_window_new");
-    fn_gtk_window_set_title p_title = (fn_gtk_window_set_title)dlsym(gtk, "gtk_window_set_title");
-    fn_gtk_window_set_default_size p_size = (fn_gtk_window_set_default_size)dlsym(gtk, "gtk_window_set_default_size");
-    fn_gtk_container_add p_add = (fn_gtk_container_add)dlsym(gtk, "gtk_container_add");
-    fn_gtk_widget_show_all p_show = (fn_gtk_widget_show_all)dlsym(gtk, "gtk_widget_show_all");
-    fn_gtk_main p_main = (fn_gtk_main)dlsym(gtk, "gtk_main");
-    fn_gtk_main_quit p_quit = (fn_gtk_main_quit)dlsym(gtk, "gtk_main_quit");
-    fn_g_signal_connect_data p_sig = (fn_g_signal_connect_data)dlsym(gtk, "g_signal_connect_data");
-    fn_webkit_web_view_new p_wv = (fn_webkit_web_view_new)dlsym(wk, "webkit_web_view_new");
-    fn_webkit_web_view_load_uri p_load = (fn_webkit_web_view_load_uri)dlsym(wk, "webkit_web_view_load_uri");
-
-    if (!p_init || !p_win || !p_wv || !p_load || !p_main) return -2;
-    int argc = 0;
-    char** argv = NULL;
-    if (!p_init(&argc, &argv)) return -3;
-
-    void* win = p_win(0);
-    p_title(win, title ? title : "upkit");
-    p_size(win, (int)(width > 0 ? width : 1120), (int)(height > 0 ? height : 720));
-    if (p_sig && p_quit) {
-        p_sig(win, "destroy", (void*)p_quit, NULL, NULL, 0);
-    }
-    void* wv = p_wv();
-    p_load(wv, url ? url : "about:blank");
-    p_add(win, wv);
-    p_show(win);
-    p_main();
+UPKIT_EXPORT int64_t upkit_app_reset(void) {
+    up_app_shutdown_all();
+    memset(&g_app, 0, sizeof(g_app));
+    g_app.font_size = 13;
+    g_app.lightbox_zoom = 100;
+    g_app.last_time_bucket = -1;
+    g_app.session_start_ms = up_now_ms();
     return 0;
-#elif defined(UPKIT_WINDOWS)
-    const char* target_url = (url && url[0]) ? url : "about:blank";
-    int w = (int)(width > 0 ? width : 1180);
-    int h = (int)(height > 0 ? height : 760);
-    const char* browsers[] = {
-        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-        "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-        "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-        NULL
-    };
-    const char* chosen = NULL;
-    for (int i = 0; browsers[i] != NULL; i++) {
-        if (GetFileAttributesA(browsers[i]) != INVALID_FILE_ATTRIBUTES) {
-            chosen = browsers[i];
-            break;
-        }
+}
+
+/* spec: "id|name|mode|bgCanvas|bgSubtle|bgElevated|bgActive|textPrimary|textSecondary|termBg|termFg" */
+UPKIT_EXPORT int64_t upkit_app_add_theme(const char* spec) {
+    if (!spec || g_app.theme_count >= UP_MAX_THEMES) return -1;
+    char buf[1024];
+    snprintf(buf, sizeof(buf), "%s", spec);
+    char* parts[11] = {0};
+    int np = 0;
+    char* p = buf;
+    parts[np++] = p;
+    while (*p && np < 11) {
+        if (*p == '|') { *p = '\0'; parts[np++] = p + 1; }
+        p++;
     }
-    if (chosen) {
-        char tmp_dir[MAX_PATH];
-        GetTempPathA(MAX_PATH, tmp_dir);
-        DWORD pid = GetCurrentProcessId();
-        char cmd[2048];
-        snprintf(cmd, sizeof(cmd),
-            "\"%s\" --app=%s --window-size=%d,%d --new-window --no-first-run --no-default-browser-check --user-data-dir=\"%supterm-p-%lu\"",
-            chosen, target_url, w, h, tmp_dir, (unsigned long)pid);
-        STARTUPINFOA si;
-        PROCESS_INFORMATION pi;
-        memset(&si, 0, sizeof(si));
-        memset(&pi, 0, sizeof(pi));
-        si.cb = sizeof(si);
-        if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
-            WaitForSingleObject(pi.hProcess, INFINITE);
-            CloseHandle(pi.hProcess);
-            CloseHandle(pi.hThread);
-            return 0;
-        }
+    if (np < 11) return -2;
+    UpTheme* t = &g_app.themes[g_app.theme_count++];
+    memset(t, 0, sizeof(*t));
+    snprintf(t->id, sizeof(t->id), "%s", parts[0]);
+    snprintf(t->name, sizeof(t->name), "%s", parts[1]);
+    t->is_dark = (strcmp(parts[2], "light") != 0);
+    t->bg_canvas      = up_parse_hex(parts[3], 0x0B0B0C);
+    t->bg_subtle      = up_parse_hex(parts[4], 0x141416);
+    t->bg_elevated    = up_parse_hex(parts[5], 0x1D1D20);
+    t->bg_active      = up_parse_hex(parts[6], 0x27272B);
+    t->text_primary   = up_parse_hex(parts[7], 0xF4F4F5);
+    t->text_secondary = up_parse_hex(parts[8], 0xA1A1AA);
+    t->term_bg        = up_parse_hex(parts[9], 0x0B0B0C);
+    t->term_fg        = up_parse_hex(parts[10], 0xF4F4F5);
+    return (int64_t)g_app.theme_count;
+}
+
+/* spec: "id|name|command|iconKind|isDefault" (iconKind: 0=term, 1=windows, 2=ubuntu, 3=zsh) */
+UPKIT_EXPORT int64_t upkit_app_add_shell(const char* spec) {
+    if (!spec || g_app.shell_count >= UP_MAX_SHELLS) return -1;
+    char buf[1024];
+    snprintf(buf, sizeof(buf), "%s", spec);
+    char* parts[5] = {0};
+    int np = 0;
+    char* p = buf;
+    parts[np++] = p;
+    while (*p && np < 5) {
+        if (*p == '|') { *p = '\0'; parts[np++] = p + 1; }
+        p++;
     }
-    ShellExecuteA(NULL, "open", target_url, NULL, NULL, SW_SHOWNORMAL);
-    (void)title;
+    if (np < 5) return -2;
+    int idx = g_app.shell_count++;
+    UpShell* s = &g_app.shells[idx];
+    memset(s, 0, sizeof(*s));
+    snprintf(s->id, sizeof(s->id), "%s", parts[0]);
+    snprintf(s->name, sizeof(s->name), "%s", parts[1]);
+    snprintf(s->command, sizeof(s->command), "%s", parts[2]);
+    s->icon_kind = atoi(parts[3]);
+    s->is_default = atoi(parts[4]);
+    if (s->is_default) g_app.default_shell = idx;
+    return (int64_t)g_app.shell_count;
+}
+
+UPKIT_EXPORT int64_t upkit_app_set_theme(const char* theme_id) {
+    return up_select_theme_by_id(theme_id) ? 0 : -1;
+}
+
+UPKIT_EXPORT int64_t upkit_app_set_app_icon(int64_t preset, const char* custom_path) {
+    g_app.app_icon_preset = (int)(preset >= 0 && preset <= 3 ? preset : 0);
+    if (custom_path && custom_path[0]) {
+        snprintf(g_app.custom_icon_path, sizeof(g_app.custom_icon_path), "%s", custom_path);
+    } else {
+        g_app.custom_icon_path[0] = '\0';
+    }
     return 0;
+}
+
+UPKIT_EXPORT int64_t upkit_app_run(const char* title) {
+#if defined(UPKIT_WINDOWS)
+    return upkit_win32_run(title, 1120, 720);
+#elif defined(UPKIT_LINUX)
+    return upkit_linux_run(title, 1120, 720);
 #else
-    (void)title; (void)url; (void)width; (void)height;
+    (void)title;
     return -1;
 #endif
 }
 
-UPKIT_EXPORT int64_t upkit_win_open(const char* title, const char* url) {
-    return upkit_win_open_url(title, url, 1180, 760);
-}
-
-/* =========================================================================
- * 4. Cross-Platform Background Local HTTP + Live PTY Bridge Server
- * ========================================================================= */
-
-static volatile int g_srv_running = 0;
-static int g_srv_port = 0;
-static char* g_srv_html = NULL;
-static size_t g_srv_html_len = 0;
-
+UPKIT_EXPORT int64_t upkit_app_smoke_test(void) {
 #if defined(UPKIT_WINDOWS)
-static SOCKET g_srv_sock = INVALID_SOCKET;
-static HANDLE g_srv_thread = NULL;
+    return upkit_win32_smoke_test();
+#elif defined(UPKIT_LINUX)
+    return upkit_linux_smoke_test();
 #else
-static int g_srv_sock = -1;
-static pthread_t g_srv_thread;
+    return -1;
 #endif
-
-static void upkit_sock_send_all(
-#if defined(UPKIT_WINDOWS)
-    SOCKET cs,
-#else
-    int cs,
-#endif
-    const char* buf, size_t len) {
-    size_t off = 0;
-    while (off < len) {
-        int n = send(cs, buf + off, (int)(len - off), 0);
-        if (n <= 0) break;
-        off += (size_t)n;
-    }
-}
-
-static void upkit_http_reply(
-#if defined(UPKIT_WINDOWS)
-    SOCKET cs,
-#else
-    int cs,
-#endif
-    const char* content_type, const char* body, size_t body_len) {
-    char hdr[512];
-    int hlen = snprintf(hdr, sizeof(hdr),
-        "HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %zu\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n",
-        content_type, body_len);
-    upkit_sock_send_all(cs, hdr, (size_t)hlen);
-    if (body && body_len > 0) upkit_sock_send_all(cs, body, body_len);
-}
-
-static size_t upkit_parse_content_length(const char* hdr, size_t hdr_len) {
-    for (size_t i = 0; i + 15 < hdr_len; i++) {
-        if ((hdr[i] == 'C' || hdr[i] == 'c') &&
-            (hdr[i+1] == 'o' || hdr[i+1] == 'O') &&
-            (hdr[i+2] == 'n' || hdr[i+2] == 'N') &&
-            (hdr[i+3] == 't' || hdr[i+3] == 'T') &&
-            (hdr[i+4] == 'e' || hdr[i+4] == 'E') &&
-            (hdr[i+5] == 'n' || hdr[i+5] == 'N') &&
-            (hdr[i+6] == 't' || hdr[i+6] == 'T') &&
-            hdr[i+7] == '-' &&
-            (hdr[i+8] == 'L' || hdr[i+8] == 'l') &&
-            (hdr[i+9] == 'e' || hdr[i+9] == 'E') &&
-            (hdr[i+10] == 'n' || hdr[i+10] == 'N') &&
-            (hdr[i+11] == 'g' || hdr[i+11] == 'G') &&
-            (hdr[i+12] == 't' || hdr[i+12] == 'T') &&
-            (hdr[i+13] == 'h' || hdr[i+13] == 'H') &&
-            hdr[i+14] == ':') {
-            const char* p = hdr + i + 15;
-            while (*p == ' ' || *p == '\t') p++;
-            long v = strtol(p, NULL, 10);
-            return v > 0 ? (size_t)v : 0;
-        }
-    }
-    return 0;
-}
-
-static size_t upkit_json_escape(const char* src, char* dst, size_t dst_cap) {
-    size_t o = 0;
-    for (size_t i = 0; src && src[i] != '\0' && o + 8 < dst_cap; i++) {
-        unsigned char c = (unsigned char)src[i];
-        if (c == '"') { dst[o++] = '\\'; dst[o++] = '"'; }
-        else if (c == '\\') { dst[o++] = '\\'; dst[o++] = '\\'; }
-        else if (c == '\n') { dst[o++] = '\\'; dst[o++] = 'n'; }
-        else if (c == '\r') { dst[o++] = '\\'; dst[o++] = 'r'; }
-        else if (c == '\t') { dst[o++] = '\\'; dst[o++] = 't'; }
-        else if (c < 32) {
-            o += (size_t)snprintf(dst + o, dst_cap - o, "\\u%04x", (unsigned int)c);
-        } else {
-            dst[o++] = (char)c;
-        }
-    }
-    dst[o] = '\0';
-    return o;
-}
-
-static int64_t upkit_parse_query_int(const char* path, const char* key, int64_t defv) {
-    const char* p = strstr(path, key);
-    if (!p) return defv;
-    p += strlen(key);
-    if (*p != '=') return defv;
-    return (int64_t)strtoll(p + 1, NULL, 10);
-}
-
-static void upkit_handle_client(
-#if defined(UPKIT_WINDOWS)
-    SOCKET cs
-#else
-    int cs
-#endif
-) {
-#if defined(UPKIT_WINDOWS)
-    DWORD rto = 1500;
-    setsockopt(cs, SOL_SOCKET, SO_RCVTIMEO, (const char*)&rto, sizeof(rto));
-    setsockopt(cs, SOL_SOCKET, SO_SNDTIMEO, (const char*)&rto, sizeof(rto));
-#else
-    struct timeval tv;
-    tv.tv_sec = 1;
-    tv.tv_usec = 500000;
-    setsockopt(cs, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    setsockopt(cs, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-#endif
-    char req[65536];
-    size_t total = 0;
-    size_t hdr_end = 0;
-    size_t content_len = 0;
-    while (total < sizeof(req) - 1) {
-        int n = recv(cs, req + total, (int)(sizeof(req) - 1 - total), 0);
-        if (n <= 0) break;
-        total += (size_t)n;
-        req[total] = '\0';
-        if (hdr_end == 0) {
-            char* sep = strstr(req, "\r\n\r\n");
-            if (sep) {
-                hdr_end = (size_t)(sep - req) + 4;
-                content_len = upkit_parse_content_length(req, hdr_end);
-                if (total >= hdr_end + content_len) break;
-            }
-        } else {
-            if (total >= hdr_end + content_len) break;
-        }
-    }
-    if (total == 0) return;
-    req[total] = '\0';
-
-    char method[16] = {0};
-    char path[512] = {0};
-    if (sscanf(req, "%15s %511s", method, path) < 2) return;
-
-    if (strcmp(method, "OPTIONS") == 0) {
-        upkit_http_reply(cs, "text/plain", "", 0);
-        return;
-    }
-
-    const char* body = (hdr_end > 0 && hdr_end <= total) ? (req + hdr_end) : "";
-    if (hdr_end > 0 && content_len > 0 && hdr_end + content_len < sizeof(req)) {
-        req[hdr_end + content_len] = '\0';
-    }
-
-    if (strcmp(path, "/") == 0 || strncmp(path, "/?", 2) == 0) {
-        upkit_http_reply(cs, "text/html; charset=utf-8", g_srv_html ? g_srv_html : "", g_srv_html_len);
-        return;
-    }
-    if (strcmp(path, "/api/health") == 0) {
-        char out[128];
-        int len = snprintf(out, sizeof(out), "{\"ok\":true,\"platform\":\"%s\",\"port\":%d}", upkit_native_platform(), g_srv_port);
-        upkit_http_reply(cs, "application/json", out, (size_t)len);
-        return;
-    }
-    if (strncmp(path, "/api/pty/spawn", 14) == 0) {
-        const char* sh = (body && body[0]) ? body :
-#if defined(UPKIT_WINDOWS)
-            "powershell.exe -NoLogo";
-#else
-            "/bin/sh";
-#endif
-        int64_t sid = upkit_pty_spawn(sh, "");
-        char out[128];
-        int len = snprintf(out, sizeof(out), "{\"sid\":%lld}", (long long)sid);
-        upkit_http_reply(cs, "application/json", out, (size_t)len);
-        return;
-    }
-    if (strncmp(path, "/api/pty/write", 14) == 0) {
-        int64_t sid = upkit_parse_query_int(path, "sid", 0);
-        int64_t w = upkit_pty_write(sid, body);
-        char out[128];
-        int len = snprintf(out, sizeof(out), "{\"written\":%lld,\"sid\":%lld}", (long long)w, (long long)sid);
-        upkit_http_reply(cs, "application/json", out, (size_t)len);
-        return;
-    }
-    if (strncmp(path, "/api/pty/read", 13) == 0) {
-        int64_t sid = upkit_parse_query_int(path, "sid", 0);
-        const char* chunk = upkit_pty_read(sid);
-        int64_t alive = upkit_pty_is_alive(sid);
-        static _Thread_local char esc[65536];
-        upkit_json_escape(chunk, esc, sizeof(esc));
-        static _Thread_local char out[66000];
-        int len = snprintf(out, sizeof(out), "{\"data\":\"%s\",\"alive\":%s}", esc, alive ? "true" : "false");
-        upkit_http_reply(cs, "application/json", out, (size_t)len);
-        return;
-    }
-    if (strncmp(path, "/api/pty/resize", 15) == 0) {
-        int64_t sid = upkit_parse_query_int(path, "sid", 0);
-        int64_t cols = upkit_parse_query_int(path, "cols", 80);
-        int64_t rows = upkit_parse_query_int(path, "rows", 24);
-        int64_t rc = upkit_pty_resize(sid, cols, rows);
-        char out[64];
-        int len = snprintf(out, sizeof(out), "{\"rc\":%lld}", (long long)rc);
-        upkit_http_reply(cs, "application/json", out, (size_t)len);
-        return;
-    }
-    if (strncmp(path, "/api/pty/close", 14) == 0) {
-        int64_t sid = upkit_parse_query_int(path, "sid", 0);
-        int64_t rc = upkit_pty_close(sid);
-        char out[64];
-        int len = snprintf(out, sizeof(out), "{\"rc\":%lld}", (long long)rc);
-        upkit_http_reply(cs, "application/json", out, (size_t)len);
-        return;
-    }
-    const char* nf = "{\"error\":\"not found\"}";
-    upkit_http_reply(cs, "application/json", nf, strlen(nf));
-}
-
-#if defined(UPKIT_WINDOWS)
-static DWORD WINAPI upkit_srv_loop(LPVOID arg) {
-    (void)arg;
-    while (g_srv_running) {
-        SOCKET cs = accept(g_srv_sock, NULL, NULL);
-        if (cs == INVALID_SOCKET) break;
-        upkit_handle_client(cs);
-        closesocket(cs);
-    }
-    return 0;
-}
-#else
-static void* upkit_srv_loop(void* arg) {
-    (void)arg;
-    while (g_srv_running) {
-        int cs = accept(g_srv_sock, NULL, NULL);
-        if (cs < 0) break;
-        upkit_handle_client(cs);
-        close(cs);
-    }
-    return NULL;
-}
-#endif
-
-UPKIT_EXPORT int64_t upkit_srv_start(const char* html_doc) {
-    if (g_srv_running) return (int64_t)g_srv_port;
-    size_t hlen = html_doc ? strlen(html_doc) : 0;
-    g_srv_html = (char*)malloc(hlen + 1);
-    if (!g_srv_html) return -1;
-    if (hlen > 0) memcpy(g_srv_html, html_doc, hlen);
-    g_srv_html[hlen] = '\0';
-    g_srv_html_len = hlen;
-
-#if defined(UPKIT_WINDOWS)
-    WSADATA wsa;
-    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return -2;
-    g_srv_sock = socket(AF_INET, SOCK_STREAM, 0);
-    if (g_srv_sock == INVALID_SOCKET) return -3;
-#else
-    g_srv_sock = socket(AF_INET, SOCK_STREAM, 0);
-    if (g_srv_sock < 0) return -3;
-    int one = 1;
-    setsockopt(g_srv_sock, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-#endif
-
-    struct sockaddr_in addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    addr.sin_port = 0;
-    if (bind(g_srv_sock, (struct sockaddr*)&addr, sizeof(addr)) != 0) return -4;
-    if (listen(g_srv_sock, 16) != 0) return -5;
-
-    socklen_t alen = sizeof(addr);
-    if (getsockname(g_srv_sock, (struct sockaddr*)&addr, &alen) != 0) return -6;
-    g_srv_port = (int)ntohs(addr.sin_port);
-    g_srv_running = 1;
-
-#if defined(UPKIT_WINDOWS)
-    g_srv_thread = CreateThread(NULL, 0, upkit_srv_loop, NULL, 0, NULL);
-#else
-    pthread_create(&g_srv_thread, NULL, upkit_srv_loop, NULL);
-#endif
-    return (int64_t)g_srv_port;
-}
-
-UPKIT_EXPORT int64_t upkit_srv_port(void) {
-    return (int64_t)g_srv_port;
-}
-
-UPKIT_EXPORT int64_t upkit_srv_stop(void) {
-    if (!g_srv_running) return 0;
-    g_srv_running = 0;
-#if defined(UPKIT_WINDOWS)
-    if (g_srv_sock != INVALID_SOCKET) { closesocket(g_srv_sock); g_srv_sock = INVALID_SOCKET; }
-    if (g_srv_thread) { WaitForSingleObject(g_srv_thread, 500); CloseHandle(g_srv_thread); g_srv_thread = NULL; }
-    WSACleanup();
-#else
-    if (g_srv_sock >= 0) { shutdown(g_srv_sock, SHUT_RDWR); close(g_srv_sock); g_srv_sock = -1; }
-    pthread_join(g_srv_thread, NULL);
-#endif
-    if (g_srv_html) { free(g_srv_html); g_srv_html = NULL; g_srv_html_len = 0; }
-    g_srv_port = 0;
-    return 0;
 }
