@@ -115,6 +115,7 @@ typedef struct {
     int sb_head;
     int sb_count;
     int scroll_offset;   /* 0 = bottom (live) */
+    uint64_t gen;        /* bumped on every feed/clear for lazy image-path line scanning */
     char title[128];
 } UpVt;
 
@@ -132,6 +133,8 @@ typedef struct {
     int anchor_col;
     uint32_t* bgra;
     char caption[128];
+    char source_path[512];
+    int is_auto_path;
 } UpInlineImage;
 
 typedef struct {
@@ -182,7 +185,9 @@ typedef struct {
     int hover_link_row;
     int hover_link_c0;
     int hover_link_c1;
+    int hover_link_is_img;
     char hover_link_url[512];
+    uint64_t last_img_scan_gen;
     int rect_x, rect_y, rect_w, rect_h;
     int font_size;
     int cell_w, cell_h;
@@ -309,6 +314,11 @@ typedef struct {
     int64_t toast_until_ms;
     int lightbox_open;
     int lightbox_zoom;
+    int lightbox_use_overlay;
+    UpInlineImage lightbox_overlay_img;
+    int hover_img_active;
+    int hover_img_x, hover_img_y;
+    char hover_img_path[512];
     int clip_open;
     int clip_sel;
     int search_open;
@@ -459,6 +469,7 @@ typedef struct {
     void* notify_userdata;
     int (*on_spawn_window)(int win_idx, int screen_x, int screen_y, int w, int h);
     void (*on_close_window)(int win_idx);
+    int (*on_decode_image_file)(const char* path, UpInlineImage* out_img);
 } UpAppState;
 
 static UpAppState g_app;
@@ -1394,6 +1405,7 @@ static void up_vt_handle_csi(UpVt* vt, char final_ch) {
 
 static void up_vt_feed(UpVt* vt, const char* data, size_t len) {
     if (!vt || !vt->cells || !data) return;
+    if (len > 0) vt->gen++;
     /* Preserve user's scroll_offset during live spinner animations & streaming output */
     for (size_t i = 0; i < len; i++) {
         unsigned char b = (unsigned char)data[i];

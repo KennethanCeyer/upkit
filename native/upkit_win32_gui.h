@@ -962,6 +962,7 @@ static void up_win_paint_pane(HDC hdc, UpWindow* win, UpPane* p, int is_active, 
     }
 
     EnterCriticalSection(&p->lock);
+    up_scan_pane_inline_images(p);
     int pad_x = p->rect_x + 10;
     int pad_y = p->rect_y + hdr_h + 8;
     int cols = p->vt.cols;
@@ -1743,13 +1744,182 @@ static void up_win_paint_fzf_overlay(HDC hdc, UpWindow* win, int w, int h) {
     }
 }
 
+/* Dynamic GDI+ image file decoder (PNG / JPEG / BMP / GIF / ICO) with zero external build dependencies */
+typedef struct {
+    UINT32 GdiplusVersion;
+    void* DebugEventCallback;
+    BOOL SuppressBackgroundThread;
+    BOOL SuppressExternalCodecs;
+} UpGdipStartupInput;
+
+typedef struct {
+    INT X, Y, Width, Height;
+} UpGdipRect;
+
+typedef struct {
+    UINT Width, Height;
+    INT Stride;
+    INT PixelFormat;
+    void* Scan0;
+    UINT_PTR Reserved;
+} UpGdipBitmapData;
+
+typedef struct {
+    int attempted;
+    int ready;
+    ULONG_PTR token;
+    int (WINAPI *Startup)(ULONG_PTR*, const UpGdipStartupInput*, void*);
+    int (WINAPI *CreateBitmapFromFile)(const wchar_t*, void**);
+    int (WINAPI *GetImageWidth)(void*, UINT*);
+    int (WINAPI *GetImageHeight)(void*, UINT*);
+    int (WINAPI *BitmapLockBits)(void*, const UpGdipRect*, UINT, INT, UpGdipBitmapData*);
+    int (WINAPI *BitmapUnlockBits)(void*, UpGdipBitmapData*);
+    int (WINAPI *DisposeImage)(void*);
+} UpGdipApi;
+
+static UpGdipApi g_win_gdip = {0};
+
+static int up_win_ensure_gdip(void) {
+    if (g_win_gdip.attempted) return g_win_gdip.ready;
+    g_win_gdip.attempted = 1;
+    HMODULE m = LoadLibraryA("gdiplus.dll");
+    if (!m) return 0;
+    g_win_gdip.Startup = (int (WINAPI *)(ULONG_PTR*, const UpGdipStartupInput*, void*))GetProcAddress(m, "GdiplusStartup");
+    g_win_gdip.CreateBitmapFromFile = (int (WINAPI *)(const wchar_t*, void**))GetProcAddress(m, "GdipCreateBitmapFromFile");
+    g_win_gdip.GetImageWidth = (int (WINAPI *)(void*, UINT*))GetProcAddress(m, "GdipGetImageWidth");
+    g_win_gdip.GetImageHeight = (int (WINAPI *)(void*, UINT*))GetProcAddress(m, "GdipGetImageHeight");
+    g_win_gdip.BitmapLockBits = (int (WINAPI *)(void*, const UpGdipRect*, UINT, INT, UpGdipBitmapData*))GetProcAddress(m, "GdipBitmapLockBits");
+    g_win_gdip.BitmapUnlockBits = (int (WINAPI *)(void*, UpGdipBitmapData*))GetProcAddress(m, "GdipBitmapUnlockBits");
+    g_win_gdip.DisposeImage = (int (WINAPI *)(void*))GetProcAddress(m, "GdipDisposeImage");
+    if (!g_win_gdip.Startup || !g_win_gdip.CreateBitmapFromFile || !g_win_gdip.GetImageWidth ||
+        !g_win_gdip.GetImageHeight || !g_win_gdip.BitmapLockBits || !g_win_gdip.BitmapUnlockBits ||
+        !g_win_gdip.DisposeImage) {
+        return 0;
+    }
+    UpGdipStartupInput si;
+    memset(&si, 0, sizeof(si));
+    si.GdiplusVersion = 1;
+    if (g_win_gdip.Startup(&g_win_gdip.token, &si, NULL) == 0) {
+        g_win_gdip.ready = 1;
+    }
+    return g_win_gdip.ready;
+}
+
+static int up_win_decode_image_file(const char* path, UpInlineImage* out_img) {
+    if (!path || !path[0] || !out_img || !up_win_ensure_gdip()) return 0;
+    wchar_t wpath[512];
+    if (MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, 512) <= 0) return 0;
+    void* bmp = NULL;
+    if (g_win_gdip.CreateBitmapFromFile(wpath, &bmp) != 0 || !bmp) return 0;
+    UINT sw = 0, sh = 0;
+    if (g_win_gdip.GetImageWidth(bmp, &sw) != 0 || g_win_gdip.GetImageHeight(bmp, &sh) != 0 ||
+        sw == 0 || sh == 0 || sw > 16384 || sh > 16384) {
+        g_win_gdip.DisposeImage(bmp);
+        return 0;
+    }
+    UpGdipRect rc = { 0, 0, (INT)sw, (INT)sh };
+    UpGdipBitmapData bd;
+    memset(&bd, 0, sizeof(bd));
+    /* ImageLockModeRead = 1, PixelFormat32bppARGB = 0x26200A (BGRA in little-endian memory) */
+    if (g_win_gdip.BitmapLockBits(bmp, &rc, 1, 0x26200A, &bd) != 0 || !bd.Scan0) {
+        g_win_gdip.DisposeImage(bmp);
+        return 0;
+    }
+    int dw = (int)sw, dh = (int)sh;
+    if (dw > 1024 || dh > 1024) {
+        if (dw >= dh) { dh = (dh * 1024) / dw; dw = 1024; }
+        else { dw = (dw * 1024) / dh; dh = 1024; }
+        if (dw < 1) dw = 1;
+        if (dh < 1) dh = 1;
+    }
+    uint32_t* bgra = (uint32_t*)malloc((size_t)dw * (size_t)dh * 4);
+    if (!bgra) {
+        g_win_gdip.BitmapUnlockBits(bmp, &bd);
+        g_win_gdip.DisposeImage(bmp);
+        return 0;
+    }
+    const uint8_t* base = (const uint8_t*)bd.Scan0;
+    for (int y = 0; y < dh; y++) {
+        int sy = (int)(((int64_t)y * (int64_t)sh) / dh);
+        const uint32_t* srow = (const uint32_t*)(base + (int64_t)sy * bd.Stride);
+        for (int x = 0; x < dw; x++) {
+            int sx = (int)(((int64_t)x * (int64_t)sw) / dw);
+            bgra[y * dw + x] = srow[sx];
+        }
+    }
+    g_win_gdip.BitmapUnlockBits(bmp, &bd);
+    g_win_gdip.DisposeImage(bmp);
+    out_img->width = dw;
+    out_img->height = dh;
+    out_img->bgra = bgra;
+    out_img->active = 1;
+    return 1;
+}
+
+static void up_win_paint_hover_img_preview(HDC hdc, UpWindow* win, int w, int h) {
+    if (!win || !win->hover_img_active || win->lightbox_open || !win->hover_img_path[0]) return;
+    const UpInlineImage* im = up_load_local_image_cached(win->hover_img_path);
+    if (!im || !im->active || !im->bgra || im->width <= 0 || im->height <= 0) return;
+
+    const UpTheme* t = up_cur_theme();
+    int max_tw = 220, max_th = 136;
+    int tw = im->width, th = im->height;
+    if (tw > max_tw) { th = (th * max_tw) / tw; tw = max_tw; }
+    if (th > max_th) { tw = (tw * max_th) / th; th = max_th; }
+    if (tw < 48) tw = 48;
+    if (th < 36) th = 36;
+
+    int pad = 8;
+    int cw = tw + pad * 2;
+    int ch = th + pad * 2 + 20;
+    int px = win->hover_img_x - cw / 2;
+    int py = win->hover_img_y - ch - 14;
+    if (px < 8) px = 8;
+    if (px + cw > w - 8) px = w - cw - 8;
+    if (py < UP_TITLEBAR_H + 6) py = win->hover_img_y + 18;
+    if (py + ch > h - 8) py = h - ch - 8;
+
+    COLORREF bg = up_rgb_to_cref(t->bg_elevated);
+    COLORREF bdr = t->is_dark ? RGB(64, 64, 72) : RGB(204, 204, 212);
+    up_win_fill_rect(hdc, px, py, cw, ch, bg);
+    HPEN pen = CreatePen(PS_SOLID, 1, bdr);
+    HGDIOBJ op = SelectObject(hdc, pen);
+    HGDIOBJ ob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    Rectangle(hdc, px, py, px + cw, py + ch);
+    SelectObject(hdc, ob); SelectObject(hdc, op); DeleteObject(pen);
+
+    BITMAPINFO bmi;
+    memset(&bmi, 0, sizeof(bmi));
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = im->width;
+    bmi.bmiHeader.biHeight = -im->height;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    int old_sm = SetStretchBltMode(hdc, HALFTONE);
+    StretchDIBits(hdc, px + pad, py + pad, tw, th, 0, 0, im->width, im->height, im->bgra, &bmi, DIB_RGB_COLORS, SRCCOPY);
+    SetStretchBltMode(hdc, old_sm);
+
+    SetBkMode(hdc, TRANSPARENT);
+    SelectObject(hdc, g_font_ui_sm);
+    SetTextColor(hdc, up_rgb_to_cref(t->text_secondary));
+    wchar_t wcap[160];
+    MultiByteToWideChar(CP_UTF8, 0, im->caption, -1, wcap, 160);
+    RECT cr = { px + pad, py + pad + th + 3, px + cw - pad, py + ch - 2 };
+    DrawTextW(hdc, wcap, -1, &cr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+}
+
 static void up_win_paint_lightbox(HDC hdc, UpWindow* win, int w, int h) {
     if (!win || !win->lightbox_open) return;
-    UpPane* p = up_win_active_pane(win);
-    if (!p || p->img_count <= 0) { win->lightbox_open = 0; return; }
-    int idx = (p->lightbox_img_idx >= 0 && p->lightbox_img_idx < p->img_count) ? p->lightbox_img_idx : 0;
-    UpInlineImage* im = &p->imgs[idx];
-    if (!im->active || !im->bgra) { win->lightbox_open = 0; return; }
+    UpInlineImage* im = NULL;
+    if (win->lightbox_use_overlay && win->lightbox_overlay_img.active && win->lightbox_overlay_img.bgra) {
+        im = &win->lightbox_overlay_img;
+    } else {
+        UpPane* p = up_win_active_pane(win);
+        if (!p || p->img_count <= 0) { win->lightbox_open = 0; return; }
+        int idx = (p->lightbox_img_idx >= 0 && p->lightbox_img_idx < p->img_count) ? p->lightbox_img_idx : 0;
+        im = &p->imgs[idx];
+    }
+    if (!im || !im->active || !im->bgra) { win->lightbox_open = 0; return; }
     const UpTheme* t = up_cur_theme();
     COLORREF fg1 = up_rgb_to_cref(t->text_primary);
     COLORREF border = t->is_dark ? RGB(42, 42, 48) : RGB(220, 220, 224);
@@ -1768,8 +1938,14 @@ static void up_win_paint_lightbox(HDC hdc, UpWindow* win, int w, int h) {
     RECT br = { 16, UP_TITLEBAR_H, w - 16, UP_TITLEBAR_H + 34 };
     DrawTextW(hdc, wlbl, -1, &br, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
-    int zw = (im->width * win->lightbox_zoom) / 100;
-    int zh = (im->height * win->lightbox_zoom) / 100;
+    int avail_w = w - 48, avail_h = h - UP_TITLEBAR_H - 72;
+    if (avail_w < 80) avail_w = 80;
+    if (avail_h < 80) avail_h = 80;
+    int bw = im->width, bh = im->height;
+    if (bw > avail_w) { bh = (bh * avail_w) / bw; bw = avail_w; }
+    if (bh > avail_h) { bw = (bw * avail_h) / bh; bh = avail_h; }
+    int zw = (bw * win->lightbox_zoom) / 100;
+    int zh = (bh * win->lightbox_zoom) / 100;
     int ix = (w - zw) / 2;
     int iy = UP_TITLEBAR_H + 34 + (h - UP_TITLEBAR_H - 34 - zh) / 2;
     BITMAPINFO bmi;
@@ -1779,7 +1955,9 @@ static void up_win_paint_lightbox(HDC hdc, UpWindow* win, int w, int h) {
     bmi.bmiHeader.biHeight = -im->height;
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 32;
+    int old_sm = SetStretchBltMode(hdc, HALFTONE);
     StretchDIBits(hdc, ix, iy, zw, zh, 0, 0, im->width, im->height, im->bgra, &bmi, DIB_RGB_COLORS, SRCCOPY);
+    SetStretchBltMode(hdc, old_sm);
 }
 
 static void up_win_alpha_fill(HDC hdc, int x, int y, int w, int h, uint8_t r, uint8_t g, uint8_t b, uint8_t alpha) {
@@ -2265,6 +2443,7 @@ static void up_win_render_frame(HDC mem, UpWindow* win, int w, int h) {
     up_win_paint_fzf_overlay(mem, win, w, h);
     up_win_paint_at_bar(mem, win, w);
     up_win_paint_agent_hud(mem, win, w, h);
+    up_win_paint_hover_img_preview(mem, win, w, h);
     up_win_paint_lightbox(mem, win, w, h);
     up_win_paint_agent_consent(mem, w, h);
     up_win_paint_agent_config(mem, w, h);
@@ -3053,6 +3232,7 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 win->hover_hud_btn = 0;
                 win->hover_fzf_row = -1;
                 win->hover_pane_close = -1;
+                win->hover_img_active = 0;
                 InvalidateRect(hwnd, NULL, FALSE);
             }
             return 0;
@@ -3195,21 +3375,45 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                     ap->sel_r1 = cell_r; ap->sel_c1 = cell_c;
                     ap->sel_active = 1;
                     InvalidateRect(hwnd, NULL, FALSE);
-                } else if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+                } else {
+                    int ctrl_held = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
                     int c0 = 0, c1 = -1;
                     char ubuf[512] = {0};
+                    char resolved[512] = {0};
+                    int is_img_link = 0;
                     EnterCriticalSection(&ap->lock);
                     int ok = up_detect_link_at_cell(&ap->vt, cell_r, cell_c, &c0, &c1, ubuf, sizeof(ubuf));
+                    if (ok && up_resolve_local_image_path(ubuf, resolved, sizeof(resolved))) {
+                        int rkind = up_classify_row_image_paths(&ap->vt, cell_r, NULL, NULL, 0, NULL);
+                        if (rkind == UP_IMG_LINE_LINK) is_img_link = 1;
+                    }
                     LeaveCriticalSection(&ap->lock);
-                    int nr = ok ? cell_r : -1;
-                    if (nr != ap->hover_link_row || c0 != ap->hover_link_c0 || c1 != ap->hover_link_c1) {
-                        ap->hover_link_row = nr; ap->hover_link_c0 = c0; ap->hover_link_c1 = c1;
+
+                    if (is_img_link) {
+                        int changed = (ap->hover_link_row != cell_r || ap->hover_link_c0 != c0 || ap->hover_link_c1 != c1 ||
+                                       !win->hover_img_active || strcmp(win->hover_img_path, resolved) != 0 ||
+                                       win->hover_img_x != x || win->hover_img_y != y);
+                        ap->hover_link_row = cell_r; ap->hover_link_c0 = c0; ap->hover_link_c1 = c1;
+                        ap->hover_link_is_img = 1;
+                        snprintf(ap->hover_link_url, sizeof(ap->hover_link_url), "%s", resolved);
+                        win->hover_img_active = 1;
+                        win->hover_img_x = x;
+                        win->hover_img_y = y;
+                        snprintf(win->hover_img_path, sizeof(win->hover_img_path), "%s", resolved);
+                        if (changed) InvalidateRect(hwnd, NULL, FALSE);
+                    } else if (ctrl_held && ok) {
+                        int changed = (ap->hover_link_row != cell_r || ap->hover_link_c0 != c0 || ap->hover_link_c1 != c1 || win->hover_img_active);
+                        ap->hover_link_row = cell_r; ap->hover_link_c0 = c0; ap->hover_link_c1 = c1;
+                        ap->hover_link_is_img = 0;
                         snprintf(ap->hover_link_url, sizeof(ap->hover_link_url), "%s", ubuf);
+                        win->hover_img_active = 0;
+                        if (changed) InvalidateRect(hwnd, NULL, FALSE);
+                    } else if (ap->hover_link_row >= 0 || win->hover_img_active) {
+                        ap->hover_link_row = -1;
+                        ap->hover_link_is_img = 0;
+                        win->hover_img_active = 0;
                         InvalidateRect(hwnd, NULL, FALSE);
                     }
-                } else if (ap->hover_link_row >= 0) {
-                    ap->hover_link_row = -1;
-                    InvalidateRect(hwnd, NULL, FALSE);
                 }
             }
             int hover_changed = 0;
@@ -3654,6 +3858,7 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             }
             if (win->lightbox_open) {
                 win->lightbox_open = 0;
+                win->lightbox_use_overlay = 0;
                 InvalidateRect(hwnd, NULL, FALSE);
                 return 0;
             }
@@ -3754,13 +3959,24 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                         int cell_c = (x - pad_x) / pcw;
                         int cell_r = (y - pad_y) / pch;
 
-                        /* 1. Ctrl+Click opens URL in browser or local file path via OS handler */
-                        if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) {
-                            char url[512] = {0};
+                        /* 1. Local image path link on mixed text line: normal click OR Ctrl+click opens Image Overlay Lightbox */
+                        {
+                            char url[512] = {0}, resolved[512] = {0};
+                            int found = 0, is_img_link = 0;
                             EnterCriticalSection(&p->lock);
-                            int found = up_detect_link_at_cell(&p->vt, cell_r, cell_c, NULL, NULL, url, sizeof(url));
+                            found = up_detect_link_at_cell(&p->vt, cell_r, cell_c, NULL, NULL, url, sizeof(url));
+                            if (found && up_resolve_local_image_path(url, resolved, sizeof(resolved))) {
+                                if (up_classify_row_image_paths(&p->vt, cell_r, NULL, NULL, 0, NULL) == UP_IMG_LINE_LINK) {
+                                    is_img_link = 1;
+                                }
+                            }
                             LeaveCriticalSection(&p->lock);
-                            if (found) {
+                            if (is_img_link) {
+                                up_win_open_overlay_image(win, resolved);
+                                InvalidateRect(hwnd, NULL, FALSE);
+                                return 0;
+                            }
+                            if (found && (GetKeyState(VK_CONTROL) & 0x8000) != 0) {
                                 up_open_link_or_path(url, 0);
                                 InvalidateRect(hwnd, NULL, FALSE);
                                 return 0;
@@ -3775,6 +3991,7 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                             int iy = pad_y + im->anchor_row * pch - 4;
                             if (x >= ix && x < ix + UP_INLINE_THUMB_W && y >= iy && y < iy + UP_INLINE_THUMB_H) {
                                 p->lightbox_img_idx = mi;
+                                win->lightbox_use_overlay = 0;
                                 win->lightbox_open = 1;
                                 win->lightbox_zoom = 100;
                                 InvalidateRect(hwnd, NULL, FALSE);
@@ -4613,6 +4830,7 @@ static int64_t upkit_win32_run(const char* title, int64_t width, int64_t height)
     g_app.notify_userdata = NULL;
     g_app.on_spawn_window = up_win_spawn_host_window;
     g_app.on_close_window = up_win_close_host_window;
+    g_app.on_decode_image_file = up_win_decode_image_file;
 
     up_win_create_tab(&g_app.windows[widx], g_app.default_shell, 110, 32);
     ShowWindow(hwnd, SW_SHOW);
@@ -4658,6 +4876,7 @@ static int64_t upkit_win32_smoke_test(void) {
     g_app.notify_userdata = NULL;
     g_app.on_spawn_window = up_win_spawn_host_window;
     g_app.on_close_window = up_win_close_host_window;
+    g_app.on_decode_image_file = up_win_decode_image_file;
 
     /* Create real tab + direct ConPTY */
     up_win_create_tab(win, g_app.default_shell, 100, 30);
@@ -4749,7 +4968,40 @@ static int64_t upkit_win32_smoke_test(void) {
         int pin_stream = (p->vt.scroll_offset >= 7);
         LeaveCriticalSection(&p->lock);
 
-        if (!(bp_on == 1 && bp_off == 0 && rep_ok && g_ok && alt_ok && pin_anim && pin_stream)) ok = 0;
+        /* Verify smart local image path classification (pure single/multi -> inline; mixed text -> link + overlay) */
+        char img_a[512], img_b[512], tmp_dir[320] = {0};
+        GetTempPathA(sizeof(tmp_dir), tmp_dir);
+        snprintf(img_a, sizeof(img_a), "%supkit_test_a.bmp", tmp_dir);
+        snprintf(img_b, sizeof(img_b), "%supkit_test_b.bmp", tmp_dir);
+        int img_ok = 0;
+        if (up_write_test_bmp(img_a) && up_write_test_bmp(img_b)) {
+            char line1[600], line2[1200], line3[700];
+            snprintf(line1, sizeof(line1), "\x1b[2J\x1b[H%s\r\n", img_a);
+            snprintf(line2, sizeof(line2), "%s, %s\r\n", img_a, img_b);
+            snprintf(line3, sizeof(line3), "Saved screenshot to %s successfully\r\n", img_a);
+            EnterCriticalSection(&p->lock);
+            up_vt_feed(&p->vt, line1, strlen(line1));
+            up_vt_feed(&p->vt, line2, strlen(line2));
+            up_vt_feed(&p->vt, line3, strlen(line3));
+            int c1 = 0, c2 = 0, c3 = 0;
+            int k1 = up_classify_row_image_paths(&p->vt, 0, NULL, NULL, 4, &c1);
+            int k2 = up_classify_row_image_paths(&p->vt, 1, NULL, NULL, 4, &c2);
+            int k3 = up_classify_row_image_paths(&p->vt, 2, NULL, NULL, 4, &c3);
+            up_scan_pane_inline_images(p);
+            int auto_cnt = 0;
+            for (int mi = 0; mi < p->img_count; mi++) if (p->imgs[mi].is_auto_path) auto_cnt++;
+            LeaveCriticalSection(&p->lock);
+            up_win_open_overlay_image(win, img_a);
+            int ov_ok = (win->lightbox_open && win->lightbox_use_overlay && win->lightbox_overlay_img.width == 4);
+            win->lightbox_open = 0; win->lightbox_use_overlay = 0;
+            img_ok = (k1 == UP_IMG_LINE_INLINE && c1 == 1 &&
+                      k2 == UP_IMG_LINE_INLINE && c2 == 2 &&
+                      k3 == UP_IMG_LINE_LINK && c3 == 1 &&
+                      auto_cnt == 3 && ov_ok);
+            DeleteFileA(img_a); DeleteFileA(img_b);
+        }
+
+        if (!(bp_on == 1 && bp_off == 0 && rep_ok && g_ok && alt_ok && pin_anim && pin_stream && img_ok)) ok = 0;
     }
 
     DestroyWindow(hwnd);
@@ -4841,6 +5093,7 @@ static int64_t upkit_win32_capture_e2e(const char* out_dir) {
     g_app.notify_userdata = NULL;
     g_app.on_spawn_window = up_win_spawn_host_window;
     g_app.on_close_window = up_win_close_host_window;
+    g_app.on_decode_image_file = up_win_decode_image_file;
 
     char pbuf[640];
     int fails = 0;

@@ -334,9 +334,247 @@ static void up_clip_paste_entry(UpPane* p, int hist_idx) {
     }
 }
 
-/* URL & File Path detection at cell (row, col) for Ctrl+Click */
+/* URL & File Path detection at cell (row, col) for Ctrl+Click and Hover Image Preview */
 static int up_is_token_sep(uint32_t ch) {
-    return ch <= 32 || ch == '"' || ch == '\'' || ch == '<' || ch == '>' || ch == '(' || ch == ')' || ch == '[' || ch == ']';
+    return ch <= 32 || ch == '"' || ch == '\'' || ch == '`' || ch == ',' || ch == ';' ||
+           ch == '<' || ch == '>' || ch == '(' || ch == ')' || ch == '[' || ch == ']';
+}
+
+static int up_is_image_ext(const char* p) {
+    if (!p || !p[0]) return 0;
+    const char* dot = strrchr(p, '.');
+    if (!dot || dot == p) return 0;
+    char ext[12];
+    int k = 0;
+    for (int i = 0; dot[i] && k < 10; i++) ext[k++] = (char)tolower((unsigned char)dot[i]);
+    ext[k] = '\0';
+    return strcmp(ext, ".png") == 0 || strcmp(ext, ".jpg") == 0 || strcmp(ext, ".jpeg") == 0 ||
+           strcmp(ext, ".webp") == 0 || strcmp(ext, ".bmp") == 0 || strcmp(ext, ".gif") == 0 ||
+           strcmp(ext, ".ico") == 0;
+}
+
+static int up_file_is_readable_regular(const char* p) {
+    if (!p || !p[0]) return 0;
+#if defined(UPKIT_WINDOWS)
+    DWORD attr = GetFileAttributesA(p);
+    return (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0) ? 1 : 0;
+#else
+    FILE* f = fopen(p, "rb");
+    if (!f) return 0;
+    fclose(f);
+    return 1;
+#endif
+}
+
+/* Resolve a candidate local image path (file://, ~/, /mnt/c/..., C:\..., /abs/...) if it exists on disk */
+static int up_resolve_local_image_path(const char* raw, char* out, size_t cap) {
+    if (!raw || !raw[0] || !out || cap < 16) return 0;
+    const char* s = raw;
+    if (strncmp(s, "http://", 7) == 0 || strncmp(s, "https://", 8) == 0) return 0;
+    if (strncmp(s, "file://", 7) == 0) {
+        s += 7;
+#if defined(UPKIT_WINDOWS)
+        if (s[0] == '/' && isalpha((unsigned char)s[1]) && s[2] == ':') s++;
+#endif
+    }
+    if (!up_is_image_ext(s)) return 0;
+
+    char cand[512];
+    cand[0] = '\0';
+    if (s[0] == '~' && (s[1] == '/' || s[1] == '\\')) {
+        char home[320];
+        up_resolve_home_dir(home, sizeof(home));
+        snprintf(cand, sizeof(cand), "%s%s", home, s + 1);
+    }
+#if defined(UPKIT_WINDOWS)
+    else if (strncmp(s, "/mnt/", 5) == 0 && isalpha((unsigned char)s[5]) && s[6] == '/') {
+        snprintf(cand, sizeof(cand), "%c:\\%s", (char)toupper((unsigned char)s[5]), s + 7);
+    }
+#endif
+    else {
+        snprintf(cand, sizeof(cand), "%s", s);
+    }
+
+#if defined(UPKIT_WINDOWS)
+    for (size_t i = 0; cand[i]; i++) if (cand[i] == '/') cand[i] = '\\';
+#endif
+    if (!up_file_is_readable_regular(cand)) return 0;
+    snprintf(out, cap, "%s", cand);
+    return 1;
+}
+
+/* LRU Cache for decoded local images (max 16 images so hover preview & inline render stay 0ms) */
+#define UP_IMG_CACHE_CAP 16
+typedef struct {
+    int in_use;
+    uint64_t stamp;
+    char path[512];
+    UpInlineImage img;
+} UpImgCacheSlot;
+
+static UpImgCacheSlot g_img_cache[UP_IMG_CACHE_CAP];
+static uint64_t g_img_cache_clock = 0;
+
+static const UpInlineImage* up_load_local_image_cached(const char* resolved_path) {
+    if (!resolved_path || !resolved_path[0]) return NULL;
+    for (int i = 0; i < UP_IMG_CACHE_CAP; i++) {
+        if (g_img_cache[i].in_use && strcmp(g_img_cache[i].path, resolved_path) == 0) {
+            g_img_cache[i].stamp = ++g_img_cache_clock;
+            return g_img_cache[i].img.active ? &g_img_cache[i].img : NULL;
+        }
+    }
+    int slot = -1;
+    uint64_t oldest = (uint64_t)-1;
+    for (int i = 0; i < UP_IMG_CACHE_CAP; i++) {
+        if (!g_img_cache[i].in_use) { slot = i; break; }
+        if (g_img_cache[i].stamp < oldest) { oldest = g_img_cache[i].stamp; slot = i; }
+    }
+    if (slot < 0) slot = 0;
+    if (g_img_cache[slot].in_use) up_img_free(&g_img_cache[slot].img);
+    memset(&g_img_cache[slot], 0, sizeof(UpImgCacheSlot));
+    g_img_cache[slot].in_use = 1;
+    g_img_cache[slot].stamp = ++g_img_cache_clock;
+    snprintf(g_img_cache[slot].path, sizeof(g_img_cache[slot].path), "%s", resolved_path);
+
+    if (g_app.on_decode_image_file) {
+        UpInlineImage dec;
+        memset(&dec, 0, sizeof(dec));
+        if (g_app.on_decode_image_file(resolved_path, &dec) && dec.bgra && dec.width > 0 && dec.height > 0) {
+            dec.active = 1;
+            snprintf(dec.source_path, sizeof(dec.source_path), "%s", resolved_path);
+            const char* base = strrchr(resolved_path, '/');
+            const char* base2 = strrchr(resolved_path, '\\');
+            if (base2 && (!base || base2 > base)) base = base2;
+            snprintf(dec.caption, sizeof(dec.caption), "%s (%dx%d)", base ? (base + 1) : resolved_path, dec.width, dec.height);
+            g_img_cache[slot].img = dec;
+            return &g_img_cache[slot].img;
+        }
+    }
+    return NULL;
+}
+
+/* Classify a VT row for smart local image path handling:
+ *   0 = UP_IMG_LINE_NONE   (no existing local image paths)
+ *   1 = UP_IMG_LINE_INLINE (ONLY local image paths separated by spaces/commas/semicolons -> render inline)
+ *   2 = UP_IMG_LINE_LINK   (local image path(s) mixed with other text -> clickable link + hover preview + click overlay) */
+#define UP_IMG_LINE_NONE   0
+#define UP_IMG_LINE_INLINE 1
+#define UP_IMG_LINE_LINK   2
+
+static int up_classify_row_image_paths(const UpVt* vt, int row,
+                                       char out_paths[][512], int out_cols[], int max_paths, int* out_count) {
+    if (out_count) *out_count = 0;
+    if (!vt || !vt->cells || row < 0 || row >= vt->rows) return UP_IMG_LINE_NONE;
+    const UpCell* rcells = up_vt_row(vt, row);
+    if (!rcells) return UP_IMG_LINE_NONE;
+
+    int img_cnt = 0;
+    int non_img_tokens = 0;
+    int c = 0;
+    while (c < vt->cols) {
+        while (c < vt->cols && (rcells[c].width == 0 || up_is_token_sep(rcells[c].ch))) c++;
+        if (c >= vt->cols) break;
+        int start_c = c;
+        char tok[512];
+        int n = 0;
+        while (c < vt->cols && !up_is_token_sep(rcells[c].ch)) {
+            if (rcells[c].width > 0 && n + 4 < (int)sizeof(tok)) {
+                n += up_utf8_encode(rcells[c].ch, tok + n);
+            }
+            c++;
+        }
+        tok[n] = '\0';
+        while (n > 0 && (tok[n - 1] == '.' || tok[n - 1] == ':')) tok[--n] = '\0';
+        if (n == 0) continue;
+
+        char resolved[512];
+        if (up_resolve_local_image_path(tok, resolved, sizeof(resolved))) {
+            if (img_cnt < max_paths) {
+                if (out_paths) snprintf(out_paths[img_cnt], 512, "%s", resolved);
+                if (out_cols) out_cols[img_cnt] = start_c;
+            }
+            img_cnt++;
+        } else {
+            non_img_tokens++;
+        }
+    }
+    if (out_count) *out_count = img_cnt < max_paths ? img_cnt : max_paths;
+    if (img_cnt == 0) return UP_IMG_LINE_NONE;
+    return (non_img_tokens == 0) ? UP_IMG_LINE_INLINE : UP_IMG_LINE_LINK;
+}
+
+/* Scan pane VT rows when output changes: auto-render pure local image path lines inline (never mixed text lines!) */
+static void up_scan_pane_inline_images(UpPane* p) {
+    if (!p || !p->vt.cells) return;
+    if (p->last_img_scan_gen == p->vt.gen) return;
+    p->last_img_scan_gen = p->vt.gen;
+
+    /* Remove stale auto-path images (preserve user-pasted clipboard images untouched) */
+    int kept = 0;
+    for (int i = 0; i < p->img_count; i++) {
+        if (p->imgs[i].is_auto_path) {
+            up_img_free(&p->imgs[i]);
+        } else {
+            if (kept != i) p->imgs[kept] = p->imgs[i];
+            kept++;
+        }
+    }
+    p->img_count = kept;
+
+    for (int r = 0; r < p->vt.rows && p->img_count < UP_MAX_INLINE_IMGS; r++) {
+        char paths[4][512];
+        int cols[4];
+        int cnt = 0;
+        int kind = up_classify_row_image_paths(&p->vt, r, paths, cols, 4, &cnt);
+        if (kind != UP_IMG_LINE_INLINE || cnt <= 0) continue;
+        for (int k = 0; k < cnt && p->img_count < UP_MAX_INLINE_IMGS; k++) {
+            const UpInlineImage* cached = up_load_local_image_cached(paths[k]);
+            if (!cached || !cached->bgra) continue;
+            UpInlineImage* dst = &p->imgs[p->img_count];
+            memset(dst, 0, sizeof(*dst));
+            up_img_clone(dst, cached);
+            if (dst->active && dst->bgra) {
+                dst->anchor_row = r;
+                dst->anchor_col = k * 9; /* neat side-by-side spacing for comma/space-separated multi-paths */
+                dst->is_auto_path = 1;
+                snprintf(dst->source_path, sizeof(dst->source_path), "%s", paths[k]);
+                p->img_count++;
+            }
+        }
+    }
+}
+
+static void up_win_open_overlay_image(UpWindow* win, const char* resolved_path) {
+    if (!win || !resolved_path || !resolved_path[0]) return;
+    const UpInlineImage* cached = up_load_local_image_cached(resolved_path);
+    if (!cached || !cached->bgra) return;
+    up_img_free(&win->lightbox_overlay_img);
+    up_img_clone(&win->lightbox_overlay_img, cached);
+    if (win->lightbox_overlay_img.active && win->lightbox_overlay_img.bgra) {
+        win->lightbox_use_overlay = 1;
+        win->lightbox_open = 1;
+        win->lightbox_zoom = 100;
+        win->hover_img_active = 0;
+    }
+}
+
+/* Write a valid 4x4 24-bit BMP file for cross-platform image-path E2E tests */
+static int up_write_test_bmp(const char* path) {
+    if (!path || !path[0]) return 0;
+    uint8_t bmp[54 + 48];
+    memset(bmp, 0, sizeof(bmp));
+    bmp[0] = 'B'; bmp[1] = 'M';
+    bmp[2] = (uint8_t)sizeof(bmp);
+    bmp[10] = 54;
+    bmp[14] = 40;
+    bmp[18] = 4; bmp[22] = 4;
+    bmp[26] = 1; bmp[28] = 24;
+    for (int i = 0; i < 48; i += 3) { bmp[54 + i] = 240; bmp[54 + i + 1] = 130; bmp[54 + i + 2] = 59; }
+    FILE* f = fopen(path, "wb");
+    if (!f) return 0;
+    size_t w = fwrite(bmp, 1, sizeof(bmp), f);
+    fclose(f);
+    return w == sizeof(bmp);
 }
 
 static int up_detect_link_at_cell(const UpVt* vt, int row, int col, int* out_c0, int* out_c1, char* out_url, size_t cap) {
@@ -360,7 +598,7 @@ static int up_detect_link_at_cell(const UpVt* vt, int row, int col, int* out_c0,
     }
     int is_url = (strncmp(tok, "https://", 8) == 0 || strncmp(tok, "http://", 7) == 0 || strncmp(tok, "file://", 7) == 0);
     int is_win_path = (n >= 3 && isalpha((unsigned char)tok[0]) && tok[1] == ':' && (tok[2] == '\\' || tok[2] == '/'));
-    int is_posix_path = (n >= 2 && ((tok[0] == '/' && isalnum((unsigned char)tok[1])) || strncmp(tok, "~/", 2) == 0 || strncmp(tok, "./", 2) == 0));
+    int is_posix_path = (n >= 2 && ((tok[0] == '/' && isalnum((unsigned char)tok[1])) || strncmp(tok, "~/", 2) == 0 || strncmp(tok, "./", 2) == 0 || strncmp(tok, "../", 3) == 0));
     if (!is_url && !is_win_path && !is_posix_path) return 0;
     if (out_c0) *out_c0 = c0;
     if (out_c1) *out_c1 = c1;

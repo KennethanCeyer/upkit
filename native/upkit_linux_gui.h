@@ -31,6 +31,14 @@ typedef struct {
     void* cairo;
     void* pango;
     void* pangocairo;
+    void* pixbuf;
+    void* (*gdk_pixbuf_new_from_file)(const char*, void**);
+    int (*gdk_pixbuf_get_width)(void*);
+    int (*gdk_pixbuf_get_height)(void*);
+    int (*gdk_pixbuf_get_rowstride)(void*);
+    int (*gdk_pixbuf_get_n_channels)(void*);
+    int (*gdk_pixbuf_get_has_alpha)(void*);
+    const unsigned char* (*gdk_pixbuf_get_pixels)(void*);
     int (*gtk_init_check)(int*, char***);
     int (*gtk_events_pending)(void);
     int (*gtk_main_iteration_do)(int);
@@ -192,6 +200,66 @@ static double up_lx_cell_w_for_fs(void* cr, int fs) {
     return cw;
 }
 
+static int up_lx_decode_image_file(const char* path, UpInlineImage* out_img) {
+    if (!path || !path[0] || !out_img) return 0;
+    if (!g_lx.pixbuf) {
+        g_lx.pixbuf = dlopen("libgdk_pixbuf-2.0.so.0", RTLD_LAZY | RTLD_LOCAL);
+        if (g_lx.pixbuf) {
+            g_lx.gdk_pixbuf_new_from_file = dlsym(g_lx.pixbuf, "gdk_pixbuf_new_from_file");
+            g_lx.gdk_pixbuf_get_width = dlsym(g_lx.pixbuf, "gdk_pixbuf_get_width");
+            g_lx.gdk_pixbuf_get_height = dlsym(g_lx.pixbuf, "gdk_pixbuf_get_height");
+            g_lx.gdk_pixbuf_get_rowstride = dlsym(g_lx.pixbuf, "gdk_pixbuf_get_rowstride");
+            g_lx.gdk_pixbuf_get_n_channels = dlsym(g_lx.pixbuf, "gdk_pixbuf_get_n_channels");
+            g_lx.gdk_pixbuf_get_has_alpha = dlsym(g_lx.pixbuf, "gdk_pixbuf_get_has_alpha");
+            g_lx.gdk_pixbuf_get_pixels = dlsym(g_lx.pixbuf, "gdk_pixbuf_get_pixels");
+        }
+    }
+    if (!g_lx.gdk_pixbuf_new_from_file || !g_lx.gdk_pixbuf_get_pixels || !g_lx.gdk_pixbuf_get_width) return 0;
+    void* pb = g_lx.gdk_pixbuf_new_from_file(path, NULL);
+    if (!pb) return 0;
+    int sw = g_lx.gdk_pixbuf_get_width(pb);
+    int sh = g_lx.gdk_pixbuf_get_height(pb);
+    int stride = g_lx.gdk_pixbuf_get_rowstride(pb);
+    int ch = g_lx.gdk_pixbuf_get_n_channels(pb);
+    int has_a = g_lx.gdk_pixbuf_get_has_alpha ? g_lx.gdk_pixbuf_get_has_alpha(pb) : (ch >= 4);
+    const unsigned char* px = g_lx.gdk_pixbuf_get_pixels(pb);
+    if (!px || sw <= 0 || sh <= 0 || sw > 16384 || sh > 16384 || ch < 3) {
+        if (g_lx.g_object_unref) g_lx.g_object_unref(pb);
+        return 0;
+    }
+    int dw = sw, dh = sh;
+    if (dw > 1024 || dh > 1024) {
+        if (dw >= dh) { dh = (dh * 1024) / dw; dw = 1024; }
+        else { dw = (dw * 1024) / dh; dh = 1024; }
+        if (dw < 1) dw = 1;
+        if (dh < 1) dh = 1;
+    }
+    uint32_t* bgra = (uint32_t*)malloc((size_t)dw * (size_t)dh * 4);
+    if (!bgra) {
+        if (g_lx.g_object_unref) g_lx.g_object_unref(pb);
+        return 0;
+    }
+    for (int y = 0; y < dh; y++) {
+        int sy = (int)(((int64_t)y * (int64_t)sh) / dh);
+        const unsigned char* row = px + sy * stride;
+        for (int x = 0; x < dw; x++) {
+            int sx = (int)(((int64_t)x * (int64_t)sw) / dw);
+            const unsigned char* sp = row + sx * ch;
+            uint32_t a = has_a ? sp[3] : 255u;
+            uint32_t r = (sp[0] * a + 127u) / 255u;
+            uint32_t g = (sp[1] * a + 127u) / 255u;
+            uint32_t b = (sp[2] * a + 127u) / 255u;
+            bgra[y * dw + x] = (a << 24) | (r << 16) | (g << 8) | b;
+        }
+    }
+    if (g_lx.g_object_unref) g_lx.g_object_unref(pb);
+    out_img->width = dw;
+    out_img->height = dh;
+    out_img->bgra = bgra;
+    out_img->active = 1;
+    return 1;
+}
+
 static void up_lx_redraw_all(void) {
     if (!g_lx.gtk_widget_queue_draw) return;
     for (int i = 0; i < UP_MAX_WINDOWS; i++) {
@@ -283,6 +351,16 @@ static int up_lx_load_api(void) {
     g_lx.cairo_show_text = dlsym(g_lx.cairo, "cairo_show_text");
     g_lx.cairo_text_extents = dlsym(g_lx.cairo, "cairo_text_extents");
     g_lx.pango = dlopen("libpango-1.0.so.0", RTLD_LAZY | RTLD_GLOBAL);
+    g_lx.pixbuf = dlopen("libgdk_pixbuf-2.0.so.0", RTLD_LAZY | RTLD_LOCAL);
+    if (g_lx.pixbuf) {
+        g_lx.gdk_pixbuf_new_from_file = dlsym(g_lx.pixbuf, "gdk_pixbuf_new_from_file");
+        g_lx.gdk_pixbuf_get_width = dlsym(g_lx.pixbuf, "gdk_pixbuf_get_width");
+        g_lx.gdk_pixbuf_get_height = dlsym(g_lx.pixbuf, "gdk_pixbuf_get_height");
+        g_lx.gdk_pixbuf_get_rowstride = dlsym(g_lx.pixbuf, "gdk_pixbuf_get_rowstride");
+        g_lx.gdk_pixbuf_get_n_channels = dlsym(g_lx.pixbuf, "gdk_pixbuf_get_n_channels");
+        g_lx.gdk_pixbuf_get_has_alpha = dlsym(g_lx.pixbuf, "gdk_pixbuf_get_has_alpha");
+        g_lx.gdk_pixbuf_get_pixels = dlsym(g_lx.pixbuf, "gdk_pixbuf_get_pixels");
+    }
     g_lx.pangocairo = dlopen("libpangocairo-1.0.so.0", RTLD_LAZY | RTLD_GLOBAL);
     if (g_lx.pango && g_lx.pangocairo) {
         g_lx.pango_cairo_create_layout = dlsym(g_lx.pangocairo, "pango_cairo_create_layout");
@@ -877,6 +955,7 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
             }
 
             pthread_mutex_lock(&p->lock);
+            up_scan_pane_inline_images(p);
             int cols = (p->rect_w - 20) / pcw;
             int rows = (p->rect_h - hdr_h - 14) / pch;
             if (cols >= 20 && rows >= 4 && (cols != p->vt.cols || rows != p->vt.rows)) {
@@ -1803,12 +1882,61 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
         g_lx.cairo_move_to(cr, mx0 + mw - 98, y + 18); g_lx.cairo_show_text(cr, "Done (Esc)");
     }
 
-    /* Native Zoomable Media Lightbox */
+    /* Hover Miniature Image Preview Floating Directly Above Cursor (Mixed Text + Image Link) */
+    if (win->hover_img_active && !win->lightbox_open && win->hover_img_path[0]) {
+        const UpInlineImage* im = up_load_local_image_cached(win->hover_img_path);
+        if (im && im->active && im->bgra && im->width > 0 && im->height > 0) {
+            int max_tw = 220, max_th = 136;
+            int tw = im->width, th = im->height;
+            if (tw > max_tw) { th = (th * max_tw) / tw; tw = max_tw; }
+            if (th > max_th) { tw = (tw * max_th) / th; th = max_th; }
+            if (tw < 48) tw = 48;
+            if (th < 36) th = 36;
+            int pad = 8;
+            int cw = tw + pad * 2;
+            int ch = th + pad * 2 + 20;
+            int px = win->hover_img_x - cw / 2;
+            int py = win->hover_img_y - ch - 14;
+            if (px < 8) px = 8;
+            if (px + cw > w - 8) px = w - cw - 8;
+            if (py < UP_LX_TITLEBAR_H + 6) py = win->hover_img_y + 18;
+            if (py + ch > h - 8) py = h - ch - 8;
+
+            up_lx_set_rgb(cr, t->bg_elevated);
+            g_lx.cairo_rectangle(cr, px, py, cw, ch); g_lx.cairo_fill(cr);
+            up_lx_set_rgb(cr, t->is_dark ? 0x404048u : 0xCCCCD4u);
+            g_lx.cairo_set_line_width(cr, 1.0);
+            g_lx.cairo_rectangle(cr, px + 0.5, py + 0.5, cw - 1, ch - 1); g_lx.cairo_stroke(cr);
+
+            void* surf = g_lx.cairo_image_surface_create_for_data((unsigned char*)im->bgra, 0, im->width, im->height, im->width * 4);
+            if (surf) {
+                g_lx.cairo_save(cr);
+                g_lx.cairo_translate(cr, px + pad, py + pad);
+                g_lx.cairo_scale(cr, (double)tw / im->width, (double)th / im->height);
+                g_lx.cairo_set_source_surface(cr, surf, 0, 0);
+                g_lx.cairo_paint(cr);
+                g_lx.cairo_restore(cr);
+                g_lx.cairo_surface_destroy(surf);
+            }
+            g_lx.cairo_select_font_face(cr, "sans-serif", 0, 0);
+            g_lx.cairo_set_font_size(cr, 10.5);
+            up_lx_set_rgb(cr, t->text_secondary);
+            g_lx.cairo_move_to(cr, px + pad, py + pad + th + 14);
+            g_lx.cairo_show_text(cr, im->caption);
+        }
+    }
+
+    /* Native Zoomable Media Lightbox (inline image OR clicked mixed-line image link overlay) */
     if (win->lightbox_open) {
-        UpPane* p = up_win_active_pane(win);
-        int idx = (p && p->lightbox_img_idx >= 0 && p->lightbox_img_idx < p->img_count) ? p->lightbox_img_idx : 0;
-        if (p && p->img_count > 0 && p->imgs[idx].active && p->imgs[idx].bgra) {
-            UpInlineImage* im = &p->imgs[idx];
+        UpInlineImage* im = NULL;
+        if (win->lightbox_use_overlay && win->lightbox_overlay_img.active && win->lightbox_overlay_img.bgra) {
+            im = &win->lightbox_overlay_img;
+        } else {
+            UpPane* p = up_win_active_pane(win);
+            int idx = (p && p->lightbox_img_idx >= 0 && p->lightbox_img_idx < p->img_count) ? p->lightbox_img_idx : 0;
+            if (p && p->img_count > 0 && p->imgs[idx].active && p->imgs[idx].bgra) im = &p->imgs[idx];
+        }
+        if (im) {
             up_lx_set_rgb(cr, t->bg_canvas);
             g_lx.cairo_rectangle(cr, 0, UP_LX_TITLEBAR_H, w, h - UP_LX_TITLEBAR_H); g_lx.cairo_fill(cr);
             up_lx_set_rgb(cr, t->bg_subtle);
@@ -1825,7 +1953,12 @@ static void up_lx_render_cairo(void* cr, UpWindow* win, int w, int h) {
 
             void* surf = g_lx.cairo_image_surface_create_for_data((unsigned char*)im->bgra, 0, im->width, im->height, im->width * 4);
             if (surf) {
-                double sc = win->lightbox_zoom / 100.0;
+                double avail_w = (double)(w - 48 > 80 ? w - 48 : 80);
+                double avail_h = (double)(h - UP_LX_TITLEBAR_H - 72 > 80 ? h - UP_LX_TITLEBAR_H - 72 : 80);
+                double fit = 1.0;
+                if (im->width > avail_w) fit = avail_w / im->width;
+                if (im->height * fit > avail_h) fit = avail_h / im->height;
+                double sc = fit * (win->lightbox_zoom / 100.0);
                 double zw = im->width * sc, zh = im->height * sc;
                 double ix = (w - zw) / 2.0, iy = UP_LX_TITLEBAR_H + 34 + (h - UP_LX_TITLEBAR_H - 34 - zh) / 2.0;
                 g_lx.cairo_save(cr);
@@ -2154,6 +2287,7 @@ static int up_lx_on_leave(void* widget, void* ev, void* data) {
         win->hover_hud_btn = 0;
         win->hover_fzf_row = -1;
         win->hover_pane_close = -1;
+        win->hover_img_active = 0;
         up_lx_redraw_all();
     }
     return 0;
@@ -2267,6 +2401,49 @@ static int up_lx_on_motion(void* widget, UpGdkEventMotion* ev, void* data) {
                 if (tidx >= 0 && tidx < g_app.theme_count) nh = tidx;
             }
             if (nh != curw->theme_dd_hover) { curw->theme_dd_hover = nh; chg = 1; }
+        }
+        /* Hover over local image path link on mixed text line -> underline + floating preview above cursor */
+        UpTab* htab = up_win_active_tab(curw);
+        UpPane* hap = up_win_active_pane(curw);
+        int hhdr = (htab && htab->pane_count > 1 && !curw->zoomed_pane_active) ? 20 : 0;
+        if (hap && y >= UP_LX_TITLEBAR_H && !curw->lightbox_open) {
+            int pcw = hap->cell_w > 0 ? hap->cell_w : 8;
+            int pch = hap->cell_h > 0 ? hap->cell_h : 18;
+            int cc = (x - (hap->rect_x + 10)) / pcw;
+            int crw = (y - (hap->rect_y + hhdr + 8)) / pch;
+            int c0 = 0, c1 = -1;
+            char ubuf[512] = {0}, resolved[512] = {0};
+            int is_img_link = 0;
+            pthread_mutex_lock(&hap->lock);
+            int ok = up_detect_link_at_cell(&hap->vt, crw, cc, &c0, &c1, ubuf, sizeof(ubuf));
+            if (ok && up_resolve_local_image_path(ubuf, resolved, sizeof(resolved))) {
+                if (up_classify_row_image_paths(&hap->vt, crw, NULL, NULL, 0, NULL) == UP_IMG_LINE_LINK) is_img_link = 1;
+            }
+            pthread_mutex_unlock(&hap->lock);
+            if (is_img_link) {
+                if (hap->hover_link_row != crw || hap->hover_link_c0 != c0 || hap->hover_link_c1 != c1 ||
+                    !curw->hover_img_active || strcmp(curw->hover_img_path, resolved) != 0 ||
+                    curw->hover_img_x != x || curw->hover_img_y != y) {
+                    hap->hover_link_row = crw; hap->hover_link_c0 = c0; hap->hover_link_c1 = c1;
+                    hap->hover_link_is_img = 1;
+                    snprintf(hap->hover_link_url, sizeof(hap->hover_link_url), "%s", resolved);
+                    curw->hover_img_active = 1; curw->hover_img_x = x; curw->hover_img_y = y;
+                    snprintf(curw->hover_img_path, sizeof(curw->hover_img_path), "%s", resolved);
+                    chg = 1;
+                }
+            } else if ((ev->state & 4) != 0 && ok) {
+                if (hap->hover_link_row != crw || hap->hover_link_c0 != c0 || hap->hover_link_c1 != c1 || curw->hover_img_active) {
+                    hap->hover_link_row = crw; hap->hover_link_c0 = c0; hap->hover_link_c1 = c1;
+                    hap->hover_link_is_img = 0;
+                    snprintf(hap->hover_link_url, sizeof(hap->hover_link_url), "%s", ubuf);
+                    curw->hover_img_active = 0;
+                    chg = 1;
+                }
+            } else if (hap->hover_link_row >= 0 || curw->hover_img_active) {
+                hap->hover_link_row = -1; hap->hover_link_is_img = 0;
+                curw->hover_img_active = 0;
+                chg = 1;
+            }
         }
         if (chg) up_lx_redraw_all();
         return 0;
@@ -2629,6 +2806,7 @@ static int up_lx_on_button(void* widget, UpGdkEventButton* ev, void* data) {
     }
     if (win->lightbox_open) {
         win->lightbox_open = 0;
+        win->lightbox_use_overlay = 0;
         up_lx_redraw_all();
         return 1;
     }
@@ -2708,18 +2886,28 @@ static int up_lx_on_button(void* widget, UpGdkEventButton* ev, void* data) {
                     up_lx_redraw_all();
                     return 1;
                 }
-                if ((ev->state & 4) != 0 && ev->button == 1) {
-                    char url[512] = {0};
+                if (ev->button == 1) {
+                    char url[512] = {0}, resolved[512] = {0};
+                    int ok = 0, is_img_link = 0;
                     pthread_mutex_lock(&p->lock);
-                    int ok = up_detect_link_at_cell(&p->vt, crw, cc, NULL, NULL, url, sizeof(url));
+                    ok = up_detect_link_at_cell(&p->vt, crw, cc, NULL, NULL, url, sizeof(url));
+                    if (ok && up_resolve_local_image_path(url, resolved, sizeof(resolved))) {
+                        if (up_classify_row_image_paths(&p->vt, crw, NULL, NULL, 0, NULL) == UP_IMG_LINE_LINK) is_img_link = 1;
+                    }
                     pthread_mutex_unlock(&p->lock);
-                    if (ok) { up_open_link_or_path(url, 0); return 1; }
+                    if (is_img_link) {
+                        up_win_open_overlay_image(win, resolved);
+                        up_lx_redraw_all();
+                        return 1;
+                    }
+                    if (ok && (ev->state & 4) != 0) { up_open_link_or_path(url, 0); return 1; }
                 }
                 for (int mi = p->img_count - 1; mi >= 0; mi--) {
                     UpInlineImage* im = &p->imgs[mi];
                     int ix = pad_x + im->anchor_col * cw, iy = pad_y + im->anchor_row * ch - 4;
                     if (im->active && x >= ix && x < ix + UP_INLINE_THUMB_W && y >= iy && y < iy + UP_INLINE_THUMB_H) {
                         p->lightbox_img_idx = mi;
+                        win->lightbox_use_overlay = 0;
                         win->lightbox_open = 1;
                         win->lightbox_zoom = 100;
                         up_lx_redraw_all();
@@ -3247,6 +3435,7 @@ static int64_t upkit_linux_run(const char* title, int64_t width, int64_t height)
     g_app.notify_userdata = NULL;
     g_app.on_spawn_window = up_lx_spawn_host_window;
     g_app.on_close_window = up_lx_close_host_window;
+    g_app.on_decode_image_file = up_lx_decode_image_file;
 
     up_win_create_tab(&g_app.windows[widx], g_app.default_shell, 110, 32);
     up_lx_spawn_host_window(widx, 0, 0, w, h);
@@ -3260,6 +3449,7 @@ static int64_t upkit_linux_run(const char* title, int64_t width, int64_t height)
 
 static int64_t upkit_linux_smoke_test(void) {
     g_app.on_notify = NULL;
+    g_app.on_decode_image_file = up_lx_decode_image_file;
     int widx = up_win_alloc(1000, 640);
     if (widx < 0) return -1;
     up_win_create_tab(&g_app.windows[widx], g_app.default_shell, 100, 30);
@@ -3320,23 +3510,67 @@ static int64_t upkit_linux_smoke_test(void) {
             return -7;
         }
 
-        /* Live PTY test: wait for python3 raw-stdin reader to signal READY, then verify:
+        /* Verify smart local image path classification (pure single/multi -> inline; mixed text -> link + overlay) */
+        const char* img_a = "/tmp/upkit_lx_img_a.bmp";
+        const char* img_b = "/tmp/upkit_lx_img_b.bmp";
+        int img_ok = 0;
+        if (up_write_test_bmp(img_a) && up_write_test_bmp(img_b)) {
+            char line1[256], line2[512], line3[320];
+            snprintf(line1, sizeof(line1), "\x1b[2J\x1b[H%s\r\n", img_a);
+            snprintf(line2, sizeof(line2), "%s, %s\r\n", img_a, img_b);
+            snprintf(line3, sizeof(line3), "Saved screenshot to %s successfully\r\n", img_a);
+            pthread_mutex_lock(&p->lock);
+            up_vt_feed(&p->vt, line1, strlen(line1));
+            up_vt_feed(&p->vt, line2, strlen(line2));
+            up_vt_feed(&p->vt, line3, strlen(line3));
+            int c1 = 0, c2 = 0, c3 = 0;
+            int k1 = up_classify_row_image_paths(&p->vt, 0, NULL, NULL, 4, &c1);
+            int k2 = up_classify_row_image_paths(&p->vt, 1, NULL, NULL, 4, &c2);
+            int k3 = up_classify_row_image_paths(&p->vt, 2, NULL, NULL, 4, &c3);
+            up_scan_pane_inline_images(p);
+            int auto_cnt = 0;
+            for (int mi = 0; mi < p->img_count; mi++) if (p->imgs[mi].is_auto_path) auto_cnt++;
+            pthread_mutex_unlock(&p->lock);
+            up_win_open_overlay_image(&g_app.windows[widx], img_a);
+            int ov_ok = (g_app.windows[widx].lightbox_open && g_app.windows[widx].lightbox_use_overlay &&
+                         g_app.windows[widx].lightbox_overlay_img.width == 4);
+            g_app.windows[widx].lightbox_open = 0; g_app.windows[widx].lightbox_use_overlay = 0;
+            img_ok = (k1 == UP_IMG_LINE_INLINE && c1 == 1 &&
+                      k2 == UP_IMG_LINE_INLINE && c2 == 2 &&
+                      k3 == UP_IMG_LINE_LINK && c3 == 1 &&
+                      auto_cnt == 3 && ov_ok);
+            unlink(img_a); unlink(img_b);
+        }
+        if (!img_ok) {
+            up_app_shutdown_all();
+            return -8;
+        }
+
+        /* Live PTY test on a clean /bin/sh tab (zero .zshrc/ZLE startup race):
          *  1) Ctrl+Shift+C does NOT leak 0x03 (SIGINT) to PTY
          *  2) up_pane_paste_text wraps multiline text in Bracketed Paste (\x1b[200~...\x1b[201~) with LF only
          *  3) Alt+m forwards \x1bm (1b 6d) to PTY */
-        upkit_pty_write(p->sid, "python3 -c 'import os,sys,termios,tty; old=termios.tcgetattr(0); tty.setraw(0); os.write(1,b\"\\r\\nREADY_FOR_RAW\\r\\n\"); d=sys.stdin.buffer.read(31); termios.tcsetattr(0,termios.TCSADRAIN,old); os.write(1,b\"\\r\\nHEX:\"+d.hex().encode()+b\"\\r\\n\")'\r");
+        int sh_idx = g_app.default_shell;
+        for (int si = 0; si < g_app.shell_count; si++) {
+            if (strcmp(g_app.shells[si].id, "sh") == 0) { sh_idx = si; break; }
+        }
+        up_win_create_tab(&g_app.windows[widx], sh_idx, 100, 30);
+        UpPane* rp = up_win_active_pane(&g_app.windows[widx]);
+        if (!rp || rp->sid <= 0) { up_app_shutdown_all(); return -60; }
+        usleep(40000);
+        upkit_pty_write(rp->sid, "python3 -c 'import os,sys,termios,tty; old=termios.tcgetattr(0); tty.setraw(0); os.write(1,b\"\\r\\n\"+b\"PY_\"+b\"READY_RAW\\r\\n\"); d=sys.stdin.buffer.read(31); termios.tcsetattr(0,termios.TCSADRAIN,old); os.write(1,b\"\\r\\nHEX:\"+d.hex().encode()+b\"\\r\\n\")'\r");
         int py_ready = 0;
         char snap[8192];
-        for (int i = 0; i < 80; i++) {
+        for (int i = 0; i < 120; i++) {
             usleep(25000);
-            pthread_mutex_lock(&p->lock);
-            up_vt_extract_text(&p->vt, snap, sizeof(snap));
-            pthread_mutex_unlock(&p->lock);
-            if (strstr(snap, "\nREADY_FOR_RAW")) { py_ready = 1; break; }
+            pthread_mutex_lock(&rp->lock);
+            up_vt_extract_text(&rp->vt, snap, sizeof(snap));
+            pthread_mutex_unlock(&rp->lock);
+            if (strstr(snap, "PY_READY_RAW")) { py_ready = 1; break; }
         }
         if (!py_ready) {
             up_app_shutdown_all();
-            return -6;
+            return -61;
         }
         /* Ctrl+Shift+C MUST copy and NEVER emit 0x03 (SIGINT) into PTY */
         UpGdkEventKey cs_c;
@@ -3347,11 +3581,11 @@ static int64_t upkit_linux_smoke_test(void) {
         cs_c.length = 1;
         up_lx_on_key(NULL, &cs_c, (void*)(intptr_t)widx);
 
-        pthread_mutex_lock(&p->lock);
-        p->vt.bracketed_paste = 1;
-        pthread_mutex_unlock(&p->lock);
+        pthread_mutex_lock(&rp->lock);
+        rp->vt.bracketed_paste = 1;
+        pthread_mutex_unlock(&rp->lock);
         /* 29 bytes: \x1b[200~ (6) + "lineA\nlineB\nlineC" (17) + \x1b[201~ (6) */
-        up_pane_paste_text(p, "lineA\r\nlineB\nlineC");
+        up_pane_paste_text(rp, "lineA\r\nlineB\nlineC");
         /* + 2 bytes: Alt+m -> \x1bm */
         UpGdkEventKey alt_m;
         memset(&alt_m, 0, sizeof(alt_m));
@@ -3362,11 +3596,11 @@ static int64_t upkit_linux_smoke_test(void) {
         up_lx_on_key(NULL, &alt_m, (void*)(intptr_t)widx);
 
         int raw_ok = 0;
-        for (int i = 0; i < 80; i++) {
+        for (int i = 0; i < 120; i++) {
             usleep(25000);
-            pthread_mutex_lock(&p->lock);
-            up_vt_extract_text(&p->vt, snap, sizeof(snap));
-            pthread_mutex_unlock(&p->lock);
+            pthread_mutex_lock(&rp->lock);
+            up_vt_extract_text(&rp->vt, snap, sizeof(snap));
+            pthread_mutex_unlock(&rp->lock);
             /* Exact expected hex: 1b5b3230307e + lineA\nlineB\nlineC + 1b5b3230317e + 1b6d */
             if (strstr(snap, "HEX:1b5b3230307e6c696e65410a6c696e65420a6c696e65431b5b3230317e1b6d")) {
                 raw_ok = 1;
@@ -3375,7 +3609,7 @@ static int64_t upkit_linux_smoke_test(void) {
         }
         if (!raw_ok) {
             up_app_shutdown_all();
-            return -6;
+            return -62;
         }
     }
 
