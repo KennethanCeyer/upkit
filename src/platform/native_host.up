@@ -15,14 +15,19 @@ func nativeLocateLibrary(searchHint: str) -> str {
     exeDir = ""
     a = os.args()
     if len(a) > 0 { exeDir = platformDirOf(a[0]) }
+    envDir = os.env("UPKIT_NATIVE_DIR")
+    homeDir = os.env("HOME")
     candidates = [
         path.join(exeDir, fname),
         fname,
+        path.join(envDir, fname),
         path.join(searchHint, fname),
         path.join(path.join(searchHint, "native"), fname),
         path.join("native", fname),
         path.join("../upkit/native", fname),
-        path.join(path.join(os.env("HOME"), "Desktop/upkit/native"), fname)
+        path.join(path.join(homeDir, ".local/lib/upterm"), fname),
+        path.join(path.join(homeDir, ".local/lib/upkit"), fname),
+        path.join(path.join(homeDir, ".up/pkg/github.com/KennethanCeyer/upkit/native"), fname)
     ]
     for i in range(len(candidates)) {
         c = candidates[i]

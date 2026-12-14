@@ -2066,7 +2066,7 @@ static int64_t upkit_linux_capture_e2e(const char* out_dir) {
         up_make_sample_image_variant(&im1, "architecture-chart.png", 0);
         up_make_sample_image_variant(&im2, "system-topology.png", 1);
         pthread_mutex_lock(&pm->lock);
-        const char* demo_line = "\r\nhttps://github.com/microsoft/terminal   /home/user/README.md\r\n> ";
+        const char* demo_line = "\r\nhttps://github.com/microsoft/terminal   /tmp/demo/README.md\r\n> ";
         up_vt_feed(&pm->vt, demo_line, strlen(demo_line));
         up_pane_add_image_at_cursor(pm, &im1);
         up_pane_add_image_at_cursor(pm, &im2);

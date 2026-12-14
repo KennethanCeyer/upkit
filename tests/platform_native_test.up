@@ -16,7 +16,7 @@ test "platform OS, config dir, MIME detection, and clipboard media payloads" {
     assertTrue(len(platformNativeLibFilename()) > 0)
     winCfg = WindowConfig("upkit demo", 1200, 760)
     assertEq(winCfg.width, 1200)
-    assertEq(winCfg.themeId, "sungmin-dark")
+    assertEq(winCfg.themeId, "mono-dark")
     # Touch platformIsWsl safely
     wslFlag = platformIsWsl()
     assertTrue(wslFlag || !wslFlag)
@@ -57,7 +57,7 @@ test "platform OS, config dir, MIME detection, and clipboard media payloads" {
 }
 
 test "native FFI host: real POSIX PTY spawn, interactive I/O, resize, and clean exit" {
-    host = NativeHost("/home/user/Desktop/upkit/native")
+    host = NativeHost("native")
     assertTrue(host.loaded)
     assertEq(host.abiVersion(), 1)
     assertEq(host.nativePlatform(), "linux")
@@ -86,7 +86,7 @@ test "native FFI host: real POSIX PTY spawn, interactive I/O, resize, and clean 
 }
 
 test "native fastest JS runtime (JavaScriptCore FTL JIT) eval, JSON, and error isolation" {
-    js = FastJsRuntime("/home/user/Desktop/upkit/native")
+    js = FastJsRuntime("native")
     assertEq(js.engineName, "JavaScriptCore-FTL")
     assertTrue(js.useInProcessJsc)
 
@@ -133,7 +133,7 @@ test "headless E2E driver, HTML/CSS rendering, media lightbox, and design compli
     assertEq(len(btns), 1)
     assertTrue(drv.textContent().contains("upkit"))
 
-    assertTrue(drv.setTheme("sungmin-light"))
+    assertTrue(drv.setTheme("mono-light"))
     assertFalse(drv.setTheme("nonexistent"))
     html = drv.renderHtml("upkit e2e")
     assertTrue(html.contains("data-theme=\"light\""))

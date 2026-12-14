@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install runtime libraries for GTK3 and JavaScriptCore
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-0 libcairo2 libjavascriptcoregtk-4.1-0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Install Zig 0.13.0
+        run: |
+          mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
+          curl -fsSL https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz \
+            | tar -xJ -C "$HOME/.local/opt"
+          ln -sf "$HOME/.local/opt/zig-linux-x86_64-0.13.0/zig" "$HOME/.local/bin/zig"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/zig" version
+
+      - name: Resolve up compiler commit
+        id: up_ref
+        run: |
+          sha=$(git ls-remote https://github.com/KennethanCeyer/up.git refs/heads/main | awk '{print $1}')
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Cache up toolchain
+        id: cache_up
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/bin/up
+            ~/.local/share/up
+          key: up-linux-x64-${{ steps.up_ref.outputs.sha }}
+
+      - name: Bootstrap up compiler
+        if: steps.cache_up.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 https://github.com/KennethanCeyer/up.git /tmp/up-src
+          cd /tmp/up-src
+          if grep -q '@up_stdout_flush' src/codegen/iotime_ir.go; then
+            sed -i 's/@up_stdout_flush/@up_io_flush/g' src/codegen/iotime_ir.go
+          fi
+          mkdir -p "$HOME/.local/bin" "$HOME/.local/share/up"
+          cp -R runtime "$HOME/.local/share/up/runtime"
+          go build -o /tmp/up-boot .
+          /tmp/up-boot build -O0 -o "$HOME/.local/bin/up" src_up/main.up
+          chmod +x "$HOME/.local/bin/up"
+          rm -rf /tmp/up-src /tmp/up-boot
+
+      - name: Build native bridge library
+        run: ./native/build_native.sh
+
+      - name: Lint source, tests, and examples
+        run: up lint src/ tests/ examples/
+
+      - name: Run test suite
+        run: |
+          set -euo pipefail
+          for f in tests/*_test.up; do
+            echo "=== Running $f ==="
+            up test "$f"
+          done
+
+      - name: Build showcase example
+        run: up build -O2 -o upkit-showcase examples/showcase_app.up

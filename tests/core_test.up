@@ -81,8 +81,8 @@ test "reactive StateStore batching, subscriptions, snapshots, and HistoryStack" 
     st.subscribe("theme", "ui-root")
     st.subscribe("theme", "ui-root")
     st.subscribe("*", "logger")
-    assertTrue(st.set("theme", "sungmin-dark"))
-    assertFalse(st.set("theme", "sungmin-dark"))
+    assertTrue(st.set("theme", "mono-dark"))
+    assertFalse(st.set("theme", "mono-dark"))
     assertTrue(st.setInt("fontSize", 14))
     assertEq(st.getInt("fontSize", 12), 14)
     assertTrue(st.setBool("ligatures", true))
@@ -98,7 +98,7 @@ test "reactive StateStore batching, subscriptions, snapshots, and HistoryStack" 
     assertTrue(len(notified) >= 2)
 
     st.unsubscribe("theme", "ui-root")
-    st.set("theme", "sungmin-light")
+    st.set("theme", "mono-light")
     notified2 = st.flushNotifiedListeners()
     assertEq(len(notified2), 1)
     assertEq(notified2[0], "logger")
@@ -108,7 +108,7 @@ test "reactive StateStore batching, subscriptions, snapshots, and HistoryStack" 
     snap = st.snapshot()
     st.set("theme", "nord-slate")
     st.restore(snap)
-    assertEq(st.get("theme", ""), "sungmin-light")
+    assertEq(st.get("theme", ""), "mono-light")
 
     hist = HistoryStack(3)
     assertFalse(hist.canUndo())

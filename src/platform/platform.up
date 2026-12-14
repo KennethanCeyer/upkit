@@ -52,7 +52,7 @@ class WindowConfig {
         this.minHeight = 320
         this.frameless = false
         this.opacity = 1.0
-        this.themeId = "sungmin-dark"
+        this.themeId = "mono-dark"
     }
 }
 

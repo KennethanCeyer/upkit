@@ -7,8 +7,8 @@ test "theme registry, JSON import, and design-style static compliance audit" {
     reg = ThemeRegistry()
     ids = reg.listIds()
     assertGe(len(ids), 45)
-    assertTrue(reg.has("sungmin-dark"))
-    assertTrue(reg.has("sungmin-light"))
+    assertTrue(reg.has("mono-dark"))
+    assertTrue(reg.has("mono-light"))
     assertTrue(reg.has("up-minimal-dark"))
     assertTrue(reg.has("up-minimal-light"))
     assertTrue(reg.has("monochrome-ink"))
@@ -42,7 +42,7 @@ test "theme registry, JSON import, and design-style static compliance audit" {
     assertEq(reg.loadColorThemeContent("# comment only", "none"), "")
     assertEq(reg.loadColorThemeFile("/tmp/not_a_colortheme.txt"), "")
 
-    light = reg.get("sungmin-light")
+    light = reg.get("mono-light")
     assertEq(light.mode, ThemeMode.Light)
     assertEq(light.bgCanvas, "#FFFFFF")
 

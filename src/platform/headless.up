@@ -19,7 +19,7 @@ class HeadlessDriver {
         this.store = StateStore()
         this.themes = ThemeRegistry()
         this.shortcuts = ShortcutRegistry(platformName)
-        this.activeThemeId = "sungmin-dark"
+        this.activeThemeId = "mono-dark"
         this.root = nil
         this.eventLog = list<str>()
         this.lastPatches = list<UiPatch>()
