@@ -1,0 +1,857 @@
+import { useEffect, useRef, useState } from 'react'
+
+const INITIAL_NOTES = [
+    {
+        id: "release-notes.md",
+        dir: "docs/",
+        builtin: true,
+        content: "# upkit 0.1\n\nNative GTK3/Cairo, Win32/DWM, and AppKit windows\ncompiled straight from up.\n\n- Drag the divider between sidebar and editor\n- Click Cmd+K to run live commands\n- Cycle themes in the titlebar"
+    },
+    {
+        id: "shortcuts.md",
+        dir: "docs/",
+        builtin: true,
+        content: "# Keybindings\n\nMod+K        Open Command Palette\nMod+N        Create new note\nMod+Z        Undo edit (HistoryStack)\nMod+Shift+L  Cycle ThemeRegistry palette"
+    },
+    {
+        id: "upkg.toml",
+        dir: "root/",
+        builtin: true,
+        content: "[package]\nname = \"notes-app\"\nversion = \"0.1.0\"\n\n[dependencies]\nupkit = \"../upkit\""
+    },
+    {
+        id: "tray-config.up",
+        dir: "src/",
+        builtin: true,
+        content: "import NativeHost from upkit.platform.native_host\n\nfunc attachTray(host: NativeHost) -> int {\n    host.setWindowIcon(\"docs/assets/app_icon.png\")\n    return host.trayCreate(\"notes\", \"docs/assets/app_icon.png\", \"Notes\")\n}"
+    }
+]
+
+const PALETTE_THEMES = [
+    { id: "mono-dark", label: "mono-dark" },
+    { id: "mono-light", label: "mono-light" },
+    { id: "tokyo-night", label: "tokyo-night" },
+    { id: "dracula", label: "dracula" },
+    { id: "nord", label: "nord" }
+]
+
+const PALETTE_COMMANDS = [
+    { id: "note:new", title: "Create New Note", chord: "Mod+N", icon: "ri-file-add-line" },
+    { id: "view:controls", title: "Open Controls View", chord: "Mod+2", icon: "ri-equalizer-line" },
+    { id: "view:notes", title: "Open Notes Editor", chord: "Mod+1", icon: "ri-file-text-line" },
+    { id: "view:code", title: "Inspect Live .up Code", chord: "Mod+3", icon: "ri-code-s-slash-line" },
+    { id: "theme:cycle", title: "Cycle Theme Palette", chord: "Mod+Shift+L", icon: "ri-palette-line" },
+    { id: "tray:toggle", title: "Toggle System Tray", chord: "Mod+T", icon: "ri-notification-badge-line" },
+    { id: "split:reset", title: "Reset Split Divider", chord: "Mod+0", icon: "ri-layout-column-line" }
+]
+
+func formatBytes(text) {
+    const n = text.length
+    if n >= 1024 {
+        return (n / 1024).toFixed(1) + " KB"
+    }
+    return n + " B"
+}
+
+func escapeUpStr(s) {
+    return String(s)
+        .split("\\").join("\\\\")
+        .split("\"").join("\\\"")
+        .split("\n").join("\\n")
+}
+
+func fuzzyMatch(text, query) {
+    const q = query.trim().toLowerCase()
+    if q === "" { return true }
+    const hay = text.toLowerCase()
+    if hay.indexOf(q) >= 0 { return true }
+    let qi = 0
+    for (let i = 0; i < hay.length && qi < q.length; i = i + 1) {
+        if hay[i] === q[qi] { qi = qi + 1 }
+    }
+    return qi === q.length
+}
+
+func validateProjectName(name) {
+    const trimmed = name.trim()
+    if trimmed === "" {
+        return { ok: false, message: "Project name is required." }
+    }
+    if trimmed.indexOf(" ") >= 0 {
+        return { ok: false, message: "Use hyphens instead of spaces." }
+    }
+    if trimmed.length < 3 {
+        return { ok: false, message: "Enter at least 3 characters." }
+    }
+    return { ok: true, message: "Valid package identifier." }
+}
+
+func buildSyncedCode(projectName, notes, winTheme, sidebarWidth, showTray, showStatus) {
+    const mode = winTheme === "mono-light" ? "light" : "dark"
+    const lines = [
+        "import NativeHost from upkit.platform.native_host",
+        "import ThemeRegistry from upkit.theme.tokens",
+        "",
+        "func main() {",
+        "    host = NativeHost(\"native\")",
+        "    host.setWindowIcon(\"docs/assets/app_icon.png\")"
+    ]
+    if showTray {
+        lines.push("    tray = host.trayCreate(\"" + escapeUpStr(projectName) + "\", \"docs/assets/app_icon.png\", \"" + escapeUpStr(projectName) + "\")")
+    }
+    lines.push("    theme = ThemeRegistry().get(\"" + winTheme + "\")")
+    lines.push("    host.desktopReset()")
+    for (let i = 0; i < notes.length; i = i + 1) {
+        const n = notes[i]
+        const snippet = n.content.length > 52 ? n.content.slice(0, 52) + "..." : n.content
+        lines.push("    host.desktopAddItem(\"" + escapeUpStr(n.id) + "\", \"" + n.dir + " " + formatBytes(n.content) + "\", \"" + escapeUpStr(snippet) + "\")")
+    }
+    const statusText = showStatus ? ("GTK3 Native  " + winTheme + "  Split " + sidebarWidth + "px") : ""
+    lines.push("    host.desktopRun(\"" + escapeUpStr(projectName) + " | upkit\", \"~/workspace\", \"" + mode + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")")
+    if showTray {
+        lines.push("    if tray > 0 { host.trayDestroy(tray) }")
+    }
+    lines.push("}")
+    return lines.join("\n")
+}
+
+export func HeroAppDemo({ appTheme, openStudioPreset }) {
+    const [activeView, setActiveView] = useState("notes")
+    const [notes, setNotes] = useState(INITIAL_NOTES)
+    const [activeIdx, setActiveIdx] = useState(0)
+    const [undoStack, setUndoStack] = useState([])
+    const [redoStack, setRedoStack] = useState([])
+
+    const [winTheme, setWinTheme] = useState(appTheme === "dark" ? "mono-dark" : "mono-light")
+    const [themePinned, setThemePinned] = useState(false)
+
+    const [sidebarWidth, setSidebarWidth] = useState(172)
+    const [isDraggingSplit, setIsDraggingSplit] = useState(false)
+    const [showTray, setShowTray] = useState(true)
+    const [showStatus, setShowStatus] = useState(true)
+    const [trayPings, setTrayPings] = useState(0)
+
+    const [fontSize, setFontSize] = useState(12)
+    const [radiusPx, setRadiusPx] = useState(10)
+    const [wordWrap, setWordWrap] = useState(true)
+    const [projectName, setProjectName] = useState("upkit-notes")
+
+    const [paletteOpen, setPaletteOpen] = useState(false)
+    const [paletteQuery, setPaletteQuery] = useState("")
+    const [paletteCursor, setPaletteCursor] = useState(0)
+
+    const [isMinimized, setIsMinimized] = useState(false)
+    const [isExpanded, setIsExpanded] = useState(false)
+    const [isClosed, setIsClosed] = useState(false)
+
+    const [lastEvent, setLastEvent] = useState("ready")
+    const [toastMsg, setToastMsg] = useState("")
+    const [copiedCode, setCopiedCode] = useState(false)
+
+    const bodyRef = useRef(null)
+    const paletteInputRef = useRef(null)
+    const toastTimerRef = useRef(null)
+
+    useEffect(() => {
+        if !themePinned {
+            setWinTheme(appTheme === "dark" ? "mono-dark" : "mono-light")
+        }
+    }, [appTheme, themePinned])
+
+    useEffect(() => {
+        if paletteOpen && paletteInputRef.current {
+            paletteInputRef.current.focus()
+        }
+    }, [paletteOpen])
+
+    useEffect(() => {
+        if !isDraggingSplit { return }
+        const onMove = (e) => {
+            if !bodyRef.current { return }
+            const rect = bodyRef.current.getBoundingClientRect()
+            const raw = Math.round(e.clientX - rect.left)
+            const clamped = Math.max(128, Math.min(250, raw))
+            setSidebarWidth(clamped)
+            setLastEvent("split:" + clamped + "px")
+        }
+        const onUp = () => {
+            setIsDraggingSplit(false)
+        }
+        window.addEventListener("pointermove", onMove)
+        window.addEventListener("pointerup", onUp)
+        return () => {
+            window.removeEventListener("pointermove", onMove)
+            window.removeEventListener("pointerup", onUp)
+        }
+    }, [isDraggingSplit])
+
+    const showToast = (msg) => {
+        setToastMsg(msg)
+        if toastTimerRef.current {
+            clearTimeout(toastTimerRef.current)
+        }
+        toastTimerRef.current = setTimeout(() => {
+            setToastMsg("")
+        }, 1800)
+    }
+
+    const activeNote = notes[activeIdx] || notes[0]
+
+    const handleNoteChange = (nextText) => {
+        const prevText = activeNote.content
+        setUndoStack((prev) => prev.slice(-24).concat([{ idx: activeIdx, content: prevText }]))
+        setRedoStack([])
+        setNotes((prev) => prev.map((item, idx) => {
+            if idx !== activeIdx { return item }
+            return {
+                id: item.id,
+                dir: item.dir,
+                builtin: item.builtin,
+                content: nextText
+            }
+        }))
+        setLastEvent("note:edit")
+    }
+
+    const handleUndo = () => {
+        if undoStack.length === 0 { return }
+        const entry = undoStack[undoStack.length - 1]
+        const curText = notes[entry.idx] ? notes[entry.idx].content : ""
+        setUndoStack((prev) => prev.slice(0, prev.length - 1))
+        setRedoStack((prev) => prev.concat([{ idx: entry.idx, content: curText }]))
+        setActiveIdx(entry.idx)
+        setNotes((prev) => prev.map((item, idx) => {
+            if idx !== entry.idx { return item }
+            return { id: item.id, dir: item.dir, builtin: item.builtin, content: entry.content }
+        }))
+        setLastEvent("history:undo")
+    }
+
+    const handleRedo = () => {
+        if redoStack.length === 0 { return }
+        const entry = redoStack[redoStack.length - 1]
+        const curText = notes[entry.idx] ? notes[entry.idx].content : ""
+        setRedoStack((prev) => prev.slice(0, prev.length - 1))
+        setUndoStack((prev) => prev.concat([{ idx: entry.idx, content: curText }]))
+        setActiveIdx(entry.idx)
+        setNotes((prev) => prev.map((item, idx) => {
+            if idx !== entry.idx { return item }
+            return { id: item.id, dir: item.dir, builtin: item.builtin, content: entry.content }
+        }))
+        setLastEvent("history:redo")
+    }
+
+    const addNewNote = () => {
+        const nextNum = notes.length + 1
+        const created = {
+            id: "note-" + nextNum + ".md",
+            dir: "notes/",
+            builtin: false,
+            content: "# Draft " + nextNum + "\n\nLive state updated inside upkit HeroAppDemo.\n"
+        }
+        setNotes((prev) => prev.concat([created]))
+        setActiveIdx(notes.length)
+        setActiveView("notes")
+        setIsMinimized(false)
+        setLastEvent("note:create")
+        showToast("Created " + created.id)
+    }
+
+    const removeNote = (e, idxToRemove) => {
+        e.stopPropagation()
+        if notes.length <= 1 { return }
+        const removed = notes[idxToRemove]
+        const nextList = notes.filter((_, i) => i !== idxToRemove)
+        setNotes(nextList)
+        if activeIdx >= nextList.length {
+            setActiveIdx(nextList.length - 1)
+        } else if activeIdx > idxToRemove {
+            setActiveIdx(activeIdx - 1)
+        }
+        setLastEvent("note:delete")
+        showToast("Removed " + removed.id)
+    }
+
+    const cycleTheme = () => {
+        let curIdx = 0
+        for (let i = 0; i < PALETTE_THEMES.length; i = i + 1) {
+            if PALETTE_THEMES[i].id === winTheme {
+                curIdx = i
+                break
+            }
+        }
+        const next = PALETTE_THEMES[(curIdx + 1) % PALETTE_THEMES.length]
+        setThemePinned(true)
+        setWinTheme(next.id)
+        setLastEvent("theme:" + next.id)
+        showToast("Theme: " + next.label)
+    }
+
+    const filteredCommands = PALETTE_COMMANDS.filter((cmd) => {
+        return fuzzyMatch(cmd.title + " " + cmd.chord, paletteQuery)
+    })
+
+    const runCommand = (cmdId) => {
+        setPaletteOpen(false)
+        setPaletteQuery("")
+        setPaletteCursor(0)
+        setIsMinimized(false)
+        if cmdId === "note:new" {
+            addNewNote()
+        } else if cmdId === "view:controls" {
+            setActiveView("controls")
+            setLastEvent("view:controls")
+        } else if cmdId === "view:notes" {
+            setActiveView("notes")
+            setLastEvent("view:notes")
+        } else if cmdId === "view:code" {
+            setActiveView("code")
+            setLastEvent("view:code")
+        } else if cmdId === "theme:cycle" {
+            cycleTheme()
+        } else if cmdId === "tray:toggle" {
+            setShowTray((prev) => {
+                const next = !prev
+                showToast(next ? "System tray enabled" : "System tray hidden")
+                return next
+            })
+            setLastEvent("tray:toggle")
+        } else if cmdId === "split:reset" {
+            setSidebarWidth(172)
+            setLastEvent("split:reset")
+            showToast("Split ratio reset to 172px")
+        }
+    }
+
+    const handleWindowKeyDown = (e) => {
+        if (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" {
+            e.preventDefault()
+            setPaletteOpen((prev) => !prev)
+            setPaletteQuery("")
+            setPaletteCursor(0)
+            setLastEvent("palette:toggle")
+        } else if e.key === "Escape" && paletteOpen {
+            e.preventDefault()
+            setPaletteOpen(false)
+        }
+    }
+
+    const handlePaletteKeyDown = (e) => {
+        if e.key === "ArrowDown" {
+            e.preventDefault()
+            if filteredCommands.length > 0 {
+                setPaletteCursor((prev) => (prev + 1) % filteredCommands.length)
+            }
+        } else if e.key === "ArrowUp" {
+            e.preventDefault()
+            if filteredCommands.length > 0 {
+                setPaletteCursor((prev) => (prev - 1 + filteredCommands.length) % filteredCommands.length)
+            }
+        } else if e.key === "Enter" {
+            e.preventDefault()
+            const chosen = filteredCommands[paletteCursor] || filteredCommands[0]
+            if chosen {
+                runCommand(chosen.id)
+            }
+        } else if e.key === "Escape" {
+            e.preventDefault()
+            setPaletteOpen(false)
+        }
+    }
+
+    const validation = validateProjectName(projectName)
+    const syncedCode = buildSyncedCode(projectName, notes, winTheme, sidebarWidth, showTray, showStatus)
+
+    const copySyncedCode = () => {
+        if typeof navigator !== "undefined" && navigator.clipboard {
+            navigator.clipboard.writeText(syncedCode).catch(() => {})
+        }
+        setCopiedCode(true)
+        setLastEvent("code:copy")
+        setTimeout(() => setCopiedCode(false), 1500)
+    }
+
+    if isClosed {
+        return <div className="hero-app-closed" style={{ borderRadius: radiusPx + "px" }}>
+            <i className="ri-window-2-line hero-app-closed-icon" aria-hidden="true" />
+            <div className="hero-app-closed-title">Window closed cleanly (0 leaks)</div>
+            <div className="hero-app-closed-sub">All widget trees and native handles were released on scope exit.</div>
+            <button
+                type="button"
+                className="btn-primary"
+                onClick={() => {
+                    setIsClosed(false)
+                    setIsMinimized(false)
+                    setLastEvent("window:reopen")
+                }}
+            >
+                <i className="ri-play-line" aria-hidden="true" />
+                <span>Relaunch App</span>
+            </button>
+        </div>
+    }
+
+    const winClass = "hero-app-win" + (isExpanded ? " is-expanded" : "") + (isDraggingSplit ? " is-dragging" : "")
+
+    return <div
+        className={winClass}
+        data-app-theme={winTheme}
+        style={{ borderRadius: radiusPx + "px" }}
+        onKeyDown={handleWindowKeyDown}
+        aria-label="Interactive upkit desktop application preview"
+    >
+        <div className="hero-app-bar">
+            <div className="hero-app-bar-left">
+                <span className="hero-app-icon" aria-hidden="true">uk</span>
+                <span className="hero-app-title">{projectName || "upkit-notes"}</span>
+            </div>
+
+            <div className="hero-app-bar-actions">
+                <button
+                    type="button"
+                    className="hero-app-chip"
+                    onClick={() => {
+                        setPaletteOpen((prev) => !prev)
+                        setPaletteQuery("")
+                        setPaletteCursor(0)
+                        setLastEvent("palette:open")
+                    }}
+                    title="Open Command Palette (Cmd+K)"
+                >
+                    <i className="ri-search-line" aria-hidden="true" />
+                    <span className="tnum">Cmd+K</span>
+                </button>
+
+                <button
+                    type="button"
+                    className="hero-app-icon-btn"
+                    onClick={cycleTheme}
+                    title={"Cycle theme (" + winTheme + ")"}
+                    aria-label="Cycle window theme"
+                >
+                    <i className="ri-palette-line" aria-hidden="true" />
+                </button>
+
+                {showTray && <button
+                    type="button"
+                    className="hero-app-chip"
+                    onClick={() => {
+                        const next = trayPings + 1
+                        setTrayPings(next)
+                        setLastEvent("tray:click")
+                        showToast("Tray icon active (" + next + ")")
+                    }}
+                    title="Active OS System Tray indicator"
+                >
+                    <i className="ri-checkbox-blank-circle-fill" style={{ fontSize: "6px" }} aria-hidden="true" />
+                    <span>Tray</span>
+                </button>}
+
+                <div className="hero-app-chrome-btns">
+                    <button
+                        type="button"
+                        className="hero-app-icon-btn"
+                        onClick={() => {
+                            setIsMinimized((prev) => !prev)
+                            setLastEvent(isMinimized ? "win:restore" : "win:minimize")
+                        }}
+                        aria-label={isMinimized ? "Restore window" : "Minimize window"}
+                        title={isMinimized ? "Restore" : "Minimize"}
+                    >
+                        <i className={isMinimized ? "ri-arrow-down-s-line" : "ri-subtract-line"} aria-hidden="true" />
+                    </button>
+                    <button
+                        type="button"
+                        className="hero-app-icon-btn"
+                        onClick={() => {
+                            setIsExpanded((prev) => !prev)
+                            setIsMinimized(false)
+                            setLastEvent(isExpanded ? "win:compact" : "win:expand")
+                        }}
+                        aria-label={isExpanded ? "Compact window" : "Expand window"}
+                        title={isExpanded ? "Compact height" : "Expand height"}
+                    >
+                        <i className={isExpanded ? "ri-fullscreen-exit-line" : "ri-checkbox-blank-line"} aria-hidden="true" />
+                    </button>
+                    <button
+                        type="button"
+                        className="hero-app-icon-btn"
+                        onClick={() => {
+                            setIsClosed(true)
+                            setPaletteOpen(false)
+                        }}
+                        aria-label="Close preview window"
+                        title="Close window"
+                    >
+                        <i className="ri-close-line" aria-hidden="true" />
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        {!isMinimized && <>
+            <div className="hero-app-subbar">
+                <div className="hero-app-views" role="tablist" aria-label="Application views">
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeView === "notes"}
+                        className={activeView === "notes" ? "hero-app-view-btn is-active" : "hero-app-view-btn"}
+                        onClick={() => {
+                            setActiveView("notes")
+                            setLastEvent("view:notes")
+                        }}
+                    >
+                        <i className="ri-file-text-line" aria-hidden="true" />
+                        <span>Notes</span>
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeView === "controls"}
+                        className={activeView === "controls" ? "hero-app-view-btn is-active" : "hero-app-view-btn"}
+                        onClick={() => {
+                            setActiveView("controls")
+                            setLastEvent("view:controls")
+                        }}
+                    >
+                        <i className="ri-equalizer-line" aria-hidden="true" />
+                        <span>Controls</span>
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeView === "code"}
+                        className={activeView === "code" ? "hero-app-view-btn is-active" : "hero-app-view-btn"}
+                        onClick={() => {
+                            setActiveView("code")
+                            setLastEvent("view:code")
+                        }}
+                    >
+                        <i className="ri-code-s-slash-line" aria-hidden="true" />
+                        <span>Live .up</span>
+                    </button>
+                </div>
+
+                <button
+                    type="button"
+                    className="hero-app-studio-link"
+                    onClick={() => openStudioPreset("notes")}
+                >
+                    <span>Full Studio</span>
+                    <i className="ri-arrow-right-up-line" aria-hidden="true" />
+                </button>
+            </div>
+
+            <div className="hero-app-stage" ref={bodyRef}>
+                {activeView === "notes" && <div className="hero-app-split">
+                    <aside className="hero-app-sidebar" style={{ width: sidebarWidth + "px" }}>
+                        <div className="hero-app-side-head">
+                            <span>FILES ({notes.length})</span>
+                            <button type="button" className="hero-app-mini-btn" onClick={addNewNote} title="Create new note">
+                                <i className="ri-add-line" aria-hidden="true" />
+                                <span>New</span>
+                            </button>
+                        </div>
+                        <div className="hero-app-file-list">
+                            {notes.map((n, idx) => <div
+                                key={n.id}
+                                role="button"
+                                tabIndex={0}
+                                className={idx === activeIdx ? "hero-app-file-row is-active" : "hero-app-file-row"}
+                                onClick={() => {
+                                    setActiveIdx(idx)
+                                    setLastEvent("note:" + n.id)
+                                }}
+                                onKeyDown={(e) => {
+                                    if e.key === "Enter" || e.key === " " {
+                                        e.preventDefault()
+                                        setActiveIdx(idx)
+                                    }
+                                }}
+                            >
+                                <div className="hero-app-file-info">
+                                    <span className="hero-app-file-name">{n.id}</span>
+                                    <span className="hero-app-file-meta tnum">{n.dir} {formatBytes(n.content)}</span>
+                                </div>
+                                {!n.builtin && <button
+                                    type="button"
+                                    className="hero-app-file-del"
+                                    onClick={(e) => removeNote(e, idx)}
+                                    aria-label={"Remove " + n.id}
+                                    title="Remove note"
+                                >
+                                    <i className="ri-close-line" aria-hidden="true" />
+                                </button>}
+                            </div>)}
+                        </div>
+                    </aside>
+
+                    <div
+                        className="hero-app-splitter"
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label="Resize sidebar"
+                        title="Drag to resize sidebar (double-click to reset)"
+                        onPointerDown={(e) => {
+                            e.preventDefault()
+                            setIsDraggingSplit(true)
+                        }}
+                        onDoubleClick={() => {
+                            setSidebarWidth(172)
+                            setLastEvent("split:reset")
+                            showToast("Split reset to 172px")
+                        }}
+                    />
+
+                    <div className="hero-app-editor-pane">
+                        <div className="hero-app-editor-bar">
+                            <span className="hero-app-editor-file">{activeNote.id}</span>
+                            <div className="hero-app-editor-tools">
+                                <button
+                                    type="button"
+                                    className="hero-app-icon-btn"
+                                    onClick={handleUndo}
+                                    disabled={undoStack.length === 0}
+                                    aria-label="Undo edit"
+                                    title="Undo"
+                                >
+                                    <i className="ri-arrow-go-back-line" aria-hidden="true" />
+                                </button>
+                                <button
+                                    type="button"
+                                    className="hero-app-icon-btn"
+                                    onClick={handleRedo}
+                                    disabled={redoStack.length === 0}
+                                    aria-label="Redo edit"
+                                    title="Redo"
+                                >
+                                    <i className="ri-arrow-go-forward-line" aria-hidden="true" />
+                                </button>
+                                <span className="hero-app-editor-stat tnum">
+                                    {activeNote.content.split("\n").length}L / {formatBytes(activeNote.content)}
+                                </span>
+                            </div>
+                        </div>
+                        <textarea
+                            className="hero-app-textarea"
+                            value={activeNote.content}
+                            onChange={(e) => handleNoteChange(e.target.value)}
+                            spellCheck={false}
+                            wrap={wordWrap ? "soft" : "off"}
+                            style={{ fontSize: fontSize + "px", whiteSpace: wordWrap ? "pre-wrap" : "pre" }}
+                            aria-label="Interactive note editor"
+                        />
+                    </div>
+                </div>}
+
+                {activeView === "controls" && <div className="hero-app-controls">
+                    <div className="hero-ctrl-block">
+                        <label className="hero-ctrl-label" htmlFor="hero-proj-name">
+                            <span>Window Title (Form Validation)</span>
+                            <span className={validation.ok ? "hero-ctrl-status" : "hero-ctrl-status is-err"}>
+                                {validation.ok ? "ok=true" : "ok=false"}
+                            </span>
+                        </label>
+                        <input
+                            id="hero-proj-name"
+                            type="text"
+                            className={validation.ok ? "hero-ctrl-input" : "hero-ctrl-input is-err"}
+                            value={projectName}
+                            onChange={(e) => {
+                                setProjectName(e.target.value)
+                                setLastEvent("form:title")
+                            }}
+                            placeholder="upkit-notes"
+                        />
+                        <span className={validation.ok ? "hero-ctrl-hint" : "hero-ctrl-hint is-err"}>
+                            {validation.message}
+                        </span>
+                    </div>
+
+                    <div className="hero-ctrl-row">
+                        <div className="hero-ctrl-block">
+                            <label className="hero-ctrl-label" htmlFor="hero-font-range">
+                                <span>Editor Font</span>
+                                <span className="tnum">{fontSize}px</span>
+                            </label>
+                            <input
+                                id="hero-font-range"
+                                type="range"
+                                min="11"
+                                max="16"
+                                step="1"
+                                value={fontSize}
+                                onChange={(e) => {
+                                    setFontSize(Number(e.target.value))
+                                    setLastEvent("slider:font")
+                                }}
+                                className="hero-ctrl-range"
+                            />
+                        </div>
+
+                        <div className="hero-ctrl-block">
+                            <label className="hero-ctrl-label" htmlFor="hero-radius-range">
+                                <span>Corner Radius</span>
+                                <span className="tnum">{radiusPx}px</span>
+                            </label>
+                            <input
+                                id="hero-radius-range"
+                                type="range"
+                                min="2"
+                                max="16"
+                                step="2"
+                                value={radiusPx}
+                                onChange={(e) => {
+                                    setRadiusPx(Number(e.target.value))
+                                    setLastEvent("slider:radius")
+                                }}
+                                className="hero-ctrl-range"
+                            />
+                        </div>
+                    </div>
+
+                    <div className="hero-ctrl-toggles">
+                        <button
+                            type="button"
+                            className={wordWrap ? "hero-ctrl-toggle is-on" : "hero-ctrl-toggle"}
+                            onClick={() => {
+                                setWordWrap((prev) => !prev)
+                                setLastEvent("toggle:wrap")
+                            }}
+                            aria-pressed={wordWrap}
+                        >
+                            <i className={wordWrap ? "ri-checkbox-line" : "ri-checkbox-blank-line"} aria-hidden="true" />
+                            <span>Word Wrap</span>
+                        </button>
+                        <button
+                            type="button"
+                            className={showTray ? "hero-ctrl-toggle is-on" : "hero-ctrl-toggle"}
+                            onClick={() => {
+                                setShowTray((prev) => !prev)
+                                setLastEvent("toggle:tray")
+                            }}
+                            aria-pressed={showTray}
+                        >
+                            <i className={showTray ? "ri-checkbox-line" : "ri-checkbox-blank-line"} aria-hidden="true" />
+                            <span>System Tray</span>
+                        </button>
+                        <button
+                            type="button"
+                            className={showStatus ? "hero-ctrl-toggle is-on" : "hero-ctrl-toggle"}
+                            onClick={() => {
+                                setShowStatus((prev) => !prev)
+                                setLastEvent("toggle:status")
+                            }}
+                            aria-pressed={showStatus}
+                        >
+                            <i className={showStatus ? "ri-checkbox-line" : "ri-checkbox-blank-line"} aria-hidden="true" />
+                            <span>Status Bar</span>
+                        </button>
+                    </div>
+
+                    <div className="hero-ctrl-actions">
+                        <button
+                            type="button"
+                            className="hero-ctrl-btn-primary"
+                            onClick={() => {
+                                if !validation.ok {
+                                    showToast("Fix validation errors first")
+                                    return
+                                }
+                                setLastEvent("form:save")
+                                showToast("Saved state for " + projectName)
+                            }}
+                        >
+                            <i className="ri-check-line" aria-hidden="true" />
+                            <span>Apply State</span>
+                        </button>
+                        <button
+                            type="button"
+                            className="hero-ctrl-btn-secondary"
+                            onClick={() => {
+                                setProjectName("upkit-notes")
+                                setFontSize(12)
+                                setRadiusPx(10)
+                                setWordWrap(true)
+                                setShowTray(true)
+                                setShowStatus(true)
+                                setSidebarWidth(172)
+                                setThemePinned(false)
+                                setWinTheme(appTheme === "dark" ? "mono-dark" : "mono-light")
+                                setLastEvent("state:reset")
+                                showToast("Reset to defaults")
+                            }}
+                        >
+                            <span>Reset Defaults</span>
+                        </button>
+                    </div>
+                </div>}
+
+                {activeView === "code" && <div className="hero-app-code">
+                    <div className="hero-app-editor-bar">
+                        <span className="hero-app-editor-file">main.up (live state sync)</span>
+                        <button type="button" className="hero-app-mini-btn" onClick={copySyncedCode}>
+                            <i className={copiedCode ? "ri-check-line" : "ri-file-copy-line"} aria-hidden="true" />
+                            <span>{copiedCode ? "Copied" : "Copy"}</span>
+                        </button>
+                    </div>
+                    <pre className="hero-app-code-pre"><code>{syncedCode}</code></pre>
+                </div>}
+
+                {paletteOpen && <div
+                    className="hero-palette-backdrop"
+                    onClick={() => setPaletteOpen(false)}
+                >
+                    <div className="hero-palette-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Command Palette">
+                        <div className="hero-palette-search">
+                            <i className="ri-search-line" aria-hidden="true" />
+                            <input
+                                ref={paletteInputRef}
+                                type="text"
+                                className="hero-palette-input"
+                                value={paletteQuery}
+                                onChange={(e) => {
+                                    setPaletteQuery(e.target.value)
+                                    setPaletteCursor(0)
+                                }}
+                                onKeyDown={handlePaletteKeyDown}
+                                placeholder="Type a command..."
+                                aria-label="Filter commands"
+                            />
+                            <span className="hero-palette-esc">ESC</span>
+                        </div>
+                        <div className="hero-palette-items">
+                            {filteredCommands.map((cmd, idx) => <button
+                                key={cmd.id}
+                                type="button"
+                                className={idx === paletteCursor ? "hero-palette-item is-active" : "hero-palette-item"}
+                                onMouseEnter={() => setPaletteCursor(idx)}
+                                onClick={() => runCommand(cmd.id)}
+                            >
+                                <span className="hero-palette-item-left">
+                                    <i className={cmd.icon} aria-hidden="true" />
+                                    <span>{cmd.title}</span>
+                                </span>
+                                <span className="hero-palette-chord tnum">{cmd.chord}</span>
+                            </button>)}
+                            {filteredCommands.length === 0 && <div className="hero-palette-empty">
+                                No matching commands.
+                            </div>}
+                        </div>
+                    </div>
+                </div>}
+
+                {toastMsg !== "" && <div className="hero-app-toast" role="status">
+                    <i className="ri-check-line" aria-hidden="true" />
+                    <span>{toastMsg}</span>
+                </div>}
+            </div>
+
+            {showStatus && <div className="hero-app-statusbar tnum">
+                <span>GTK3 / {winTheme}</span>
+                <span>Split {sidebarWidth}px / {lastEvent}</span>
+            </div>}
+        </>}
+    </div>
+}

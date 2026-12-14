@@ -1,22 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AsciiHeroCanvas } from '../components/AsciiHeroCanvas.upx'
-import { CodeBlock } from '../components/CodeBlock.upx'
+import { HeroAppDemo } from '../components/HeroAppDemo.upx'
+import { ScrollShowcase } from '../components/ScrollShowcase.upx'
 import { BenchmarkChart } from '../components/BenchmarkChart.upx'
-
-const HERO_SNIPPET = `import NativeHost from upkit.platform.native_host
-
-func main() {
-    host = NativeHost("native")
-    host.setWindowIcon("docs/assets/app_icon.png")
-    tray = host.trayCreate("upkit-notes", "docs/assets/app_icon.png", "upkit Notes")
-
-    host.desktopReset()
-    host.desktopAddItem("release-notes.md", "docs/   1.4 KB", "# upkit 0.1\\nNative desktop UI in up.\\n")
-    host.desktopAddItem("upkg.toml", "root/   112 B", "[dependencies]\\nupkit = \\"../upkit\\"\\n")
-
-    host.desktopRun("Notes | upkit", "~/workspace/upkit", "dark", 920, 560, 0, "GTK3 Native   Tray Ready")
-    if tray > 0 { host.trayDestroy(tray) }
-}`
 
 const FEATURES = [
     {
@@ -55,6 +41,13 @@ const INSTALL_CMD = "up pkg add upkit"
 
 export func HomePage({ navigate, openStudioPreset, theme }) {
     const [copiedInstall, setCopiedInstall] = useState(false)
+    const [uptermShotMode, setUptermShotMode] = useState(theme === "dark" ? "dark" : "light")
+
+    useEffect(() => {
+        if theme === "dark" || theme === "light" {
+            setUptermShotMode(theme)
+        }
+    }, [theme])
 
     const copyInstall = () => {
         if typeof navigator !== "undefined" && navigator.clipboard {
@@ -102,14 +95,8 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
                         </div>
                     </div>
 
-                    <div>
-                        <CodeBlock
-                            title="examples/notes_app.up"
-                            lang="up"
-                            code={HERO_SNIPPET}
-                            actionLabel="Open in Studio"
-                            onAction={() => openStudioPreset("notes")}
-                        />
+                    <div className="hero-app-col">
+                        <HeroAppDemo appTheme={theme} openStudioPreset={openStudioPreset} />
                     </div>
                 </div>
             </div>
@@ -135,6 +122,8 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
                 </div>
             </div>
         </section>
+
+        <ScrollShowcase theme={theme} />
 
         <section className="section">
             <div className="container">
@@ -200,27 +189,33 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
                         </div>
                     </div>
 
-                    <div className="term-mockup" aria-label="upterm split terminal preview">
-                        <div className="term-mockup-bar">
-                            <div className="term-mockup-tabs">
-                                <span className="term-mockup-tab is-active">zsh | ~/upkit</span>
-                                <span className="term-mockup-tab">benchmarks</span>
-                            </div>
-                            <span className="tnum">GTK3 + Cairo</span>
+                    <div className="real-shot-wrap">
+                        <div className="real-shot-frame">
+                            <img
+                                src={uptermShotMode === "dark" ? "/images/usecase_upterm_dark.png" : "/images/usecase_upterm_light.png"}
+                                alt="Real native upterm desktop application built with upkit"
+                                className="real-shot-img"
+                                loading="lazy"
+                                decoding="async"
+                            />
                         </div>
-                        <div className="term-mockup-body">
-                            <div className="term-pane">
-                                <div><span className="term-prompt">$</span> ./scripts/build_single.sh examples/notes_app.up dist/notes-app -O3</div>
-                                <div className="term-muted">{"built single-binary executable -> dist/notes-app"}</div>
-                                <div style={{ marginTop: "10px" }}><span className="term-prompt">$</span> ls -lh dist/notes-app</div>
-                                <div className="tnum">-rwxr-xr-x 1 dev 405K dist/notes-app</div>
-                            </div>
-                            <div className="term-pane">
-                                <div><span className="term-prompt">$</span> up test --no-cache tests/</div>
-                                <div className="term-muted">PASS ui node tree and structural diffing (0ms)</div>
-                                <div className="term-muted">PASS native FFI host: POSIX PTY I/O (157ms)</div>
-                                <div className="term-muted">PASS headless E2E driver and audit (2ms)</div>
-                                <div style={{ marginTop: "8px" }} className="term-prompt">up test: 11 passed, 0 failed</div>
+                        <div className="real-shot-caption">
+                            <span className="tnum">Actual GTK3 + Cairo window capture</span>
+                            <div className="real-shot-switcher" role="group" aria-label="Screenshot theme preview">
+                                <button
+                                    type="button"
+                                    className={uptermShotMode === "dark" ? "real-shot-btn is-active" : "real-shot-btn"}
+                                    onClick={() => setUptermShotMode("dark")}
+                                >
+                                    Dark
+                                </button>
+                                <button
+                                    type="button"
+                                    className={uptermShotMode === "light" ? "real-shot-btn is-active" : "real-shot-btn"}
+                                    onClick={() => setUptermShotMode("light")}
+                                >
+                                    Light
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -244,7 +239,7 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
                         <p className="feature-text">Use Flexbox, Grid, SplitView, VirtualWindow, StateStore, HistoryStack, and fuzzy uiCommandPalette.</p>
                     </a>
                     <a href="/playground" className="feature-item" onClick={(e) => go(e, "/playground")}>
-                        <i className="ri-sliders-line feature-icon" aria-hidden="true" />
+                        <i className="ri-equalizer-line feature-icon" aria-hidden="true" />
                         <h3 className="feature-title">Interactive Layout Studio</h3>
                         <p className="feature-text">Experiment with split presets, sidebar width, spacing tokens, tray toggles, and live synchronized upkit code.</p>
                     </a>
