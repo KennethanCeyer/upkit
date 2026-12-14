@@ -4409,6 +4409,7 @@ static LRESULT CALLBACK up_win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
 }
 
 static void up_win_enable_dpi_and_hide_explorer_console(int hide_console) {
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     HMODULE u32 = GetModuleHandleA("user32.dll");
     if (u32) {
         typedef BOOL (WINAPI *fn_SetDpiCtx)(void*);

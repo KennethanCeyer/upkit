@@ -96,6 +96,7 @@ typedef struct {
     HANDLE h_in_write;
     HANDLE h_out_read;
     HANDLE h_proc;
+    HANDLE h_job;
 #else
     int master_fd;
     pid_t child_pid;
@@ -139,6 +140,8 @@ UPKIT_EXPORT int64_t upkit_pty_spawn(const char* shell_cmd, const char* cwd) {
 
 #if defined(UPKIT_WINDOWS)
     if (!upkit_conpty_init()) return -2;
+    /* Suppress Windows CSRSS 0xc0000142 modal error popups on rapid ConPTY close/exit */
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     HANDLE in_read = NULL, in_write = NULL;
     HANDLE out_read = NULL, out_write = NULL;
     if (!CreatePipe(&in_read, &in_write, NULL, 0)) return -3;
@@ -181,9 +184,17 @@ UPKIT_EXPORT int64_t upkit_pty_spawn(const char* shell_cmd, const char* cwd) {
     for (size_t i = 0; cmd_buf[i] != '\0' && cmd_buf[i] != ' '; i++) {
         if (cmd_buf[i] == '/') cmd_buf[i] = '\\';
     }
+    /* Create a Job Object with KILL_ON_JOB_CLOSE so child trees (e.g. wsl.exe helpers) never leak or trigger 0xc0000142 */
+    HANDLE hjob = CreateJobObjectA(NULL, NULL);
+    if (hjob) {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli;
+        memset(&jeli, 0, sizeof(jeli));
+        jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(hjob, JobObjectExtendedLimitInformation, &jeli, sizeof(jeli));
+    }
     BOOL ok = CreateProcessA(
         NULL, cmd_buf, NULL, NULL, FALSE,
-        EXTENDED_STARTUPINFO_PRESENT, NULL,
+        EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED, NULL,
         (cwd && cwd[0]) ? cwd : NULL,
         &si.StartupInfo, &pi
     );
@@ -192,9 +203,17 @@ UPKIT_EXPORT int64_t upkit_pty_spawn(const char* shell_cmd, const char* cwd) {
     DeleteProcThreadAttributeList(si.lpAttributeList);
     free(si.lpAttributeList);
     if (!ok) {
+        if (hjob) CloseHandle(hjob);
         p_ClosePseudoConsole(hpc); CloseHandle(in_write); CloseHandle(out_read);
         return -7;
     }
+    if (hjob) {
+        if (!AssignProcessToJobObject(hjob, pi.hProcess)) {
+            CloseHandle(hjob);
+            hjob = NULL;
+        }
+    }
+    ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
     g_ptys[slot].in_use = 1;
     g_ptys[slot].alive = 1;
@@ -203,6 +222,7 @@ UPKIT_EXPORT int64_t upkit_pty_spawn(const char* shell_cmd, const char* cwd) {
     g_ptys[slot].h_in_write = in_write;
     g_ptys[slot].h_out_read = out_read;
     g_ptys[slot].h_proc = pi.hProcess;
+    g_ptys[slot].h_job = hjob;
     return (int64_t)slot;
 #else
     int master_fd = -1;
@@ -346,12 +366,23 @@ UPKIT_EXPORT int64_t upkit_pty_exit_code(int64_t sid) {
 UPKIT_EXPORT int64_t upkit_pty_close(int64_t sid) {
     if (sid <= 0 || sid >= UPKIT_MAX_PTYS || !g_ptys[sid].in_use) return -1;
 #if defined(UPKIT_WINDOWS)
-    if (g_ptys[sid].h_pc && p_ClosePseudoConsole) p_ClosePseudoConsole((UPKIT_HPCON)g_ptys[sid].h_pc);
-    if (g_ptys[sid].h_in_write) CloseHandle(g_ptys[sid].h_in_write);
-    if (g_ptys[sid].h_out_read) CloseHandle(g_ptys[sid].h_out_read);
+    /* Terminate entire child process tree BEFORE closing ConPTY to prevent STATUS_DLL_INIT_FAILED (0xc0000142) popups */
+    if (g_ptys[sid].h_job) {
+        TerminateJobObject(g_ptys[sid].h_job, 0);
+        CloseHandle(g_ptys[sid].h_job);
+        g_ptys[sid].h_job = NULL;
+    }
     if (g_ptys[sid].h_proc) {
         TerminateProcess(g_ptys[sid].h_proc, 0);
+        WaitForSingleObject(g_ptys[sid].h_proc, 300);
         CloseHandle(g_ptys[sid].h_proc);
+        g_ptys[sid].h_proc = NULL;
+    }
+    if (g_ptys[sid].h_in_write) { CloseHandle(g_ptys[sid].h_in_write); g_ptys[sid].h_in_write = NULL; }
+    if (g_ptys[sid].h_out_read) { CloseHandle(g_ptys[sid].h_out_read); g_ptys[sid].h_out_read = NULL; }
+    if (g_ptys[sid].h_pc && p_ClosePseudoConsole) {
+        p_ClosePseudoConsole((UPKIT_HPCON)g_ptys[sid].h_pc);
+        g_ptys[sid].h_pc = NULL;
     }
     g_ptys[sid].alive = 0;
     g_ptys[sid].in_use = 0;
