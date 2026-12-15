@@ -44,6 +44,7 @@ export func Footer({ navigate }) {
                 <a href="/docs" onClick={(e) => go(e, "/docs")}>Docs</a>
                 <a href="/benchmarks" onClick={(e) => go(e, "/benchmarks")}>Benchmarks</a>
                 <a href="/playground" onClick={(e) => go(e, "/playground")}>Layout Studio</a>
+                <a href="/install#code-signing-policy" onClick={(e) => go(e, "/install#code-signing-policy")}>Code signing policy</a>
                 <a href="https://github.com/KennethanCeyer/upkit" target="_blank" rel="noopener noreferrer">GitHub</a>
             </div>
         </div>

@@ -109,11 +109,29 @@ export func App({ initialPath }) {
         } catch (e) {}
     }
 
-    const navigate = (nextPath) => {
+    const navigate = (nextPath, hash) => {
+        let resolvedHash = hash || ""
+        if !resolvedHash && nextPath && nextPath.indexOf("#") >= 0 {
+            resolvedHash = nextPath.slice(nextPath.indexOf("#") + 1)
+        }
         const target = normalizePath(nextPath)
-        if typeof window !== "undefined" && window.location.pathname !== target {
-            window.history.pushState({}, "", target)
-            window.scrollTo(0, 0)
+        if typeof window !== "undefined" {
+            const fullUrl = resolvedHash ? (target + "#" + resolvedHash) : target
+            if window.location.pathname !== target || (resolvedHash && window.location.hash !== "#" + resolvedHash) {
+                window.history.pushState({}, "", fullUrl)
+            }
+            if !resolvedHash {
+                window.scrollTo(0, 0)
+            } else {
+                setTimeout(() => {
+                    const el = document.getElementById(resolvedHash)
+                    if el && el.scrollIntoView {
+                        el.scrollIntoView({ behavior: "smooth", block: "start" })
+                    } else {
+                        window.scrollTo(0, 0)
+                    }
+                }, 60)
+            }
         }
         setRoute(target)
     }

@@ -141,6 +141,14 @@ If your application opts into the optional terminal or scripting modules, apply 
 - **Optional PTY module (`NativeHost.ptySpawn`):** Spawned shells inherit the current user's OS permissions; validate command arguments before launching external shells.
 - **Optional JavaScript module (`FastJsRuntime`):** JavaScript exceptions are caught so plugin errors do not crash the host app, but untrusted third-party scripts still require OS process or container sandboxing.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Committers and reviewers**: [@KennethanCeyer](https://github.com/KennethanCeyer)
+- **Approvers**: [@KennethanCeyer](https://github.com/KennethanCeyer)
+- **Privacy policy**: This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
 ## License
 
 `upkit` is released under the [Apache License 2.0](LICENSE).
