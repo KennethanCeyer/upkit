@@ -3,7 +3,6 @@
 import os
 import file
 import path
-import process
 
 enum ClipboardKind {
     Empty = "empty"
@@ -159,6 +158,49 @@ func platformMediaKindFromMime(mimeRaw: str) -> str {
     return ClipboardKind.Empty
 }
 
+func platformHexNibble(b: int) -> int {
+    if b >= 48 && b <= 57 { return b - 48 }
+    if b >= 97 && b <= 102 { return b - 87 }
+    if b >= 65 && b <= 70 { return b - 55 }
+    return 0
+}
+
+func platformHexToBase64(hex: str) -> str {
+    nBytes = len(hex) // 2
+    if nBytes <= 0 { return "" }
+    alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    sb = StrBuf()
+    i = 0
+    while i < nBytes {
+        b0 = (platformHexNibble(hex.byteAt(i * 2)) << 4) | platformHexNibble(hex.byteAt(i * 2 + 1))
+        has1 = (i + 1) < nBytes
+        has2 = (i + 2) < nBytes
+        b1 = 0
+        if has1 {
+            b1 = (platformHexNibble(hex.byteAt((i + 1) * 2)) << 4) | platformHexNibble(hex.byteAt((i + 1) * 2 + 1))
+        }
+        b2 = 0
+        if has2 {
+            b2 = (platformHexNibble(hex.byteAt((i + 2) * 2)) << 4) | platformHexNibble(hex.byteAt((i + 2) * 2 + 1))
+        }
+        triple = (b0 << 16) | (b1 << 8) | b2
+        sb.appendByte(byte(alpha.byteAt((triple >> 18) & 63)))
+        sb.appendByte(byte(alpha.byteAt((triple >> 12) & 63)))
+        if has1 {
+            sb.appendByte(byte(alpha.byteAt((triple >> 6) & 63)))
+        } else {
+            sb.appendByte(byte(61))
+        }
+        if has2 {
+            sb.appendByte(byte(alpha.byteAt(triple & 63)))
+        } else {
+            sb.appendByte(byte(61))
+        }
+        i += 3
+    }
+    return sb.str()
+}
+
 func platformClipboardFromFile(filePath: str) -> ClipboardPayload {
     ext = path.ext(filePath)
     kind = platformMediaKindFromExt(ext)
@@ -167,9 +209,10 @@ func platformClipboardFromFile(filePath: str) -> ClipboardPayload {
     p.filePath = filePath
     p.fileName = path.base(filePath)
     if file.exists(filePath) {
-        b64 = process.capture("base64 -w 0 '" + filePath + "' 2>/dev/null || base64 '" + filePath + "' 2>/dev/null | tr -d '\\n'").trim()
+        hex = file.readHex(filePath)
+        b64 = platformHexToBase64(hex)
         p.base64Data = b64
-        p.byteSize = (len(b64) * 3) // 4
+        p.byteSize = len(hex) // 2
     }
     return p
 }

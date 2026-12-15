@@ -57,29 +57,37 @@ test "platform OS, config dir, MIME detection, and clipboard media payloads" {
     file.remove(tmpFile)
 }
 
-test "native FFI host: real POSIX PTY spawn, interactive I/O, resize, and clean exit" {
+test "native FFI host: real native PTY spawn, interactive I/O, resize, and clean exit" {
+    curOs = platformCurrentOs()
+    tmpDir = file.tempDir()
     host = NativeHost("native")
     assertTrue(host.loaded)
     assertEq(host.abiVersion(), 1)
-    assertEq(host.nativePlatform(), "linux")
+    assertEq(host.nativePlatform(), curOs)
     assertTrue(host.windowAvailable())
 
-    sid = host.ptySpawn("/bin/sh", "/tmp")
+    shellCmd = "/bin/sh"
+    echoCmd = "echo UPKIT_NATIVE_PTY_OK\nexit 0\n"
+    if curOs == "windows" {
+        shellCmd = "cmd.exe /Q"
+        echoCmd = "echo UPKIT_NATIVE_PTY_OK\r\nexit 0\r\n"
+    }
+    sid = host.ptySpawn(shellCmd, tmpDir)
     assertTrue(sid > 0)
     assertEq(host.ptyResize(sid, 120, 40), 0)
     assertTrue(host.ptyIsAlive(sid))
 
-    w = host.ptyWrite(sid, "echo UPKIT_NATIVE_PTY_OK\nexit 0\n")
+    w = host.ptyWrite(sid, echoCmd)
     assertTrue(w > 0)
 
     acc = StrBuf()
-    for step in range(40) {
+    for step in range(80) {
         chunk = host.ptyRead(sid)
         if len(chunk) > 0 { acc.append(chunk) }
         if acc.str().contains("UPKIT_NATIVE_PTY_OK") && !host.ptyIsAlive(sid) {
             break
         }
-        time.sleepMs(15)
+        time.sleepMs(20)
     }
     assertTrue(acc.str().contains("UPKIT_NATIVE_PTY_OK"))
     assertEq(host.ptyExitCode(sid), 0)
@@ -87,12 +95,18 @@ test "native FFI host: real POSIX PTY spawn, interactive I/O, resize, and clean 
 }
 
 test "native PTY teardown: rapid spawn-close terminates entire process group without orphan leaks" {
+    curOs = platformCurrentOs()
+    tmpDir = file.tempDir()
     host = NativeHost("native")
     assertTrue(host.loaded)
 
     delays = [0, 25, 60]
     for i in range(len(delays)) {
-        sid = host.ptySpawn("sleep 25 & echo UPKIT_CHILD_ALIVE; wait", "/tmp")
+        spawnCmd = "sleep 25 & echo UPKIT_CHILD_ALIVE; wait"
+        if curOs == "windows" {
+            spawnCmd = "cmd.exe /C ping -n 25 127.0.0.1 >NUL"
+        }
+        sid = host.ptySpawn(spawnCmd, tmpDir)
         assertTrue(sid > 0)
         pid = host.ptyChildPid(sid)
         assertTrue(pid > 0)
@@ -101,22 +115,32 @@ test "native PTY teardown: rapid spawn-close terminates entire process group wit
         }
         assertEq(host.ptyClose(sid), 0)
         assertFalse(host.ptyIsAlive(sid))
-        # Verify the entire POSIX session process group (-pid), including background `sleep 25`, is gone
-        rc = process.exec("kill -0 -" + str(pid) + " 2>/dev/null")
-        assertTrue(rc != 0)
+        if curOs != "windows" {
+            # Verify the entire POSIX session process group (-pid), including background `sleep 25`, is gone
+            rc = process.exec("kill -0 -" + str(pid) + " 2>/dev/null")
+            assertTrue(rc != 0)
+        }
     }
 }
 
-test "native fastest JS runtime (JavaScriptCore FTL JIT) eval, JSON, and error isolation" {
+test "native fastest JS runtime (JavaScriptCore FTL JIT / V8-Worker) eval, JSON, and error isolation" {
+    curOs = platformCurrentOs()
     js = FastJsRuntime("native")
-    assertEq(js.engineName, "JavaScriptCore-FTL")
-    assertTrue(js.useInProcessJsc)
+    if curOs == "windows" {
+        assertEq(js.engineName, "V8-Worker")
+        assertFalse(js.useInProcessJsc)
+    } else {
+        assertEq(js.engineName, "JavaScriptCore-FTL")
+        assertTrue(js.useInProcessJsc)
+    }
 
     r1 = js.eval("JSON.stringify({sum: [1,2,3,4,5].reduce((a,b)=>a+b, 0), fast: true})")
     assertTrue(r1.ok)
-    assertEq(r1.engine, "JavaScriptCore-FTL")
+    assertEq(r1.engine, js.engineName)
     assertTrue(r1.output.contains("\"sum\":15"))
-    assertTrue(r1.elapsedUs < 50000)
+    if js.useInProcessJsc {
+        assertTrue(r1.elapsedUs < 50000)
+    }
 
     # Error isolation: thrown JS exception does not crash host process
     rErr = js.eval("throw new Error('sandbox-boom')")

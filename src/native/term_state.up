@@ -1501,27 +1501,15 @@ func extractYouTubeVideoId(rawTok: str) -> str {
 }
 
 func ytCacheDir() -> str {
-    if platformCurrentOs() == "windows" {
-        td = os.env("TEMP")
-        if td == "" { td = os.env("TMP") }
-        if td == "" { td = "C:\\Windows\\Temp" }
-        return td
-    }
-    return "/tmp"
+    return file.tempDir()
 }
 
 func ytThumbPathFor(vid: str) -> str {
-    if platformCurrentOs() == "windows" {
-        return ytCacheDir() + "\\upterm_yt_" + vid + ".jpg"
-    }
-    return ytCacheDir() + "/upterm_yt_" + vid + ".jpg"
+    return path.join(ytCacheDir(), "upterm_yt_" + vid + ".jpg")
 }
 
 func ytTitlePathFor(vid: str) -> str {
-    if platformCurrentOs() == "windows" {
-        return ytCacheDir() + "\\upterm_yt_" + vid + ".title"
-    }
-    return ytCacheDir() + "/upterm_yt_" + vid + ".title"
+    return path.join(ytCacheDir(), "upterm_yt_" + vid + ".title")
 }
 
 func ytReadCachedTitle(vid: str) -> str {

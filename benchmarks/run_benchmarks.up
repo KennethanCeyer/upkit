@@ -34,7 +34,7 @@ func treeRssKb(rootPid: int) -> int {
     entries = file.listDir("/proc")
     ppidOf = Map<int, int>()
     rssOf = Map<int, int>()
-    pids = list<int>()
+    pids = List<int>()
 
     for i in range(len(entries)) {
         nm = entries[i]
@@ -91,10 +91,10 @@ func treeRssKb(rootPid: int) -> int {
 ## Computes the median of a non-empty list of floating-point values using insertion sort.
 ## @param vals Input list of floats.
 ## @returns Median value.
-func medianFloat(vals: list<float>) -> float {
+func medianFloat(vals: List<float>) -> float {
     n = len(vals)
     if n == 0 { return 0.0 }
-    arr = list<float>()
+    arr = List<float>()
     for i in range(n) { arr.push(vals[i]) }
     for i in range(1, n) {
         key = arr[i]
@@ -113,7 +113,7 @@ func medianFloat(vals: list<float>) -> float {
 ## Computes the maximum value in a list of floats.
 ## @param vals Input list of floats.
 ## @returns Largest element, or `0.0` if empty.
-func maxFloat(vals: list<float>) -> float {
+func maxFloat(vals: List<float>) -> float {
     if len(vals) == 0 { return 0.0 }
     mx = vals[0]
     for i in range(1, len(vals)) {
@@ -400,8 +400,8 @@ func main() {
         cmd1 = buildToolkitCmd(key, 1, upkitBin, gtk3Bin, wkBin, pyBin, pyStage, dotnetBin, dotnetRoot, avaloniaOut, electronBin, electronAppStage)
         _ = runMeasured(cmd1, repoDir, tok, stageDir)
 
-        coldTimes = list<float>()
-        rssSamples = list<float>()
+        coldTimes = List<float>()
+        rssSamples = List<float>()
         for runI in range(5) {
             if multi {
                 sTree = runMeasured(cmd1, repoDir, tok, stageDir)
@@ -418,7 +418,7 @@ func main() {
         }
 
         cmd60 = buildToolkitCmd(key, 60, upkitBin, gtk3Bin, wkBin, pyBin, pyStage, dotnetBin, dotnetRoot, avaloniaOut, electronBin, electronAppStage)
-        redrawTimes = list<float>()
+        redrawTimes = List<float>()
         for runI in range(3) {
             if multi {
                 s60 = runMeasured(cmd60, repoDir, tok, stageDir)

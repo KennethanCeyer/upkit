@@ -387,7 +387,7 @@ func mpThumbWorker(arg: Ptr) -> Ptr {
 func mpEnsureAsyncThumb(mode: int, srcPath: str, ext: str) -> str {
     if platformCurrentOs() == "windows" { return "" }
     h = mpHashPath(str(mode) + ":" + srcPath)
-    outPath = "/tmp/upterm_mp_" + str(h) + ext
+    outPath = path.join(file.tempDir(), "upterm_mp_" + str(h) + ext)
     if file.exists(outPath) { return outPath }
 
     # Dedup ring using atomic slots 202..249 (48 slots)

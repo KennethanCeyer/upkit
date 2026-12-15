@@ -3,6 +3,7 @@
 import os
 import file
 import path
+import json
 import process
 import time
 import platformCurrentOs, platformTempDir from platform.platform
@@ -250,7 +251,8 @@ class FastJsRuntime {
             return JsEvalResult(true, this.engineName, raw, "", dt)
         }
         tmpScript = path.join(platformTempDir(), "upkit_v8_" + str(os.pid()) + "_" + str(t0) + ".js")
-        wrapped = "try { const __r = (function(){\n" + code + "\n})(); process.stdout.write(typeof __r === 'string' ? __r : JSON.stringify(__r ?? '')); } catch (e) { process.stdout.write(JSON.stringify({__error: String(e)})); }"
+        codeLit = json.object().setStr("c", code).get("c").stringify()
+        wrapped = "const vm = require('vm'); try { const __r = vm.runInThisContext(" + codeLit + "); if (__r !== undefined && __r !== null) { process.stdout.write(typeof __r === 'string' ? __r : JSON.stringify(__r)); } } catch (e) { process.stdout.write(JSON.stringify({__error: String(e)})); }"
         file.writeAll(tmpScript, wrapped)
         cmd = "node '" + tmpScript + "' 2>/dev/null"
         if platformCurrentOs() == "windows" {

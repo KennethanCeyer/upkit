@@ -1,5 +1,7 @@
 # upkit/tests/widgets_theme_test.up - Tests for design-style themes, widgets, validation, fuzzy palette, and Canvas2D
 
+import file
+import path
 import ThemeMode, ThemeRegistry, themeEmitCssVariables, designHasEmoji, designIsValidRemixIcon, designAuditCss from src.theme.tokens
 import TabSpec, PaletteItem, Canvas2D, uiBox, uiRow, uiColumn, uiSpacer, uiDivider, uiText, uiHeading, uiCode, uiIcon, uiBadge, uiKbd, uiButton, uiIconButton, uiToggle, uiCheckbox, uiSlider, uiSelect, uiTextInput, uiTextArea, uiSearchInput, uiTabBar, uiSplitView, uiScrollView, uiModal, uiDrawer, uiToast, uiProgressBar, uiEmptyState, uiCommandPalette, uiTable, uiImageView, uiMediaLightbox, uiAudioPlayer, uiVideoPlayer, fuzzyScore, validateRequired, validateLength, validateRange from src.widgets.widgets
 
@@ -40,7 +42,7 @@ test "theme registry, JSON import, and design-style static compliance audit" {
     assertEq(reg.get(parsedLightId).mode, ThemeMode.Light)
     assertEq(reg.loadColorThemeContent("", "empty"), "")
     assertEq(reg.loadColorThemeContent("# comment only", "none"), "")
-    assertEq(reg.loadColorThemeFile("/tmp/not_a_colortheme.txt"), "")
+    assertEq(reg.loadColorThemeFile(path.join(file.tempDir(), "not_a_colortheme.txt")), "")
 
     light = reg.get("mono-light")
     assertEq(light.mode, ThemeMode.Light)

@@ -8,7 +8,17 @@ import NativePtyManager from src.native.pty_native
 import TermAppState, TermWindow, TermVt, TermCell, TermTextInput, parseHexColor, ansi256Color, classifyProceduralGlyph, boxDrawingMask, trimImagePathToken, extractYouTubeVideoId, scanLineForImages, scanRowForImages, scanRowColors, computeRowLayout, detectCodeRefOnRow, writeRgbaPng, buildAtCompletions, guardrailCheckCmd, encodeUtf8Cp, countPasteLines, shouldStageLargePaste, decodeFileUriToPath, sanitizeDropFilename, formatShellPathForPane, copyFileBinary from src.native.term_state
 import CodePreviewCache, tokenizeCodeLine, synKeyword, synComment from src.native.syntax
 import mediaKindFromPath, inspectMediaFile, MediaPreviewCache, formatByteSize, formatDurationSec from src.native.media_preview
+import platformCurrentOs from src.platform.platform
 import linuxSmokeTest from src.native.linux_gui
+import macSmokeTest from src.native.macos_gui
+import win32SmokeTest from src.native.win32_gui
+
+func testDefaultShellSpec() -> str {
+    if platformCurrentOs() == "windows" {
+        return "cmd|Command Prompt|cmd.exe /Q|0|1"
+    }
+    return "sh|POSIX sh|/bin/sh|0|1"
+}
 
 test "pure-up VT100 SGR, Bracketed Paste, REP, scrollback pinning, and Unicode wide chars" {
     vt = TermVt(80, 10, 0xF4F4F5, 0x0B0B0C)
@@ -121,12 +131,20 @@ test "pure-up recursive binary split tree, image scanner with Korean postpositio
     app.shutdownAll()
 }
 
-test "pure-up Linux GTK3+Cairo+POSIX PTY native smoke test" {
+test "pure-up native GUI + PTY smoke test" {
     pty = NativePtyManager()
     app = TermAppState(pty)
     app.addThemeSpec("mono-dark|Up Dark|dark|#0B0B0C|#141416|#1D1D20|#27272B|#F4F4F5|#A1A1AA|#0B0B0C|#F4F4F5")
-    app.addShellSpec("sh|POSIX sh|/bin/sh|0|1")
-    rc = linuxSmokeTest(app)
+    app.addShellSpec(testDefaultShellSpec())
+    curOs = platformCurrentOs()
+    rc = -1
+    if curOs == "windows" {
+        rc = win32SmokeTest(app)
+    } else if curOs == "macos" {
+        rc = macSmokeTest(app)
+    } else {
+        rc = linuxSmokeTest(app)
+    }
     assertEq(rc, 0)
 }
 
@@ -367,7 +385,7 @@ test "zero-syscall idle caches: per-pane row scan cache and 16-slot MediaPreview
     pty = NativePtyManager()
     app = TermAppState(pty)
     app.addThemeSpec("mono-dark|Up Dark|dark|#0B0B0C|#141416|#1D1D20|#27272B|#F4F4F5|#A1A1AA|#0B0B0C|#F4F4F5")
-    app.addShellSpec("sh|POSIX sh|/bin/sh|0|1")
+    app.addShellSpec(testDefaultShellSpec())
     win = TermWindow(1, 900, 600)
     app.windows.push(win)
     app.createTabInWindow(win, 0, 80, 24, true)
@@ -448,7 +466,7 @@ test "pane drag text selection extraction and tab/split lifecycle helpers" {
     pty = NativePtyManager()
     app = TermAppState(pty)
     app.addThemeSpec("mono-dark|Up Dark|dark|#0B0B0C|#141416|#1D1D20|#27272B|#F4F4F5|#A1A1AA|#0B0B0C|#F4F4F5")
-    app.addShellSpec("sh|POSIX sh|/bin/sh|0|1")
+    app.addShellSpec(testDefaultShellSpec())
     win = TermWindow(1, 900, 600)
     app.windows.push(win)
     app.createTabInWindow(win, 0, 80, 24, true)
@@ -502,7 +520,7 @@ test "Chrome-style 5-second tab & split-pane suspend, Ctrl+Shift+T LIFO reopen, 
     pty = NativePtyManager()
     app = TermAppState(pty)
     app.addThemeSpec("mono-dark|Up Dark|dark|#0B0B0C|#141416|#1D1D20|#27272B|#F4F4F5|#A1A1AA|#0B0B0C|#F4F4F5")
-    app.addShellSpec("sh|POSIX sh|/bin/sh|0|1")
+    app.addShellSpec(testDefaultShellSpec())
     assertEq(app.suspendGraceMs, 5000)
 
     win = TermWindow(1, 1000, 600)

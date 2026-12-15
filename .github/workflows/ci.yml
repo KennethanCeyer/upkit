@@ -6,43 +6,160 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test-and-lint:
-    runs-on: ubuntu-latest
+    name: Build & Test (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux x86_64
+            os: ubuntu-latest
+            zig_arch: linux-x86_64
+            bootstrap_target: ""
+          - label: macOS arm64
+            os: macos-latest
+            zig_arch: macos-aarch64
+            bootstrap_target: "aarch64-macos"
+          - label: Windows x86_64
+            os: windows-latest
+            zig_arch: windows-x86_64
+            bootstrap_target: "x86_64-windows-gnu"
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install runtime libraries for GTK3 and JavaScriptCore
+      - name: Checkout up compiler core
+        uses: actions/checkout@v4
+        with:
+          repository: KennethanCeyer/up
+          path: _up_core
+
+      - name: Install runtime libraries for GTK3 and JavaScriptCore (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-0 libcairo2 libjavascriptcoregtk-4.1-0
 
-      - name: Install Zig 0.13.0
+      - name: Install Zig 0.13.0 (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
           mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
-          curl -fsSL https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz \
+          curl -fsSL "https://ziglang.org/download/0.13.0/zig-${{ matrix.zig_arch }}-0.13.0.tar.xz" \
             | tar -xJ -C "$HOME/.local/opt"
-          ln -sf "$HOME/.local/opt/zig-linux-x86_64-0.13.0/zig" "$HOME/.local/bin/zig"
+          ln -sf "$HOME/.local/opt/zig-${{ matrix.zig_arch }}-0.13.0/zig" "$HOME/.local/bin/zig"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/zig" version
 
-      - name: Install up compiler
+      - name: Install Zig 0.13.0 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
-          git clone --depth 1 https://github.com/KennethanCeyer/up.git /tmp/up-main
-          rm -rf "$HOME/.local/share/up/runtime"
-          cp -R /tmp/up-main/runtime "$HOME/.local/share/up/runtime"
-          up build -O0 --no-cache -o /tmp/up-new /tmp/up-main/src/main.up
-          mv -f /tmp/up-new "$HOME/.local/bin/up"
-          rm -rf /tmp/up-main
+          $ZigDir = Join-Path $env:RUNNER_TEMP "zig"
+          New-Item -ItemType Directory -Path $ZigDir -Force | Out-Null
+          $ZipPath = Join-Path $ZigDir "zig.zip"
+          Invoke-WebRequest -Uri "https://ziglang.org/download/0.13.0/zig-windows-x86_64-0.13.0.zip" -OutFile $ZipPath -UseBasicParsing
+          tar.exe -xf $ZipPath -C $ZigDir
+          $ZigBin = Join-Path $ZigDir "zig-windows-x86_64-0.13.0"
+          Add-Content -Path $env:GITHUB_PATH -Value $ZigBin
+          & (Join-Path $ZigBin "zig.exe") version
+
+      - name: Bootstrap and build up compiler from core (Unix)
+        if: runner.os != 'Windows'
+        working-directory: _up_core
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh ./install.sh
+          export UP_RUNTIME_DIR="$PWD/runtime"
+          if [ -n "${{ matrix.bootstrap_target }}" ]; then
+            UP_NO_SPLIT=1 up build -O2 --no-cache --target ${{ matrix.bootstrap_target }} -o "${RUNNER_TEMP:-/tmp}/up-stage1" src/main.up
+            UP_NO_SPLIT=1 "${RUNNER_TEMP:-/tmp}/up-stage1" build -O2 --no-cache -o "${RUNNER_TEMP:-/tmp}/up-stage2" src/main.up
+          else
+            up build -O2 --no-cache -o "${RUNNER_TEMP:-/tmp}/up-stage1" src/main.up
+            "${RUNNER_TEMP:-/tmp}/up-stage1" build -O2 --no-cache -o "${RUNNER_TEMP:-/tmp}/up-stage2" src/main.up
+          fi
+          mv -f "${RUNNER_TEMP:-/tmp}/up-stage2" "$HOME/.local/bin/up"
+          chmod +x "$HOME/.local/bin/up"
+          rm -rf "$HOME/.local/share/up/runtime" "$HOME/.local/share/up/docs"
+          mkdir -p "$HOME/.local/share/up"
+          cp -R runtime "$HOME/.local/share/up/runtime"
+          cp -R docs "$HOME/.local/share/up/docs"
           up version
 
-      - name: Lint source, tests, and examples
+      - name: Bootstrap and build up compiler from core (Windows)
+        if: runner.os == 'Windows'
+        working-directory: _up_core
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          pwsh -NoProfile -File .\install.ps1
+          $UpRoot = Join-Path $env:LOCALAPPDATA "up"
+          $UpBinDir = Join-Path $UpRoot "bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $UpBinDir
+
+          Get-ChildItem -Path "runtime\*.ll" | ForEach-Object {
+            $txt = [IO.File]::ReadAllText($_.FullName).Replace("`r`n", "`n")
+            [IO.File]::WriteAllText($_.FullName, $txt, (New-Object System.Text.UTF8Encoding($false)))
+          }
+          $OrigPath = $env:PATH
+          $env:PATH = "C:\Program Files\Git\usr\bin;$UpBinDir;$OrigPath"
+          $env:UP_RUNTIME_DIR = (Resolve-Path "runtime").Path
+          $env:UP_NO_SPLIT = "1"
+          $env:UP_CACHE_DIR = Join-Path $env:RUNNER_TEMP "up-boot-cache"
+
+          $Stage1 = Join-Path $env:RUNNER_TEMP "up-stage1.exe"
+          $Stage2 = Join-Path $env:RUNNER_TEMP "up-stage2.exe"
+          & (Join-Path $UpBinDir "up.exe") build -O2 --no-cache --target x86_64-windows-gnu -o $Stage1 src/main.up
+          if (-not (Test-Path $Stage1)) {
+            $CachedExe = Get-ChildItem -Path $env:UP_CACHE_DIR -Filter "bin_*.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if ($CachedExe) { Copy-Item -Path $CachedExe.FullName -Destination $Stage1 -Force }
+          }
+          if (-not (Test-Path $Stage1)) { throw "Failed to bootstrap up stage1 compiler (exit $LASTEXITCODE)" }
+
+          $env:PATH = "$UpBinDir;$OrigPath"
+          Remove-Item Env:\UP_NO_SPLIT -ErrorAction SilentlyContinue
+          $env:UP_CACHE_DIR = Join-Path $env:RUNNER_TEMP "up-native-cache"
+          & $Stage1 build -O2 --no-cache -o $Stage2 src/main.up
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Stage2)) { throw "Failed to build native Windows up stage2 compiler (exit $LASTEXITCODE)" }
+
+          Copy-Item -Path $Stage2 -Destination (Join-Path $UpBinDir "up.exe") -Force
+          $RtDst = Join-Path $UpRoot "runtime"
+          if (Test-Path $RtDst) { Remove-Item -Path $RtDst -Recurse -Force }
+          Copy-Item -Path "runtime" -Destination $RtDst -Recurse -Force
+          $DocsDst = Join-Path $UpRoot "docs"
+          if (Test-Path $DocsDst) { Remove-Item -Path $DocsDst -Recurse -Force }
+          Copy-Item -Path "docs" -Destination $DocsDst -Recurse -Force
+
+          & (Join-Path $UpBinDir "up.exe") version
+
+      - name: Lint source, tests, and examples (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
         run: up lint src/ tests/ examples/
 
-      - name: Run test suite
+      - name: Lint source, tests, and examples (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & up.exe lint src/ tests/ examples/
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run test suite (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
           set -euo pipefail
           for f in tests/*_test.up; do
@@ -50,5 +167,31 @@ jobs:
             up test "$f"
           done
 
-      - name: Build showcase example
-        run: up build -O2 -o upkit-showcase examples/showcase_app.up
+      - name: Run test suite (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Get-ChildItem -Path "tests\*_test.up" | Sort-Object Name | ForEach-Object {
+            Write-Host "=== Running $($_.Name) ==="
+            & up.exe test $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Build showcase example (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          up build -O2 -o upkit-showcase examples/showcase_app.up
+          ./upkit-showcase
+
+      - name: Build showcase example (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & up.exe build -O2 -o upkit-showcase.exe examples/showcase_app.up
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\upkit-showcase.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
