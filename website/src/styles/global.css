@@ -3174,7 +3174,7 @@ pre {
   width: 100%;
   height: 380px;
   overflow: hidden;
-  background-color: var(--bg-code);
+  background-color: var(--bg-canvas);
 }
 
 .uk-tour-img-layer {
@@ -3182,8 +3182,9 @@ pre {
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: top center;
+  object-fit: contain;
+  object-position: center;
+  background-color: var(--bg-canvas);
   will-change: opacity, transform;
 }
 

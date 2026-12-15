@@ -1,42 +1,39 @@
 import { useEffect, useRef, useState } from 'react'
 
+const INSTALL_CMD = "up pkg add upkit"
+
 const CHAPTERS = [
     {
         id: "chrome",
         num: "01",
         tab: "Native Chrome",
+        side: "left",
         title: "Real OS windows, zero browser engine.",
-        summary: "Compile directly to GTK3/Cairo, Win32/DWM, and AppKit with OS titlebars, window icons, and system tray.",
+        summary: "Compile directly to GTK3/Cairo, Win32/DWM, and AppKit with real OS titlebars, icons, and system tray.",
         imgDark: "/images/sample_app_dark.png",
         imgLight: "/images/sample_app_light.png",
         alt: "Native upkit Notes application window with OS HeaderBar",
         callouts: [
             {
                 id: "header",
-                side: "left",
-                topPct: 12,
-                ax: 280, ay: 82, ex: 222, ey: 88, lx: 192, ly: 88,
+                wx: 0.56, wy: 0.08,
                 badge: "HeaderBar",
                 title: "Native OS Titlebar",
-                desc: "Uses real GTK3 HeaderBar, Win32 DWM, or AppKit chrome with window icons."
+                desc: "Uses real GTK3 HeaderBar, Win32 DWM, or AppKit chrome with native window controls."
             },
             {
                 id: "sidebar",
-                side: "left",
-                topPct: 56,
-                ax: 298, ay: 286, ex: 222, ey: 332, lx: 192, ly: 332,
+                wx: 0.24, wy: 0.48,
                 badge: "SplitView",
                 title: "Pure-up Layout Solver",
-                desc: "Deterministic Flexbox, Grid, and recursive SplitView geometry in pure up."
+                desc: "Deterministic Flexbox, Grid, and recursive SplitView geometry written in pure up."
             },
             {
                 id: "status",
-                side: "right",
-                topPct: 68,
-                ax: 774, ay: 422, ex: 896, ey: 392, lx: 928, ly: 392,
+                wx: 0.78, wy: 0.86,
                 badge: "0.40 MB",
                 title: "Single Native Binary",
-                desc: "405 KB stripped executable with 42 MB peak RSS and zero GC pauses."
+                desc: "405 KB stripped executable with 42 MB peak RSS and zero garbage collection pauses."
             }
         ]
     },
@@ -44,6 +41,7 @@ const CHAPTERS = [
         id: "state",
         num: "02",
         tab: "Reactive State",
+        side: "right",
         title: "Batched state and instant tree diffing.",
         summary: "Group updates in StateStore, keep undo/redo snapshots in HistoryStack, and patch only changed nodes.",
         imgDark: "/images/guide_sample_selected_dark.png",
@@ -51,31 +49,25 @@ const CHAPTERS = [
         alt: "upkit Notes application showing selected tray-config.up file",
         callouts: [
             {
-                id: "selection",
-                side: "left",
-                topPct: 38,
-                ax: 292, ay: 256, ex: 222, ey: 244, lx: 192, ly: 244,
-                badge: "StateStore",
-                title: "Batched Reactivity",
-                desc: "beginBatch / commitBatch notifies subscribed widgets once per transaction."
-            },
-            {
                 id: "editor",
-                side: "right",
-                topPct: 26,
-                ax: 632, ay: 186, ex: 896, ey: 172, lx: 928, ly: 172,
+                wx: 0.52, wy: 0.24,
                 badge: "HistoryStack",
                 title: "Bounded Undo & Redo",
-                desc: "Built-in snapshot history paired with lexical scope memory cleanup."
+                desc: "Built-in snapshot history paired with deterministic lexical-scope memory cleanup."
+            },
+            {
+                id: "selection",
+                wx: 0.22, wy: 0.52,
+                badge: "StateStore",
+                title: "Batched Reactivity",
+                desc: "beginBatch / commitBatch notifies subscribed widgets once per state transaction."
             },
             {
                 id: "diff",
-                side: "right",
-                topPct: 66,
-                ax: 676, ay: 378, ex: 896, ey: 378, lx: 928, ly: 378,
+                wx: 0.62, wy: 0.76,
                 badge: "uiDiffTrees",
                 title: "Minimal Node Patching",
-                desc: "Diffs declarative UiNode trees with zero garbage collection spikes."
+                desc: "Diffs declarative UiNode trees directly on native widgets with zero GC spikes."
             }
         ]
     },
@@ -83,6 +75,7 @@ const CHAPTERS = [
         id: "widgets",
         num: "03",
         tab: "Widgets & Palette",
+        side: "left",
         title: "Validated forms and fuzzy Ctrl+K palette.",
         summary: "Ship accessible inputs, range sliders, Remix Icons, and keyboard-first quick action menus out of the box.",
         imgDark: "/images/guide_widgets_dark.png",
@@ -90,28 +83,22 @@ const CHAPTERS = [
         alt: "upkit validated settings form and Ctrl+K Quick Actions popup",
         callouts: [
             {
-                id: "form",
-                side: "left",
-                topPct: 32,
-                ax: 332, ay: 236, ex: 222, ey: 214, lx: 192, ly: 214,
-                badge: "Validators",
-                title: "Form Validation",
-                desc: "validateRequired, validateLength, and validateRange check fields before commit."
-            },
-            {
                 id: "palette",
-                side: "right",
-                topPct: 24,
-                ax: 734, ay: 188, ex: 896, ey: 168, lx: 928, ly: 168,
+                wx: 0.72, wy: 0.28,
                 badge: "Mod+K",
                 title: "Fuzzy Command Palette",
                 desc: "uiCommandPalette ranks actions live with normalized cross-platform shortcuts."
             },
             {
+                id: "form",
+                wx: 0.36, wy: 0.46,
+                badge: "Validators",
+                title: "Built-In Form Validation",
+                desc: "validateRequired, validateLength, and validateRange verify inputs before commit."
+            },
+            {
                 id: "headless",
-                side: "right",
-                topPct: 66,
-                ax: 720, ay: 342, ex: 896, ey: 376, lx: 928, ly: 376,
+                wx: 0.68, wy: 0.76,
                 badge: "ARIA + CI",
                 title: "HeadlessDriver Ready",
                 desc: "Query roles and simulate clicks or key chords in CI with no display server."
@@ -122,6 +109,7 @@ const CHAPTERS = [
         id: "themes",
         num: "04",
         tab: "88 Themes",
+        side: "right",
         title: "88 built-in palettes with live switching.",
         summary: "Switch between Mono Dark, Mono Light, Tokyo Night, Dracula, and Nord or load external .colortheme files.",
         imgDark: "/images/guide_themes_dark.png",
@@ -130,30 +118,24 @@ const CHAPTERS = [
         callouts: [
             {
                 id: "mono",
-                side: "left",
-                topPct: 24,
-                ax: 330, ay: 204, ex: 222, ey: 172, lx: 192, ly: 172,
+                wx: 0.28, wy: 0.30,
                 badge: "ThemeRegistry",
                 title: "Light & Dark Defaults",
                 desc: "Ships mono-dark, mono-light, and 86 curated developer color palettes."
             },
             {
                 id: "colortheme",
-                side: "right",
-                topPct: 26,
-                ax: 760, ay: 204, ex: 896, ey: 176, lx: 928, ly: 176,
+                wx: 0.58, wy: 0.44,
                 badge: ".colortheme",
                 title: "Live Import & Export",
-                desc: "Load user-defined plain-text .colortheme or JSON files at runtime."
+                desc: "Load plain-text .colortheme or JSON theme files at runtime with zero restart."
             },
             {
                 id: "audit",
-                side: "right",
-                topPct: 64,
-                ax: 642, ay: 356, ex: 896, ey: 368, lx: 928, ly: 368,
+                wx: 0.44, wy: 0.74,
                 badge: "designAuditCss",
                 title: "Built-In Style Audit",
-                desc: "Automatically verifies monochrome rules, contrast tokens, and zero emojis."
+                desc: "Verifies monochrome hierarchy, contrast tokens, and zero emojis automatically."
             }
         ]
     },
@@ -161,6 +143,7 @@ const CHAPTERS = [
         id: "media",
         num: "05",
         tab: "Inline Media",
+        side: "left",
         title: "Native image cards, Lightbox, and audio.",
         summary: "Render inline images with 25%–400% Lightbox zoom, clipboard image payloads, and native audio controls.",
         imgDark: "/images/guide_media_dark.png",
@@ -169,25 +152,42 @@ const CHAPTERS = [
         callouts: [
             {
                 id: "imgcard",
-                side: "left",
-                topPct: 36,
-                ax: 362, ay: 274, ex: 222, ey: 240, lx: 192, ly: 240,
+                wx: 0.36, wy: 0.46,
                 badge: "uiImageView",
                 title: "Inline Image & Lightbox",
-                desc: "Pairs inline previews with zoomable uiMediaLightbox (25% to 400%)."
+                desc: "Pairs crisp inline previews with zoomable uiMediaLightbox (25% to 400%)."
             },
             {
                 id: "audio",
-                side: "right",
-                topPct: 38,
-                ax: 734, ay: 274, ex: 896, ey: 248, lx: 928, ly: 248,
+                wx: 0.74, wy: 0.56,
                 badge: "uiAudioPlayer",
                 title: "Native Audio Controls",
                 desc: "Plays local audio assets cleanly inside flat monochrome widget trees."
+            },
+            {
+                id: "clipboard",
+                wx: 0.62, wy: 0.80,
+                badge: "Clipboard",
+                title: "Native Image Paste",
+                desc: "Reads OS clipboard image buffers directly without temporary files."
             }
         ]
     }
 ]
+
+const BANDS = [
+    { enterStart: 0.07, dwellStart: 0.15, dwellEnd: 0.24, exitEnd: 0.31, tx: -228, ry: 13.5 },
+    { enterStart: 0.24, dwellStart: 0.32, dwellEnd: 0.41, exitEnd: 0.48, tx: 228,  ry: -13.5 },
+    { enterStart: 0.41, dwellStart: 0.49, dwellEnd: 0.58, exitEnd: 0.65, tx: -228, ry: 13.5 },
+    { enterStart: 0.58, dwellStart: 0.66, dwellEnd: 0.74, exitEnd: 0.80, tx: 228,  ry: -13.5 },
+    { enterStart: 0.74, dwellStart: 0.81, dwellEnd: 0.88, exitEnd: 0.94, tx: -228, ry: 13.5 }
+]
+
+const STAGE_W = 1120
+const STAGE_H = 540
+const WIN_W = 600
+const WIN_H = 380
+const PERSPECTIVE = 1600
 
 func clamp01(v) {
     if v < 0 { return 0 }
@@ -195,28 +195,191 @@ func clamp01(v) {
     return v
 }
 
-func computePose(progress, count) {
-    const seg = progress * count
-    const idx = Math.min(count - 1, Math.floor(seg))
-    const localT = clamp01(seg - idx)
-    const transitionWave = Math.sin(localT * Math.PI)
-    const popImpulse = Math.pow(Math.sin(Math.min(1, localT * 2.1) * Math.PI), 1.4) * (localT < 0.48 ? 1 : 0)
-    const dir = (idx % 2 === 0) ? 1 : -1
+func smoothstep(a, b, x) {
+    const t = clamp01((x - a) / (b - a))
+    return t * t * (3 - 2 * t)
+}
+
+func easeOutQuart(t) {
+    const u = 1 - clamp01(t)
+    return 1 - u * u * u * u
+}
+
+func lerp(a, b, t) {
+    return a + (b - a) * t
+}
+
+func evaluateStage(p, reducedMotion) {
+    if reducedMotion {
+        const idx = Math.min(CHAPTERS.length - 1, Math.floor(p * CHAPTERS.length * 0.9999))
+        const isFinale = p >= 0.91
+        const weights = CHAPTERS.map((_, i) => (isFinale ? (i === 0 ? 1 : 0) : (i === idx ? 1 : 0)))
+        return {
+            tx: 0, ty: isFinale ? -48 : 0, tz: 0, rx: 0, ry: 0, sc: isFinale ? 0.80 : 1,
+            shadow: 0,
+            introAlpha: p < 0.08 ? 1 : 0,
+            finaleAlpha: isFinale ? 1 : 0,
+            settleRing: 0,
+            activeChapter: idx,
+            panelAlpha: isFinale ? 0 : 1,
+            panelSide: CHAPTERS[idx].side === "left" ? "right" : "left",
+            lineProgress: isFinale ? 0 : 1,
+            viewWeights: weights
+        }
+    }
+
+    let tx = 0
+    let ty = 0
+    let tz = 0
+    let rx = 0
+    let ry = 0
+    let sc = 1
+    let shadow = 0
+    const viewWeights = [0, 0, 0, 0, 0]
+
+    if p < BANDS[0].enterStart {
+        viewWeights[0] = 1
+    } else if p < BANDS[0].dwellStart {
+        const t = smoothstep(BANDS[0].enterStart, BANDS[0].dwellStart, p)
+        tx = lerp(0, BANDS[0].tx, t)
+        ty = lerp(0, -4, t)
+        tz = lerp(0, 26, t)
+        rx = lerp(0, 2.8, t)
+        ry = lerp(0, BANDS[0].ry, t)
+        sc = lerp(1.0, 0.89, t)
+        shadow = Math.pow(t, 1.15)
+        viewWeights[0] = 1
+    } else if p < BANDS[4].dwellEnd {
+        let handled = false
+        for (let i = 0; i < BANDS.length; i = i + 1) {
+            const b = BANDS[i]
+            if p >= b.dwellStart && p <= b.dwellEnd {
+                const dt = clamp01((p - b.dwellStart) / (b.dwellEnd - b.dwellStart))
+                const micro = Math.sin(dt * Math.PI)
+                tx = b.tx
+                ty = -4 - micro * 3
+                tz = 26 + micro * 6
+                rx = 2.8 + micro * 0.5
+                ry = b.ry + (b.ry > 0 ? -0.8 : 0.8) * dt
+                sc = 0.89 + micro * 0.008
+                shadow = 1.0 + micro * 0.08
+                viewWeights[i] = 1
+                handled = true
+                break
+            }
+            if i < BANDS.length - 1 {
+                const next = BANDS[i + 1]
+                if p > b.dwellEnd && p < next.dwellStart {
+                    const t = smoothstep(b.dwellEnd, next.dwellStart, p)
+                    const arc = Math.sin(t * Math.PI)
+                    tx = lerp(b.tx, next.tx, t)
+                    ty = -4 - arc * 10
+                    tz = 26 + arc * 30
+                    rx = 2.8 + arc * 2.6
+                    ry = lerp(b.ry, next.ry, t)
+                    sc = 0.89 + arc * 0.025
+                    shadow = 1.0 + arc * 0.25
+                    // Pure cross-dissolve inside the window while gliding across stage
+                    const dissolve = smoothstep(0.14, 0.86, t)
+                    viewWeights[i] = 1 - dissolve
+                    viewWeights[i + 1] = dissolve
+                    handled = true
+                    break
+                }
+            }
+        }
+        if !handled {
+            viewWeights[4] = 1
+        }
+    } else {
+        // Finale: sweep cleanly back to dead-center flat with 0 shadow
+        const landT = clamp01((p - BANDS[4].dwellEnd) / (0.955 - BANDS[4].dwellEnd))
+        const ease = easeOutQuart(landT)
+        const arc = Math.sin(landT * Math.PI)
+        tx = lerp(BANDS[4].tx, 0, ease)
+        ty = lerp(-4, -84, ease) - arc * 10
+        tz = lerp(26, 0, ease) + arc * 18
+        rx = lerp(2.8, 0, ease)
+        ry = lerp(BANDS[4].ry, 0, ease)
+        sc = lerp(0.89, 0.72, ease)
+        shadow = Math.pow(1 - ease, 1.45)
+
+        const backToHero = smoothstep(0.08, 0.72, landT)
+        viewWeights[4] = 1 - backToHero
+        viewWeights[0] = backToHero
+    }
+
+    const introAlpha = 1 - smoothstep(0.035, 0.10, p)
+    const finaleAlpha = smoothstep(0.915, 0.975, p)
+    const settleRing = Math.sin(smoothstep(0.92, 0.985, p) * Math.PI)
+
+    // Determine active chapter and side-panel visibility
+    let activeChapter = 0
+    let panelAlpha = 0
+    let lineProgress = 0
+    for (let i = 0; i < BANDS.length; i = i + 1) {
+        const b = BANDS[i]
+        const winIn = smoothstep(b.enterStart + 0.035, b.dwellStart + 0.018, p)
+        const winOut = 1 - smoothstep(b.dwellEnd - 0.015, b.exitEnd - 0.025, p)
+        const alpha = winIn * winOut
+        if alpha > panelAlpha {
+            panelAlpha = alpha
+            activeChapter = i
+            const lIn = smoothstep(b.dwellStart - 0.015, b.dwellStart + 0.035, p)
+            const lOut = 1 - smoothstep(b.dwellEnd - 0.018, b.dwellEnd + 0.015, p)
+            lineProgress = lIn * lOut
+        }
+    }
+
+    const panelSide = CHAPTERS[activeChapter].side === "left" ? "right" : "left"
 
     return {
-        rx: (2.0 + popImpulse * 4.2) * (1 - localT * 0.35),
-        ry: dir * (1.8 + popImpulse * 4.8) * (1 - localT * 0.45),
-        ty: 8 - transitionWave * 10 - popImpulse * 8,
-        tz: popImpulse * 26 + transitionWave * 10,
-        sc: 0.985 + popImpulse * 0.03 + transitionWave * 0.012,
-        shadowStrength: 0.55 + popImpulse * 0.45 + transitionWave * 0.2
+        tx: tx,
+        ty: ty,
+        tz: tz,
+        rx: rx,
+        ry: ry,
+        sc: sc,
+        shadow: shadow,
+        introAlpha: introAlpha,
+        finaleAlpha: finaleAlpha,
+        settleRing: settleRing,
+        activeChapter: activeChapter,
+        panelAlpha: panelAlpha,
+        panelSide: panelSide,
+        lineProgress: lineProgress,
+        viewWeights: viewWeights
     }
 }
 
-export func ScrollShowcase({ theme }) {
+func projectWindowPoint(wx, wy, st) {
+    const lx0 = (wx - 0.5) * WIN_W * st.sc
+    const ly0 = (wy - 0.5) * WIN_H * st.sc
+    const radY = (st.ry * Math.PI) / 180
+    const radX = (st.rx * Math.PI) / 180
+    const cy = Math.cos(radY)
+    const sy = Math.sin(radY)
+    const cx = Math.cos(radX)
+    const sx = Math.sin(radX)
+
+    const x1 = lx0 * cy
+    const z1 = -lx0 * sy
+    const y2 = ly0 * cx - z1 * sx
+    const z2 = ly0 * sx + z1 * cx + st.tz
+
+    const persp = PERSPECTIVE / Math.max(400, PERSPECTIVE - z2)
+    return {
+        x: STAGE_W * 0.5 + st.tx + x1 * persp,
+        y: STAGE_H * 0.5 + st.ty + y2 * persp
+    }
+}
+
+export func ScrollShowcase({ theme, navigate }) {
     const trackRef = useRef(null)
-    const [progress, setProgress] = useState(0.06)
-    const [activeIdx, setActiveIdx] = useState(0)
+    const [progress, setProgress] = useState(0)
+    const [mobileIdx, setMobileIdx] = useState(0)
+    const [hoveredCallout, setHoveredCallout] = useState("")
+    const [copiedInstall, setCopiedInstall] = useState(false)
     const [reducedMotion, setReducedMotion] = useState(false)
 
     useEffect(() => {
@@ -232,8 +395,6 @@ export func ScrollShowcase({ theme }) {
             const scrollable = Math.max(1, rect.height - window.innerHeight)
             const clamped = clamp01(-rect.top / scrollable)
             setProgress(clamped)
-            const idx = Math.min(CHAPTERS.length - 1, Math.floor(clamped * CHAPTERS.length * 0.9999))
-            setActiveIdx(idx)
         }
 
         const onScroll = () => {
@@ -252,45 +413,93 @@ export func ScrollShowcase({ theme }) {
         }
     }, [])
 
-    const jumpToChapter = (idx) => {
-        setActiveIdx(idx)
+    const jumpToTarget = (targetProgress, idx) => {
+        if idx >= 0 { setMobileIdx(idx) }
         if typeof window === "undefined" || !trackRef.current { return }
         if window.innerWidth <= 1080 {
-            setProgress((idx + 0.3) / CHAPTERS.length)
+            setProgress(targetProgress)
             return
         }
         const rect = trackRef.current.getBoundingClientRect()
         const trackTop = rect.top + window.scrollY
         const scrollable = Math.max(1, rect.height - window.innerHeight)
-        const targetProgress = (idx + 0.22) / CHAPTERS.length
-        window.scrollTo({ top: trackTop + Math.min(1, targetProgress) * scrollable, behavior: "smooth" })
+        window.scrollTo({ top: trackTop + clamp01(targetProgress) * scrollable, behavior: "smooth" })
     }
 
-    const active = CHAPTERS[activeIdx] || CHAPTERS[0]
-    const pose = reducedMotion
-        ? { rx: 0, ry: 0, ty: 0, tz: 0, sc: 1, shadowStrength: 0.7 }
-        : computePose(progress, CHAPTERS.length)
+    const go = (e, path) => {
+        if navigate {
+            e.preventDefault()
+            navigate(path)
+        }
+    }
+
+    const copyInstall = () => {
+        if typeof navigator !== "undefined" && navigator.clipboard {
+            navigator.clipboard.writeText(INSTALL_CMD).catch(() => {})
+        }
+        setCopiedInstall(true)
+        setTimeout(() => setCopiedInstall(false), 1600)
+    }
+
+    const st = evaluateStage(progress, reducedMotion)
+    const active = CHAPTERS[st.activeChapter] || CHAPTERS[0]
+    const mobileActive = CHAPTERS[mobileIdx] || CHAPTERS[0]
     const isDark = theme === "dark"
+    const isFinale = progress >= 0.90
 
-    const stageTransform = "perspective(1500px) translate3d(0px, " + pose.ty.toFixed(1) + "px, " + pose.tz.toFixed(1) + "px) rotateX(" + pose.rx.toFixed(2) + "deg) rotateY(" + pose.ry.toFixed(2) + "deg) scale(" + pose.sc.toFixed(4) + ")"
-    const shadowY = Math.round(22 + pose.shadowStrength * 22)
-    const shadowBlur = Math.round(48 + pose.shadowStrength * 44)
-    const shadowSpread = -Math.round(12 + pose.shadowStrength * 6)
-    const shadowAlpha = isDark ? (0.68 + pose.shadowStrength * 0.22).toFixed(2) : (0.14 + pose.shadowStrength * 0.14).toFixed(2)
-    const dynamicShadow = "0 " + shadowY + "px " + shadowBlur + "px " + shadowSpread + "px rgba(0, 0, 0, " + shadowAlpha + "), 0 8px 24px -6px rgba(0, 0, 0, " + (isDark ? "0.55" : "0.10") + ")"
+    const winTransform = "perspective(" + PERSPECTIVE + "px) translate3d(" + st.tx.toFixed(1) + "px, " + st.ty.toFixed(1) + "px, " + st.tz.toFixed(1) + "px) rotateX(" + st.rx.toFixed(2) + "deg) rotateY(" + st.ry.toFixed(2) + "deg) scale(" + st.sc.toFixed(4) + ")"
 
-    const leftCallouts = active.callouts.filter((c) => c.side === "left")
-    const rightCallouts = active.callouts.filter((c) => c.side === "right")
+    // Progressive directional drop shadow: strictly 0 when flat at start and finale
+    let dynamicShadow = "none"
+    if st.shadow > 0.008 {
+        const s = st.shadow
+        const dirX = Math.round(-st.ry * 1.35 * s)
+        const y1 = Math.round(26 * s)
+        const blur1 = Math.round(64 * s)
+        const spread1 = -Math.round(14 * s)
+        const alpha1 = isDark ? (0.72 * s).toFixed(3) : (0.20 * s).toFixed(3)
+        const y2 = Math.round(10 * s)
+        const blur2 = Math.round(24 * s)
+        const alpha2 = isDark ? (0.50 * s).toFixed(3) : (0.11 * s).toFixed(3)
+        const rim = isDark ? ", 0 0 0 1px rgba(255, 255, 255, " + (0.10 * s).toFixed(3) + ")" : ""
+        dynamicShadow = dirX + "px " + y1 + "px " + blur1 + "px " + spread1 + "px rgba(0, 0, 0, " + alpha1 + "), " + Math.round(dirX * 0.4) + "px " + y2 + "px " + blur2 + "px -6px rgba(0, 0, 0, " + alpha2 + ")" + rim
+    }
+
+    const panelIsRight = st.panelSide === "right"
+    const panelShiftPx = Math.round((1 - st.panelAlpha) * (panelIsRight ? 28 : -28))
+    const panelStyle = {
+        opacity: Number(st.panelAlpha.toFixed(3)),
+        transform: "translate3d(" + panelShiftPx + "px, 0px, 0px)",
+        pointerEvents: st.panelAlpha > 0.35 ? "auto" : "none"
+    }
+
+    const slotYs = [228, 322, 416]
+    const finaleShiftPx = Math.round((1 - st.finaleAlpha) * 24)
+    const finaleStyle = {
+        opacity: Number(st.finaleAlpha.toFixed(3)),
+        transform: "translate3d(0px, " + finaleShiftPx + "px, 0px)",
+        pointerEvents: st.finaleAlpha > 0.45 ? "auto" : "none"
+    }
+
+    const introStyle = {
+        opacity: Number(st.introAlpha.toFixed(3)),
+        transform: "translate3d(0px, " + Math.round((1 - st.introAlpha) * -10) + "px, 0px)",
+        pointerEvents: st.introAlpha > 0.2 ? "auto" : "none"
+    }
+
+    const navChapterIdx = isFinale ? -1 : (st.introAlpha > 0.55 ? -1 : st.activeChapter)
 
     return <section className="uk-tour-section" aria-label="Interactive feature tour">
         <div className="uk-tour-track" ref={trackRef}>
             <div className="uk-tour-sticky">
                 <div className="container">
                     <div className="uk-tour-top">
-                        <div>
-                            <p className="section-eyebrow tnum">{active.num} / 05  FEATURE WALKTHROUGH</p>
-                            <h2 className="uk-tour-heading">{active.title}</h2>
-                            <p className="uk-tour-sub">{active.summary}</p>
+                        <div className="uk-tour-meta">
+                            <p className="section-eyebrow tnum">
+                                {isFinale
+                                    ? "FINALE  READY TO BUILD"
+                                    : (st.introAlpha > 0.55 ? "00 / 05  INTERACTIVE TOUR" : active.num + " / 05  FEATURE WALKTHROUGH")}
+                            </p>
                         </div>
 
                         <div className="uk-tour-nav" role="tablist" aria-label="Feature tour chapters">
@@ -298,79 +507,189 @@ export func ScrollShowcase({ theme }) {
                                 key={ch.id}
                                 type="button"
                                 role="tab"
-                                aria-selected={idx === activeIdx}
-                                className={idx === activeIdx ? "uk-tour-tab is-active" : "uk-tour-tab"}
-                                onClick={() => jumpToChapter(idx)}
+                                aria-selected={idx === navChapterIdx}
+                                className={idx === navChapterIdx ? "uk-tour-tab is-active" : "uk-tour-tab"}
+                                onClick={() => jumpToTarget((BANDS[idx].dwellStart + BANDS[idx].dwellEnd) * 0.5, idx)}
                             >
                                 <span className="tnum">{ch.num}</span>
                                 <span>{ch.tab}</span>
                             </button>)}
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={isFinale}
+                                className={isFinale ? "uk-tour-tab is-active" : "uk-tour-tab"}
+                                onClick={() => jumpToTarget(0.99, -1)}
+                            >
+                                <i className="ri-download-line" aria-hidden="true" />
+                                <span>Download</span>
+                            </button>
                         </div>
                     </div>
 
                     <div className="uk-tour-rail" aria-hidden="true">
-                        <div className="uk-tour-rail-fill" style={{ width: Math.max(8, Math.round(progress * 100)) + "%" }} />
+                        <div className="uk-tour-rail-fill" style={{ width: Math.max(4, Math.round(progress * 100)) + "%" }} />
                     </div>
 
-                    <div className="uk-tour-canvas">
-                        <div className="uk-callout-col">
-                            {leftCallouts.map((c) => <div
-                                key={active.id + "-" + c.id}
-                                className="uk-callout-card"
-                                style={{ top: c.topPct + "%" }}
-                            >
-                                <span className="uk-callout-badge tnum">{c.badge}</span>
-                                <strong className="uk-callout-title">{c.title}</strong>
-                                <p className="uk-callout-desc">{c.desc}</p>
-                            </div>)}
+                    <div className="uk-tour-stage">
+                        <div className="uk-tour-intro-cue" style={introStyle}>
+                            <span className="uk-tour-intro-label">Scroll to inspect every native layer</span>
+                            <i className="ri-arrow-down-line uk-tour-intro-arrow" aria-hidden="true" />
                         </div>
 
-                        <div className="uk-tour-center">
+                        <div className="uk-tour-window-layer">
                             <div
-                                className="uk-tour-frame"
-                                style={{ transform: stageTransform, boxShadow: dynamicShadow }}
+                                className={st.settleRing > 0.15 ? "uk-tour-frame is-settled" : "uk-tour-frame"}
+                                style={{ transform: winTransform, boxShadow: dynamicShadow }}
                             >
-                                <img
-                                    key={active.id + "-" + (isDark ? "d" : "l")}
-                                    src={isDark ? active.imgDark : active.imgLight}
-                                    alt={active.alt}
-                                    className="uk-tour-img"
-                                    decoding="async"
-                                />
+                                <div className="uk-tour-viewport">
+                                    {CHAPTERS.map((ch, idx) => {
+                                        const w = st.viewWeights[idx] || 0
+                                        const layerScale = 1 + (1 - w) * 0.018
+                                        return <img
+                                            key={ch.id + "-" + (isDark ? "d" : "l")}
+                                            src={isDark ? ch.imgDark : ch.imgLight}
+                                            alt={ch.alt}
+                                            className="uk-tour-img-layer"
+                                            style={{
+                                                opacity: Number(w.toFixed(4)),
+                                                transform: "scale(" + layerScale.toFixed(4) + ")"
+                                            }}
+                                            decoding="async"
+                                        />
+                                    })}
+                                </div>
                             </div>
                         </div>
 
-                        <div className="uk-callout-col">
-                            {rightCallouts.map((c) => <div
-                                key={active.id + "-" + c.id}
-                                className="uk-callout-card"
-                                style={{ top: c.topPct + "%" }}
-                            >
+                        <svg
+                            className="uk-leader-svg"
+                            viewBox={"0 0 " + STAGE_W + " " + STAGE_H}
+                            preserveAspectRatio="xMidYMid meet"
+                            aria-hidden="true"
+                            style={{ opacity: Number(st.lineProgress.toFixed(3)), visibility: st.lineProgress > 0.005 ? "visible" : "hidden" }}
+                        >
+                            {active.callouts.map((c, idx) => {
+                                const pt = projectWindowPoint(c.wx, c.wy, st)
+                                const ly = slotYs[idx] || 260
+                                const lx = panelIsRight ? 696 : 424
+                                const ex = panelIsRight ? 648 : 472
+                                const isHot = hoveredCallout === c.id
+                                const seg1 = Math.hypot(ex - pt.x, ly - pt.y)
+                                const seg2 = Math.abs(lx - ex)
+                                const totalLen = Math.ceil(seg1 + seg2) + 8
+                                const dashOffset = Math.round(totalLen * (1 - st.lineProgress))
+                                return <g key={active.id + "-" + c.id} className={isHot ? "uk-leader-group is-hot" : "uk-leader-group"}>
+                                    <polyline
+                                        points={pt.x.toFixed(1) + "," + pt.y.toFixed(1) + " " + ex + "," + ly + " " + lx + "," + ly}
+                                        className="uk-leader-line"
+                                        style={{ strokeDasharray: String(totalLen), strokeDashoffset: String(dashOffset) }}
+                                    />
+                                    <circle cx={pt.x.toFixed(1)} cy={pt.y.toFixed(1)} r={isHot ? "9" : "7"} className="uk-leader-ring" />
+                                    <circle cx={pt.x.toFixed(1)} cy={pt.y.toFixed(1)} r="3.2" className="uk-leader-dot" />
+                                    <circle cx={lx} cy={ly} r="2.6" className="uk-leader-end" />
+                                </g>
+                            })}
+                        </svg>
+
+                        <div
+                            className={panelIsRight ? "uk-tour-panel is-right" : "uk-tour-panel is-left"}
+                            style={panelStyle}
+                        >
+                            <div className="uk-panel-head">
+                                <span className="uk-panel-step tnum">{active.num}</span>
+                                <h2 className="uk-tour-heading">{active.title}</h2>
+                                <p className="uk-tour-sub">{active.summary}</p>
+                            </div>
+
+                            <div className="uk-callout-stack">
+                                {active.callouts.map((c, idx) => {
+                                    const stagger = clamp01((st.panelAlpha - idx * 0.12) / 0.72)
+                                    const itemShift = Math.round((1 - stagger) * (panelIsRight ? 18 : -18))
+                                    return <div
+                                        key={active.id + "-" + c.id}
+                                        className={hoveredCallout === c.id ? "uk-callout-item is-hot" : "uk-callout-item"}
+                                        style={{
+                                            opacity: Number(stagger.toFixed(3)),
+                                            transform: "translate3d(" + itemShift + "px, 0px, 0px)"
+                                        }}
+                                        onMouseEnter={() => setHoveredCallout(c.id)}
+                                        onMouseLeave={() => setHoveredCallout("")}
+                                    >
+                                        <div className="uk-callout-head">
+                                            <span className="uk-callout-badge tnum">{c.badge}</span>
+                                            <strong className="uk-callout-title">{c.title}</strong>
+                                        </div>
+                                        <p className="uk-callout-desc">{c.desc}</p>
+                                    </div>
+                                })}
+                            </div>
+                        </div>
+
+                        <div className="uk-tour-finale" style={finaleStyle}>
+                            <div className="uk-finale-inner">
+                                <div className="uk-finale-copy">
+                                    <p className="section-eyebrow">Ready to build</p>
+                                    <h3 className="uk-finale-title">Ready to ship native desktop apps?</h3>
+                                    <p className="uk-finale-sub">405 KB single binary across GTK3, Win32, and AppKit.</p>
+                                </div>
+                                <div className="uk-finale-actions">
+                                    <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>
+                                        <i className="ri-download-line" aria-hidden="true" />
+                                        <span>Download & Install</span>
+                                    </a>
+                                    <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
+                                        <i className="ri-layout-masonry-line" aria-hidden="true" />
+                                        <span>Layout Studio</span>
+                                    </a>
+                                    <div className="uk-finale-cmd">
+                                        <code className="install-cmd">{INSTALL_CMD}</code>
+                                        <button type="button" className="code-action-btn" onClick={copyInstall} aria-label="Copy install command">
+                                            <i className={copiedInstall ? "ri-check-line" : "ri-file-copy-line"} aria-hidden="true" />
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="uk-mobile-tour">
+                        <div className="uk-mobile-frame">
+                            <img
+                                src={isDark ? mobileActive.imgDark : mobileActive.imgLight}
+                                alt={mobileActive.alt}
+                                className="uk-mobile-img"
+                                decoding="async"
+                            />
+                        </div>
+                        <div className="uk-mobile-head">
+                            <p className="section-eyebrow tnum">{mobileActive.num} / 05  {mobileActive.tab}</p>
+                            <h2 className="uk-tour-heading">{mobileActive.title}</h2>
+                            <p className="uk-tour-sub">{mobileActive.summary}</p>
+                        </div>
+                        <div className="uk-mobile-callouts">
+                            {mobileActive.callouts.map((c) => <div key={mobileActive.id + "-m-" + c.id} className="uk-mobile-callout">
                                 <span className="uk-callout-badge tnum">{c.badge}</span>
                                 <strong className="uk-callout-title">{c.title}</strong>
                                 <p className="uk-callout-desc">{c.desc}</p>
                             </div>)}
                         </div>
-
-                        <svg className="uk-leader-svg" viewBox="0 0 1120 500" preserveAspectRatio="none" aria-hidden="true">
-                            {active.callouts.map((c) => <g key={active.id + "-" + c.id}>
-                                <polyline
-                                    points={c.ax + "," + c.ay + " " + c.ex + "," + c.ey + " " + c.lx + "," + c.ly}
-                                    className="uk-leader-line"
-                                />
-                                <circle cx={c.ax} cy={c.ay} r="7" className="uk-leader-ring" />
-                                <circle cx={c.ax} cy={c.ay} r="3.2" className="uk-leader-dot" />
-                                <circle cx={c.lx} cy={c.ly} r="2.2" className="uk-leader-end" />
-                            </g>)}
-                        </svg>
-                    </div>
-
-                    <div className="uk-mobile-callouts">
-                        {active.callouts.map((c) => <div key={active.id + "-m-" + c.id} className="uk-mobile-callout">
-                            <span className="uk-callout-badge tnum">{c.badge}</span>
-                            <strong className="uk-callout-title">{c.title}</strong>
-                            <p className="uk-callout-desc">{c.desc}</p>
-                        </div>)}
+                        <div className="uk-mobile-finale">
+                            <div>
+                                <p className="section-eyebrow">Ready to build</p>
+                                <h3 className="uk-finale-title">Ready to ship native desktop apps?</h3>
+                            </div>
+                            <div className="btn-row">
+                                <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>
+                                    <i className="ri-download-line" aria-hidden="true" />
+                                    <span>Download & Install</span>
+                                </a>
+                                <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
+                                    <i className="ri-layout-masonry-line" aria-hidden="true" />
+                                    <span>Layout Studio</span>
+                                </a>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>

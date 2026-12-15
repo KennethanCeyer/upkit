@@ -123,7 +123,7 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
             </div>
         </section>
 
-        <ScrollShowcase theme={theme} />
+        <ScrollShowcase theme={theme} navigate={navigate} />
 
         <section className="section">
             <div className="container">
