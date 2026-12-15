@@ -32,6 +32,9 @@ func winGetFileAttributesW(filePath: Ptr) -> uint32
 @c.extern(lib = "kernel32.dll", sym = "MoveFileExW")
 func winMoveFileExW(existing: Ptr, newName: Ptr, flags: uint32) -> int32
 
+@c.extern(lib = "kernel32.dll", sym = "CopyFileW")
+func winCopyFileW(existing: Ptr, newName: Ptr, failIfExists: int32) -> int32
+
 @c.extern(lib = "kernel32.dll", sym = "CloseHandle")
 func winCloseHandleYt(h: Ptr) -> int32
 
@@ -44,11 +47,20 @@ func winPostWakeMsg(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int32
 @c.extern(lib = "libglib-2.0.so.0", sym = "g_idle_add")
 func lxPostWakeIdle(fn: Ptr, data: Ptr) -> uint32
 
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fopen")
+func cFopen(filePath: str, mode: str) -> Ptr
+
 @c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "popen")
 func cPopen(cmd: str, mode: str) -> Ptr
 
 @c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fread")
 func cFread(buf: Ptr, sz: int64, cnt: int64, stream: Ptr) -> int64
+
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fwrite")
+func cFwrite(buf: Ptr, sz: int64, cnt: int64, stream: Ptr) -> int64
+
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fclose")
+func cFclose(stream: Ptr) -> int32
 
 @c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "pclose")
 func cPclose(stream: Ptr) -> int32
@@ -2623,17 +2635,33 @@ func formatShellPathForPane(rawPath: str, isWslShell: bool) -> str {
 }
 
 func copyFileBinary(srcPath: str, dstPath: str) -> bool {
-    if srcPath == "" || dstPath == "" || !file.exists(srcPath) { return false }
-    try {
-        sf = file.open(srcPath, "rb")
-        df = file.open(dstPath, "wb")
-        copied = sf.copyTo(df)
-        sf.close()
-        df.close()
-        return copied >= 0 && file.exists(dstPath)
-    } catch {
+    if srcPath == "" || dstPath == "" || !winPathExists(srcPath) { return false }
+    if platformCurrentOs() == "windows" {
+        sw = c.utf16(srcPath)
+        dw = c.utf16(dstPath)
+        return winCopyFileW(sw.ptr(), dw.ptr(), 0) != 0 && winPathExists(dstPath)
+    }
+    sf = cFopen(srcPath, "rb")
+    if sf.isNull() { return false }
+    df = cFopen(dstPath, "wb")
+    if df.isNull() {
+        cFclose(sf)
         return false
     }
+    buf = c.alloc(65536)
+    ok = true
+    while true {
+        n = cFread(buf.ptr(), 1, 65536, sf)
+        if n <= 0 { break }
+        w = cFwrite(buf.ptr(), 1, n, df)
+        if w != n {
+            ok = false
+            break
+        }
+    }
+    cFclose(sf)
+    cFclose(df)
+    return ok && file.exists(dstPath)
 }
 
 func buildTempDropTargetPath(srcPath: str, tsMs: int, idx: int, total: int) -> str {

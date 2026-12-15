@@ -734,12 +734,13 @@ test "external file/image drag-and-drop confirmation popup and /tmp staging" {
     assertTrue(win.dropConfirmOpen)
     assertEq(len(win.dropTmpPaths), 1)
     assertTrue(win.dropTmpPaths[0].contains("upterm_drop_"))
+    plannedCopy = win.dropTmpPaths[0]
     pastedTmp = app.confirmDropInWindow(win, true)
     assertFalse(win.dropConfirmOpen)
     assertTrue(pastedTmp.contains("upterm_drop_"))
-    assertTrue(file.exists(pastedTmp))
-    assertEq(file.readAll(pastedTmp), "hello dropped file payload")
-    file.remove(pastedTmp)
+    assertTrue(file.exists(plannedCopy))
+    assertEq(file.readAll(plannedCopy), "hello dropped file payload")
+    file.remove(plannedCopy)
 
     # 2. Open popup and choose original path (no temp copy)
     assertTrue(win.openDropConfirm([srcPath], false))
