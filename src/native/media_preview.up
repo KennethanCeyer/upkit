@@ -32,37 +32,37 @@ func mpWinCloseHandle(h: Ptr) -> int32
 @c.extern(lib = "winmm.dll", sym = "mciSendStringW")
 func mpWinMciSendStringW(cmd: Ptr, retBuf: Ptr, retLen: uint32, cbHwnd: Ptr) -> uint32
 
-@c.extern(lib = "libc.so.6", sym = "fopen")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fopen")
 func mpCFopen(p: str, mode: str) -> Ptr
 
-@c.extern(lib = "libc.so.6", sym = "fread")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fread")
 func mpCFread(buf: Ptr, sz: int64, cnt: int64, fp: Ptr) -> int64
 
-@c.extern(lib = "libc.so.6", sym = "fseek")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fseek")
 func mpCFseek(fp: Ptr, off: int64, whence: int32) -> int32
 
-@c.extern(lib = "libc.so.6", sym = "ftell")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "ftell")
 func mpCFtell(fp: Ptr) -> int64
 
-@c.extern(lib = "libc.so.6", sym = "fclose")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fclose")
 func mpCFclose(fp: Ptr) -> int32
 
-@c.extern(lib = "libc.so.6", sym = "popen")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "popen")
 func mpCPopen(cmd: str, mode: str) -> Ptr
 
-@c.extern(lib = "libc.so.6", sym = "pclose")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "pclose")
 func mpCPclose(fp: Ptr) -> int32
 
-@c.extern(lib = "libc.so.6", sym = "rename")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "rename")
 func mpCRename(oldPath: str, newPath: str) -> int32
 
-@c.extern(lib = "libpthread.so.0|libc.so.6", sym = "pthread_detach")
+@c.extern(lib = "libpthread.so.0|libc.so.6|/usr/lib/libSystem.B.dylib", sym = "pthread_detach")
 func mpCPthreadDetach(tid: int64) -> int32
 
 @c.extern(lib = "libglib-2.0.so.0", sym = "g_idle_add")
 func mpLxPostWakeIdle(fn: Ptr, data: Ptr) -> uint32
 
-@c.extern(lib = "libc.so.6", sym = "kill")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "kill")
 func mpCKill(pid: int32, sig: int32) -> int32
 
 # === Kind Classification & Extension Trimming ===

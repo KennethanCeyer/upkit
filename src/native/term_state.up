@@ -44,19 +44,19 @@ func winPostWakeMsg(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int32
 @c.extern(lib = "libglib-2.0.so.0", sym = "g_idle_add")
 func lxPostWakeIdle(fn: Ptr, data: Ptr) -> uint32
 
-@c.extern(lib = "libc.so.6", sym = "popen")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "popen")
 func cPopen(cmd: str, mode: str) -> Ptr
 
-@c.extern(lib = "libc.so.6", sym = "fread")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fread")
 func cFread(buf: Ptr, sz: int64, cnt: int64, stream: Ptr) -> int64
 
-@c.extern(lib = "libc.so.6", sym = "pclose")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "pclose")
 func cPclose(stream: Ptr) -> int32
 
-@c.extern(lib = "libc.so.6", sym = "rename")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "rename")
 func cRename(oldPath: str, newPath: str) -> int32
 
-@c.extern(lib = "libpthread.so.0|libc.so.6", sym = "pthread_detach")
+@c.extern(lib = "libpthread.so.0|libc.so.6|/usr/lib/libSystem.B.dylib", sym = "pthread_detach")
 func cPthreadDetach(tid: int64) -> int32
 
 # === Color & Unicode Helpers ===

@@ -15,53 +15,69 @@ class PosixWinsize {
     wsYpixel: uint16
 }
 
-@c.extern(lib = "libutil.so.1|libc.so.6", sym = "forkpty")
+@c.struct
+class PosixPollFd {
+    fd: int32
+    events: int16
+    revents: int16
+}
+
+@c.extern(lib = "libutil.so.1|libc.so.6|/usr/lib/libSystem.B.dylib", sym = "forkpty")
 func lxForkpty(amaster: Ptr, name: Ptr, termp: Ptr, winp: Ptr) -> int32
 
-@c.extern(lib = "libc.so.6", sym = "fcntl", variadic = true)
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fcntl", variadic = true)
 func lxFcntl2(fd: int32, cmd: int32) -> int32
 
-@c.extern(lib = "libc.so.6", sym = "fcntl", variadic = true)
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fcntl", variadic = true)
 func lxFcntl3(fd: int32, cmd: int32, arg: int32) -> int32
 
-@c.extern(lib = "libc.so.6", sym = "ioctl", variadic = true)
+@c.extern(lib = "/usr/lib/libSystem.B.dylib", sym = "__fcntl")
+func macFcntlRaw(fd: int32, cmd: int32, arg: int64) -> int32
+
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "ioctl", variadic = true)
 func lxIoctlPtr(fd: int32, req: uint64, arg: Ptr) -> int32
 
-@c.extern(lib = "libc.so.6", sym = "read")
+@c.extern(lib = "/usr/lib/libSystem.B.dylib", sym = "__ioctl")
+func macIoctlRaw(fd: int32, req: uint64, arg: Ptr) -> int32
+
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "poll")
+func lxPoll(fds: Ptr, nfds: uint32, timeoutMs: int32) -> int32
+
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "read")
 func lxRead(fd: int32, buf: Ptr, count: int64) -> int64
 
-@c.extern(lib = "libc.so.6", sym = "write")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "write")
 func lxWrite(fd: int32, buf: Ptr, count: int64) -> int64
 
-@c.extern(lib = "libc.so.6", sym = "close")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "close")
 func lxClose(fd: int32) -> int32
 
-@c.extern(lib = "libc.so.6", sym = "chdir")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "chdir")
 func lxChdir(dir: str) -> int32
 
-@c.extern(lib = "libc.so.6", sym = "setenv")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "setenv")
 func lxSetenv(k: str, v: str, ov: int32) -> int32
 
-@c.extern(lib = "libc.so.6", sym = "getenv")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "getenv")
 func lxGetenv(k: str) -> Ptr
 
-@c.extern(lib = "libc.so.6", sym = "execl", variadic = true)
-func lxExeclSh(path: str, a0: str, a1: str, a2: str, sentinel: Ptr) -> int32
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "execv")
+func lxExecv(path: str, argv: Ptr) -> int32
 
-@c.extern(lib = "libc.so.6", sym = "execl", variadic = true)
-func lxExeclDirect(path: str, a0: str, sentinel: Ptr) -> int32
-
-@c.extern(lib = "libc.so.6", sym = "_exit")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "_exit")
 func lxExit(code: int32) -> nil
 
-@c.extern(lib = "libc.so.6", sym = "kill")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "kill")
 func lxKill(pid: int32, sig: int32) -> int32
 
-@c.extern(lib = "libc.so.6", sym = "waitpid")
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "waitpid")
 func lxWaitpid(pid: int32, status: Ptr, opts: int32) -> int32
 
 @c.extern(lib = "libc.so.6", sym = "__errno_location")
 func lxErrnoLoc() -> Ptr
+
+@c.extern(lib = "/usr/lib/libSystem.B.dylib", sym = "__error")
+func macErrnoLoc() -> Ptr
 
 # === Windows ConPTY, Job Object, Process Tree, and CSRSS Error Dialog C bindings ===
 
@@ -416,11 +432,14 @@ class NativePtySlot {
 class NativePtyManager {
     slots: list<NativePtySlot>
     isWin: bool
+    isMac: bool
 
     func init() {
         this.slots = list<NativePtySlot>()
         this.slots.push(NativePtySlot())
-        this.isWin = platformCurrentOs() == "windows"
+        curOs = platformCurrentOs()
+        this.isWin = curOs == "windows"
+        this.isMac = curOs == "macos"
     }
 
     func allocSlot() -> int {
@@ -454,27 +473,51 @@ class NativePtyManager {
             if cwd != "" { lxChdir(cwd) }
             lxSetenv("TERM", "xterm-256color", 1)
             lxSetenv("COLORTERM", "truecolor", 1)
+            lxSetenv("TERM_PROGRAM", "upterm", 1)
             lxSetenv("UPTERM_SESSION", "1", 1)
             lp = lxGetenv("LANG")
             curLang = ""
             if !lp.isNull() { curLang = lp.readStr() }
             if curLang == "" || curLang == "C" || curLang == "POSIX" {
-                lxSetenv("LANG", "C.UTF-8", 1)
+                if this.isMac {
+                    lxSetenv("LANG", "en_US.UTF-8", 1)
+                } else {
+                    lxSetenv("LANG", "C.UTF-8", 1)
+                }
             }
             sh = shellCmd
-            if sh == "" { sh = "/bin/sh" }
+            if sh == "" {
+                if this.isMac { sh = "/bin/zsh" } else { sh = "/bin/sh" }
+            }
             if sh.contains(" ") {
-                lxExeclSh("/bin/sh", "sh", "-c", sh, c.null())
+                argv = c.alloc(32)
+                argv.writePtr(0, c.cstr("sh"))
+                argv.writePtr(8, c.cstr("-c"))
+                argv.writePtr(16, c.cstr(sh))
+                argv.writePtr(24, c.null())
+                lxExecv("/bin/sh", argv.ptr())
             } else {
-                lxExeclDirect(sh, sh, c.null())
+                argv = c.alloc(16)
+                argv.writePtr(0, c.cstr(sh))
+                argv.writePtr(8, c.null())
+                lxExecv(sh, argv.ptr())
             }
             lxExit(127)
         }
         mfd = mfdBox.readI32(0)
-        # F_GETFL = 3, F_SETFL = 4, O_NONBLOCK = 2048 (Linux)
-        fl = lxFcntl2(mfd, 3)
-        if fl >= 0 {
-            lxFcntl3(mfd, 4, fl | 2048)
+        # F_GETFL = 3, F_SETFL = 4, O_NONBLOCK = 2048 (Linux) / 4 (macOS)
+        if this.isMac {
+            if c.hasSym("/usr/lib/libSystem.B.dylib", "__fcntl") {
+                fl = macFcntlRaw(mfd, 3, 0)
+                if fl >= 0 {
+                    macFcntlRaw(mfd, 4, fl | 4)
+                }
+            }
+        } else {
+            fl = lxFcntl2(mfd, 3)
+            if fl >= 0 {
+                lxFcntl3(mfd, 4, fl | 2048)
+            }
         }
         s = this.slots[slotIdx]
         s.inUse = true
@@ -625,9 +668,16 @@ class NativePtyManager {
                 total += w
                 retries = 0
             } else {
-                err = lxErrnoLoc().readI32(0)
-                # EINTR = 4, EAGAIN = 11
-                if w < 0 && (err == 4 || err == 11) {
+                err = 0
+                if this.isMac {
+                    err = macErrnoLoc().readI32(0)
+                } else {
+                    err = lxErrnoLoc().readI32(0)
+                }
+                # EINTR = 4, EAGAIN = 11 (Linux) / 35 (macOS)
+                eagain = 11
+                if this.isMac { eagain = 35 }
+                if w < 0 && (err == 4 || err == eagain) {
                     retries += 1
                     if retries > 200 { break }
                     time.sleepMs(1)
@@ -663,9 +713,15 @@ class NativePtyManager {
         }
         buf = c.alloc(16384)
         bp = buf.ptr()
+        pfd = PosixPollFd()
+        pfd.fd = s.masterFd
+        pfd.events = 1
         total = 0
         for iter in range(4) {
             if total >= 16383 { break }
+            pfd.revents = 0
+            pr = lxPoll(pfd.cPtr(), 1, 0)
+            if pr <= 0 || (pfd.revents & 1) == 0 { break }
             got = lxRead(s.masterFd, bp.offset(total), 16383 - total)
             if got > 0 {
                 total += got
@@ -696,7 +752,16 @@ class NativePtyManager {
         if r2 <= 0 { r2 = 24 }
         ws.wsCol = c2
         ws.wsRow = r2
-        # TIOCSWINSZ = 0x5414 = 21524 on Linux x86-64
+        if this.isMac {
+            # TIOCSWINSZ = 0x80087467 = 2148037735 on macOS (Darwin)
+            if c.hasSym("/usr/lib/libSystem.B.dylib", "__ioctl") {
+                if macIoctlRaw(s.masterFd, 2148037735, ws.cPtr()) < 0 { return -1 }
+            } else {
+                if lxIoctlPtr(s.masterFd, 2148037735, ws.cPtr()) < 0 { return -1 }
+            }
+            return 0
+        }
+        # TIOCSWINSZ = 0x5414 = 21524 on Linux
         if lxIoctlPtr(s.masterFd, 21524, ws.cPtr()) < 0 { return -1 }
         return 0
     }

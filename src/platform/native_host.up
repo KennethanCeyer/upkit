@@ -12,6 +12,7 @@ import NativeDesktopManager from native.desktop_native
 import TermAppState from native.term_state
 import win32RunApp, win32SmokeTest, win32CaptureE2e from native.win32_gui
 import linuxWindowAvailable, linuxRunApp, linuxSmokeTest, linuxCaptureE2e from native.linux_gui
+import macWindowAvailable, macRunApp, macSmokeTest, macCaptureE2e from native.macos_gui
 
 class NativeHost {
     libPath: str
@@ -88,7 +89,8 @@ class NativeHost {
 
     func windowAvailable() -> bool {
         plat = platformCurrentOs()
-        if plat == "windows" || plat == "macos" { return true }
+        if plat == "windows" { return true }
+        if plat == "macos" { return macWindowAvailable() }
         return linuxWindowAvailable()
     }
 
@@ -143,6 +145,7 @@ class NativeHost {
     func appRun(title: str) -> int {
         plat = platformCurrentOs()
         if plat == "windows" { return win32RunApp(this.appState, title, 1120, 720) }
+        if plat == "macos" { return macRunApp(this.appState, title, 1120, 720) }
         if plat == "linux" { return linuxRunApp(this.appState, title, 1120, 720) }
         return -1
     }
@@ -150,6 +153,7 @@ class NativeHost {
     func appSmokeTest() -> int {
         plat = platformCurrentOs()
         if plat == "windows" { return win32SmokeTest(this.appState) }
+        if plat == "macos" { return macSmokeTest(this.appState) }
         if plat == "linux" { return linuxSmokeTest(this.appState) }
         return -1
     }
@@ -157,6 +161,7 @@ class NativeHost {
     func appCaptureE2e(outDir: str) -> int {
         plat = platformCurrentOs()
         if plat == "windows" { return win32CaptureE2e(this.appState, outDir) }
+        if plat == "macos" { return macCaptureE2e(this.appState, outDir) }
         if plat == "linux" { return linuxCaptureE2e(this.appState, outDir) }
         return -1
     }

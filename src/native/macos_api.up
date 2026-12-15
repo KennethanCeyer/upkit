@@ -1,0 +1,384 @@
+# upkit/src/native/macos_api.up - Pure up macOS Objective-C, AppKit, CoreFoundation, CoreGraphics, and CoreText bindings
+
+import c
+
+# === Objective-C Runtime (/usr/lib/libobjc.A.dylib) ===
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_getClass")
+func macObjcGetClass(name: str) -> Ptr
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "sel_registerName")
+func macSelRegisterName(name: str) -> Ptr
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgPtr0(obj: Ptr, sel: Ptr) -> Ptr
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgPtr1(obj: Ptr, sel: Ptr, a0: Ptr) -> Ptr
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgPtr2(obj: Ptr, sel: Ptr, a0: Ptr, a1: Ptr) -> Ptr
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgPtrStr(obj: Ptr, sel: Ptr, s: str) -> Ptr
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgPtrF64(obj: Ptr, sel: Ptr, a0: float64) -> Ptr
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgPtrNextEvent(obj: Ptr, sel: Ptr, mask: uint64, untilDate: Ptr, mode: Ptr, dequeue: int8) -> Ptr
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgVoid0(obj: Ptr, sel: Ptr) -> nil
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgVoid1(obj: Ptr, sel: Ptr, a0: Ptr) -> nil
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgVoidBool(obj: Ptr, sel: Ptr, flag: int8) -> nil
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgVoidI64(obj: Ptr, sel: Ptr, v: int64) -> nil
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgVoidU64(obj: Ptr, sel: Ptr, v: uint64) -> nil
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgVoidPtrI64(obj: Ptr, sel: Ptr, p: Ptr, idx: int64) -> nil
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgBool0(obj: Ptr, sel: Ptr) -> int8
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgBool2(obj: Ptr, sel: Ptr, a0: Ptr, a1: Ptr) -> int8
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgI64(obj: Ptr, sel: Ptr) -> int64
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgU64(obj: Ptr, sel: Ptr) -> uint64
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgU16(obj: Ptr, sel: Ptr) -> uint16
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgF64(obj: Ptr, sel: Ptr) -> float64
+
+# === CoreFoundation (/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation) ===
+
+@c.extern(lib = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", sym = "CFStringCreateWithCString")
+func macCfStrCreate(alloc: Ptr, cstr: str, encoding: uint32) -> Ptr
+
+@c.extern(lib = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", sym = "CFRelease")
+func macCfRelease(cf: Ptr) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", sym = "CFDictionaryCreateMutable")
+func macCfDictCreateMutable(alloc: Ptr, cap: int64, keyCbs: Ptr, valCbs: Ptr) -> Ptr
+
+@c.extern(lib = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", sym = "CFDictionarySetValue")
+func macCfDictSetValue(dict: Ptr, key: Ptr, val: Ptr) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", sym = "CFAttributedStringCreate")
+func macCfAttrStrCreate(alloc: Ptr, strRef: Ptr, attrs: Ptr) -> Ptr
+
+# === CoreGraphics (/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics) ===
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGColorSpaceCreateDeviceRGB")
+func macCgColorSpaceRgb() -> Ptr
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGColorSpaceRelease")
+func macCgColorSpaceRelease(cs: Ptr) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGColorCreate")
+func macCgColorCreate(cs: Ptr, comps: Ptr) -> Ptr
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGColorRelease")
+func macCgColorRelease(col: Ptr) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGBitmapContextCreate")
+func macCgBitmapCreate(data: Ptr, width: int64, height: int64, bpc: int64, bytesPerRow: int64, space: Ptr, bitmapInfo: uint32) -> Ptr
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGBitmapContextCreateImage")
+func macCgBitmapCreateImage(ctx: Ptr) -> Ptr
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGImageRelease")
+func macCgImageRelease(img: Ptr) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextRelease")
+func macCgContextRelease(ctx: Ptr) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSaveGState")
+func macCgSave(ctx: Ptr) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextRestoreGState")
+func macCgRestore(ctx: Ptr) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextScaleCTM")
+func macCgScale(ctx: Ptr, sx: float64, sy: float64) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetRGBFillColor")
+func macCgSetFillRgba(ctx: Ptr, r: float64, g: float64, b: float64, a: float64) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetRGBStrokeColor")
+func macCgSetStrokeRgba(ctx: Ptr, r: float64, g: float64, b: float64, a: float64) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetLineWidth")
+func macCgSetLineWidth(ctx: Ptr, w: float64) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetLineCap")
+func macCgSetLineCap(ctx: Ptr, cap: int32) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetLineJoin")
+func macCgSetLineJoin(ctx: Ptr, join: int32) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextBeginPath")
+func macCgBeginPath(ctx: Ptr) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextMoveToPoint")
+func macCgMoveTo(ctx: Ptr, x: float64, y: float64) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextAddLineToPoint")
+func macCgLineTo(ctx: Ptr, x: float64, y: float64) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextAddArc")
+func macCgAddArc(ctx: Ptr, x: float64, y: float64, r: float64, a0: float64, a1: float64, cw: int32) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextClosePath")
+func macCgClosePath(ctx: Ptr) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextFillPath")
+func macCgFillPath(ctx: Ptr) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextStrokePath")
+func macCgStrokePath(ctx: Ptr) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextClip")
+func macCgClip(ctx: Ptr) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetTextPosition")
+func macCgSetTextPos(ctx: Ptr, x: float64, y: float64) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetShouldAntialias")
+func macCgSetAntialias(ctx: Ptr, flag: int8) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetAllowsFontSmoothing")
+func macCgSetAllowsFontSmooth(ctx: Ptr, flag: int8) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetShouldSmoothFonts")
+func macCgSetShouldSmoothFonts(ctx: Ptr, flag: int8) -> nil
+
+# === CoreText (/System/Library/Frameworks/CoreText.framework/CoreText) ===
+
+@c.extern(lib = "/System/Library/Frameworks/CoreText.framework/CoreText", sym = "CTFontCreateWithName")
+func macCtFontCreate(nameCf: Ptr, size: float64, matrix: Ptr) -> Ptr
+
+@c.extern(lib = "/System/Library/Frameworks/CoreText.framework/CoreText", sym = "CTLineCreateWithAttributedString")
+func macCtLineCreate(attrStr: Ptr) -> Ptr
+
+@c.extern(lib = "/System/Library/Frameworks/CoreText.framework/CoreText", sym = "CTLineDraw")
+func macCtLineDraw(line: Ptr, ctx: Ptr) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreText.framework/CoreText", sym = "CTLineGetTypographicBounds")
+func macCtLineBounds(line: Ptr, asc: Ptr, desc: Ptr, lead: Ptr) -> float64
+
+# === High-level ABI-safe Helpers (Zero Struct-by-Value Across FFI) ===
+
+func macLoadFrameworks() -> bool {
+    okF = c.hasLib("/System/Library/Frameworks/Foundation.framework/Foundation")
+    okA = c.hasLib("/System/Library/Frameworks/AppKit.framework/AppKit")
+    okG = c.hasLib("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    okT = c.hasLib("/System/Library/Frameworks/CoreText.framework/CoreText")
+    c.hasLib("/System/Library/Frameworks/QuartzCore.framework/QuartzCore")
+    return okF && okA && okG && okT
+}
+
+func macCls(name: str) -> Ptr {
+    return macObjcGetClass(name)
+}
+
+func macSel(name: str) -> Ptr {
+    return macSelRegisterName(name)
+}
+
+func macNsStr(s: str) -> Ptr {
+    cls = macCls("NSString")
+    if cls.isNull() { return c.null() }
+    return macMsgPtrStr(cls, macSel("stringWithUTF8String:"), s)
+}
+
+func macStrFromNs(nsStr: Ptr) -> str {
+    if nsStr.isNull() { return "" }
+    p = macMsgPtr0(nsStr, macSel("UTF8String"))
+    if p.isNull() { return "" }
+    return p.readStr()
+}
+
+func macCfStr(s: str) -> Ptr {
+    # kCFStringEncodingUTF8 = 0x08000100 = 134217984
+    return macCfStrCreate(c.null(), s, 134217984)
+}
+
+func macResolveCtAttrKey(symName: str, fallback: str) -> Ptr {
+    if c.hasSym("/System/Library/Frameworks/CoreText.framework/CoreText", symName) {
+        addr = c.resolve("/System/Library/Frameworks/CoreText.framework/CoreText", symName)
+        if !addr.isNull() {
+            v = addr.readPtr(0)
+            if !v.isNull() { return v }
+        }
+    }
+    return macCfStr(fallback)
+}
+
+func macResolveCfCallbacks(symName: str) -> Ptr {
+    if c.hasSym("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", symName) {
+        return c.resolve("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", symName)
+    }
+    return c.null()
+}
+
+func macInvokeWindowInit(winAlloc: Ptr, x: float, y: float, w: float, h: float, styleMask: int, backing: int, deferFlag: int) -> Ptr {
+    if winAlloc.isNull() { return c.null() }
+    sel = macSel("initWithContentRect:styleMask:backing:defer:")
+    sig = macMsgPtr1(winAlloc, macSel("methodSignatureForSelector:"), sel)
+    if sig.isNull() { return c.null() }
+    inv = macMsgPtr1(macCls("NSInvocation"), macSel("invocationWithMethodSignature:"), sig)
+    if inv.isNull() { return c.null() }
+    macMsgVoid1(inv, macSel("setTarget:"), winAlloc)
+    macMsgVoid1(inv, macSel("setSelector:"), sel)
+
+    rect = c.alloc(32)
+    rect.writeF64(0, x)
+    rect.writeF64(8, y)
+    rect.writeF64(16, w)
+    rect.writeF64(24, h)
+    maskBox = c.alloc(8)
+    maskBox.writeU64(0, styleMask)
+    backBox = c.alloc(8)
+    backBox.writeU64(0, backing)
+    defBox = c.alloc(8)
+    defBox.writeU8(0, deferFlag)
+
+    macMsgVoidPtrI64(inv, macSel("setArgument:atIndex:"), rect.ptr(), 2)
+    macMsgVoidPtrI64(inv, macSel("setArgument:atIndex:"), maskBox.ptr(), 3)
+    macMsgVoidPtrI64(inv, macSel("setArgument:atIndex:"), backBox.ptr(), 4)
+    macMsgVoidPtrI64(inv, macSel("setArgument:atIndex:"), defBox.ptr(), 5)
+    macMsgVoid0(inv, macSel("invoke"))
+
+    retBox = c.alloc(8)
+    macMsgVoid1(inv, macSel("getReturnValue:"), retBox.ptr())
+    return retBox.readPtr(0)
+}
+
+func macInvokeGetRect(obj: Ptr, selName: str, outBuf: Ptr) -> bool {
+    if obj.isNull() || outBuf.isNull() { return false }
+    sel = macSel(selName)
+    sig = macMsgPtr1(obj, macSel("methodSignatureForSelector:"), sel)
+    if sig.isNull() { return false }
+    inv = macMsgPtr1(macCls("NSInvocation"), macSel("invocationWithMethodSignature:"), sig)
+    if inv.isNull() { return false }
+    macMsgVoid1(inv, macSel("setTarget:"), obj)
+    macMsgVoid1(inv, macSel("setSelector:"), sel)
+    macMsgVoid0(inv, macSel("invoke"))
+    macMsgVoid1(inv, macSel("getReturnValue:"), outBuf)
+    return true
+}
+
+func macInvokeGetPoint(obj: Ptr, selName: str, outBuf: Ptr) -> bool {
+    return macInvokeGetRect(obj, selName, outBuf)
+}
+
+func macInvokeGetF64(obj: Ptr, selName: str, fallback: float) -> float {
+    if obj.isNull() { return fallback }
+    sel = macSel(selName)
+    sig = macMsgPtr1(obj, macSel("methodSignatureForSelector:"), sel)
+    if sig.isNull() { return fallback }
+    inv = macMsgPtr1(macCls("NSInvocation"), macSel("invocationWithMethodSignature:"), sig)
+    if inv.isNull() { return fallback }
+    macMsgVoid1(inv, macSel("setTarget:"), obj)
+    macMsgVoid1(inv, macSel("setSelector:"), sel)
+    macMsgVoid0(inv, macSel("invoke"))
+    box = c.alloc(8)
+    box.writeF64(0, fallback)
+    macMsgVoid1(inv, macSel("getReturnValue:"), box.ptr())
+    return box.readF64(0)
+}
+
+func macSetHexFill(cg: Ptr, hex: int, alpha: float) -> nil {
+    r = float((hex >> 16) & 255) / 255.0
+    g = float((hex >> 8) & 255) / 255.0
+    b = float(hex & 255) / 255.0
+    macCgSetFillRgba(cg, r, g, b, alpha)
+}
+
+func macSetHexStroke(cg: Ptr, hex: int, alpha: float) -> nil {
+    r = float((hex >> 16) & 255) / 255.0
+    g = float((hex >> 8) & 255) / 255.0
+    b = float(hex & 255) / 255.0
+    macCgSetStrokeRgba(cg, r, g, b, alpha)
+}
+
+func macPathRectTopDown(cg: Ptr, winH: float, x: float, y: float, w: float, h: float) -> nil {
+    yTop = winH - y
+    yBot = winH - (y + h)
+    macCgBeginPath(cg)
+    macCgMoveTo(cg, x, yBot)
+    macCgLineTo(cg, x + w, yBot)
+    macCgLineTo(cg, x + w, yTop)
+    macCgLineTo(cg, x, yTop)
+    macCgClosePath(cg)
+}
+
+func macFillRectTd(cg: Ptr, winH: float, x: float, y: float, w: float, h: float) -> nil {
+    if w <= 0.0 || h <= 0.0 { return }
+    macPathRectTopDown(cg, winH, x, y, w, h)
+    macCgFillPath(cg)
+}
+
+func macStrokeRectTd(cg: Ptr, winH: float, x: float, y: float, w: float, h: float) -> nil {
+    if w <= 0.0 || h <= 0.0 { return }
+    macPathRectTopDown(cg, winH, x + 0.5, y + 0.5, w - 1.0, h - 1.0)
+    macCgStrokePath(cg)
+}
+
+func macFillRoundRectTd(cg: Ptr, winH: float, x: float, y: float, w: float, h: float, rad: float) -> nil {
+    if w <= 0.0 || h <= 0.0 { return }
+    r = rad
+    if r > w * 0.5 { r = w * 0.5 }
+    if r > h * 0.5 { r = h * 0.5 }
+    if r <= 0.5 {
+        macFillRectTd(cg, winH, x, y, w, h)
+        return
+    }
+    pi = 3.141592653589793
+    halfPi = pi * 0.5
+    yTop = winH - y
+    yBot = winH - (y + h)
+    macCgBeginPath(cg)
+    macCgMoveTo(cg, x + r, yBot)
+    macCgLineTo(cg, x + w - r, yBot)
+    macCgAddArc(cg, x + w - r, yBot + r, r, 0.0 - halfPi, 0.0, 0)
+    macCgLineTo(cg, x + w, yTop - r)
+    macCgAddArc(cg, x + w - r, yTop - r, r, 0.0, halfPi, 0)
+    macCgLineTo(cg, x + r, yTop)
+    macCgAddArc(cg, x + r, yTop - r, r, halfPi, pi, 0)
+    macCgLineTo(cg, x, yBot + r)
+    macCgAddArc(cg, x + r, yBot + r, r, pi, pi + halfPi, 0)
+    macCgClosePath(cg)
+    macCgFillPath(cg)
+}
+
+func macClipboardGet() -> str {
+    pb = macMsgPtr0(macCls("NSPasteboard"), macSel("generalPasteboard"))
+    if pb.isNull() { return "" }
+    nsType = macNsStr("public.utf8-plain-text")
+    nsVal = macMsgPtr1(pb, macSel("stringForType:"), nsType)
+    return macStrFromNs(nsVal)
+}
+
+func macClipboardSet(text: str) -> nil {
+    pb = macMsgPtr0(macCls("NSPasteboard"), macSel("generalPasteboard"))
+    if pb.isNull() { return }
+    macMsgI64(pb, macSel("clearContents"))
+    nsType = macNsStr("public.utf8-plain-text")
+    macMsgBool2(pb, macSel("setString:forType:"), macNsStr(text), nsType)
+}
