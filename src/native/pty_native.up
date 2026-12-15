@@ -158,7 +158,7 @@ class WinProcessEntry32 {
     th32ParentProcessID: uint32
     pcPriClassBase: int32
     dwFlags: uint32
-    szExeFile: array[uint8|260]
+    szExeFile: Array[uint8|260]
 }
 
 @c.extern(lib = "kernel32.dll", sym = "CreatePseudoConsole")
@@ -338,7 +338,7 @@ func winCountProcsByName(exeName: str) -> int {
 
 func winKillProcessTree(rootPid: int) -> nil {
     if rootPid <= 0 { return }
-    pids = list<int>()
+    pids = List<int>()
     pids.push(rootPid)
     snap = winCreateSnap(2, 0)
     if snap.isNull() || snap.addr() == -1 { return }
@@ -430,12 +430,12 @@ class NativePtySlot {
 }
 
 class NativePtyManager {
-    slots: list<NativePtySlot>
+    slots: List<NativePtySlot>
     isWin: bool
     isMac: bool
 
     func init() {
-        this.slots = list<NativePtySlot>()
+        this.slots = List<NativePtySlot>()
         this.slots.push(NativePtySlot())
         curOs = platformCurrentOs()
         this.isWin = curOs == "windows"

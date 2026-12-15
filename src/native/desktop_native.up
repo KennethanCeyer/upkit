@@ -353,14 +353,14 @@ textview, textview text { background-color: #ffffff; color: #18181b; font-family
 
 class NativeDesktopManager {
     winIconFile: str
-    items: list<DeskItem>
-    trays: list<TraySlot>
+    items: List<DeskItem>
+    trays: List<TraySlot>
     isLinux: bool
 
     func init() {
         this.winIconFile = ""
-        this.items = list<DeskItem>()
-        this.trays = list<TraySlot>()
+        this.items = List<DeskItem>()
+        this.trays = List<TraySlot>()
         this.trays.push(TraySlot())
         this.isLinux = platformCurrentOs() == "linux"
     }

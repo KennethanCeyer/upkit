@@ -60,7 +60,7 @@ class WinPaintStruct {
     rcBottom: int32
     fRestore: int32
     fIncUpdate: int32
-    rgbReserved: array[uint8|32]
+    rgbReserved: Array[uint8|32]
 }
 
 @c.struct
@@ -462,6 +462,15 @@ func rgbToArgb(rgb: int, alpha: int) -> int {
 
 @c.extern(lib = "shell32.dll", sym = "ShellExecuteW")
 func wShellExecuteW(hwnd: Ptr, op: Ptr, file: Ptr, params: Ptr, dir: Ptr, show: int32) -> Ptr
+
+@c.extern(lib = "shell32.dll", sym = "DragAcceptFiles")
+func wDragAcceptFiles(hwnd: Ptr, accept: int32) -> nil
+
+@c.extern(lib = "shell32.dll", sym = "DragQueryFileW")
+func wDragQueryFileW(hDrop: Ptr, iFile: uint32, lpszFile: Ptr, cch: uint32) -> uint32
+
+@c.extern(lib = "shell32.dll", sym = "DragFinish")
+func wDragFinish(hDrop: Ptr) -> nil
 
 # === Fast GDI DC_BRUSH + Focus/Minimized Checks + Blocking Pipe Read ===
 

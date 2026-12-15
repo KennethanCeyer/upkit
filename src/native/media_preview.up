@@ -222,11 +222,11 @@ func formatDurationSec(sec: int) -> str {
 
 class BinaryFileSample {
     fileSize: int
-    bytes: list<int>
+    bytes: List<int>
 
     func init() {
         this.fileSize = 0
-        this.bytes = list<int>()
+        this.bytes = List<int>()
     }
 }
 
@@ -269,22 +269,22 @@ func readFileHeadBinary(filePath: str, maxBytes: int) -> BinaryFileSample {
     return out
 }
 
-func u16Le(bs: list<int>, off: int) -> int {
+func u16Le(bs: List<int>, off: int) -> int {
     if off < 0 || off + 1 >= len(bs) { return 0 }
     return bs[off] | (bs[off + 1] << 8)
 }
 
-func u32Le(bs: list<int>, off: int) -> int {
+func u32Le(bs: List<int>, off: int) -> int {
     if off < 0 || off + 3 >= len(bs) { return 0 }
     return bs[off] | (bs[off + 1] << 8) | (bs[off + 2] << 16) | (bs[off + 3] << 24)
 }
 
-func u32Be(bs: list<int>, off: int) -> int {
+func u32Be(bs: List<int>, off: int) -> int {
     if off < 0 || off + 3 >= len(bs) { return 0 }
     return (bs[off] << 24) | (bs[off + 1] << 16) | (bs[off + 2] << 8) | bs[off + 3]
 }
 
-func bytesMatchAscii(bs: list<int>, off: int, tag: str) -> bool {
+func bytesMatchAscii(bs: List<int>, off: int, tag: str) -> bool {
     tlen = len(tag)
     if off < 0 || off + tlen > len(bs) { return false }
     for i in range(tlen) {
@@ -293,7 +293,7 @@ func bytesMatchAscii(bs: list<int>, off: int, tag: str) -> bool {
     return true
 }
 
-func bytesSliceAscii(bs: list<int>, off: int, n: int) -> str {
+func bytesSliceAscii(bs: List<int>, off: int, n: int) -> str {
     sb = StrBuf()
     lim = min(len(bs), off + n)
     for i in range(off, lim) {
@@ -316,8 +316,8 @@ class MediaPreviewInfo {
     thumbPath: str
     durationSec: int
     pageCount: int
-    lines: list<str>
-    waveform: list<int>
+    lines: List<str>
+    waveform: List<int>
     totalItems: int
 
     func init(kind: str, filePath: str) {
@@ -330,8 +330,8 @@ class MediaPreviewInfo {
         this.thumbPath = ""
         this.durationSec = 0
         this.pageCount = 0
-        this.lines = list<str>()
-        this.waveform = list<int>()
+        this.lines = List<str>()
+        this.waveform = List<int>()
         this.totalItems = 0
     }
 }
@@ -413,8 +413,8 @@ func mpEnsureAsyncThumb(mode: int, srcPath: str, ext: str) -> str {
 
 # === Audio Inspector (WAV, FLAC, MP3, OGG, M4A) ===
 
-func buildWaveformBars(bs: list<int>, dataOff: int, isPcm16: bool, count: int) -> list<int> {
-    bars = list<int>()
+func buildWaveformBars(bs: List<int>, dataOff: int, isPcm16: bool, count: int) -> List<int> {
+    bars = List<int>()
     n = len(bs)
     if n <= dataOff + 16 {
         for i in range(count) { bars.push(20 + ((i * 37 + 13) % 55)) }
@@ -569,7 +569,7 @@ func inspectAudioFile(filePath: str) -> MediaPreviewInfo {
 
 # === Video Inspector (MP4/MOV/WEBM/MKV) ===
 
-func parseMp4Duration(bs: list<int>) -> int {
+func parseMp4Duration(bs: List<int>) -> int {
     n = len(bs)
     for i in range(4, max(4, n - 24)) {
         if bs[i] == 109 && bs[i + 1] == 118 && bs[i + 2] == 104 && bs[i + 3] == 100 {
@@ -603,7 +603,7 @@ func inspectVideoFile(filePath: str) -> MediaPreviewInfo {
 
 # === PDF Inspector (Version, Page Count, Title, Author, + Async Page 1 Render) ===
 
-func pdfExtractField(bs: list<int>, key: str) -> str {
+func pdfExtractField(bs: List<int>, key: str) -> str {
     n = len(bs)
     klen = len(key)
     for i in range(0, max(0, n - klen - 3)) {
@@ -818,13 +818,13 @@ class MediaCacheSlot {
 }
 
 class MediaPreviewCache {
-    slots: list<MediaCacheSlot>
+    slots: List<MediaCacheSlot>
     tick: int
     hits: int
     misses: int
 
     func init() {
-        this.slots = list<MediaCacheSlot>()
+        this.slots = List<MediaCacheSlot>()
         this.tick = 0
         this.hits = 0
         this.misses = 0

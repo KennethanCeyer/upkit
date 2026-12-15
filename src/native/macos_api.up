@@ -375,6 +375,14 @@ func macClipboardGet() -> str {
     return macStrFromNs(nsVal)
 }
 
+func macClipboardGetFileUrl() -> str {
+    pb = macMsgPtr0(macCls("NSPasteboard"), macSel("generalPasteboard"))
+    if pb.isNull() { return "" }
+    nsType = macNsStr("public.file-url")
+    nsVal = macMsgPtr1(pb, macSel("stringForType:"), nsType)
+    return macStrFromNs(nsVal)
+}
+
 func macClipboardSet(text: str) -> nil {
     pb = macMsgPtr0(macCls("NSPasteboard"), macSel("generalPasteboard"))
     if pb.isNull() { return }

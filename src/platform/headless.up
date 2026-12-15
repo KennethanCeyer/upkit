@@ -12,8 +12,8 @@ class HeadlessDriver {
     shortcuts: ShortcutRegistry
     activeThemeId: str
     root: UiNode?
-    eventLog: list<str>
-    lastPatches: list<UiPatch>
+    eventLog: List<str>
+    lastPatches: List<UiPatch>
 
     func init(platformName: str) {
         this.store = StateStore()
@@ -21,8 +21,8 @@ class HeadlessDriver {
         this.shortcuts = ShortcutRegistry(platformName)
         this.activeThemeId = "mono-dark"
         this.root = nil
-        this.eventLog = list<str>()
-        this.lastPatches = list<UiPatch>()
+        this.eventLog = List<str>()
+        this.lastPatches = List<UiPatch>()
     }
 
     func mount(tree: UiNode) -> int {
@@ -30,7 +30,7 @@ class HeadlessDriver {
             prev = expect(this.root, "prev root")
             this.lastPatches = uiDiffTrees(prev, tree)
         } else {
-            this.lastPatches = list<UiPatch>()
+            this.lastPatches = List<UiPatch>()
         }
         this.root = tree
         return len(this.lastPatches)
@@ -91,8 +91,8 @@ class HeadlessDriver {
         return ev
     }
 
-    func queryByRole(role: str) -> list<str> {
-        out = list<str>()
+    func queryByRole(role: str) -> List<str> {
+        out = List<str>()
         if isNil(this.root) { return out }
         uiFindIdsByRole(expect(this.root, "root"), role, out)
         return out
@@ -110,7 +110,7 @@ class HeadlessDriver {
         return renderDocument(title, expect(this.root, "root"), this.currentTheme())
     }
 
-    func auditDesignCompliance() -> list<str> {
+    func auditDesignCompliance() -> List<str> {
         css = renderBaseCss(this.currentTheme())
         issues = designAuditCss(css)
         txt = this.textContent()

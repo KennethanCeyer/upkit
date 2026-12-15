@@ -53,10 +53,10 @@ func jscEscapeErrJson(raw: str) -> str {
 
 class NativeJsManager {
     available: bool
-    ctxs: list<Ptr>
+    ctxs: List<Ptr>
 
     func init() {
-        this.ctxs = list<Ptr>()
+        this.ctxs = List<Ptr>()
         this.ctxs.push(c.null())
         if platformCurrentOs() == "windows" {
             this.available = false

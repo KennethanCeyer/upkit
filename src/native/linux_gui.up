@@ -5,10 +5,10 @@ import os
 import file
 import path
 import time
-import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, detectCodeRefOnRow, saveClipboardRgbaToTempPng, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle, cPopen, cPclose from native.term_state
+import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, StagedPasteSeg, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, detectCodeRefOnRow, saveClipboardRgbaToTempPng, decodeFileUriToPath, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle, cPopen, cPclose from native.term_state
 import tokenizeCodeLine, syntaxColor from native.syntax
 import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo from native.media_preview
-import GdkRect, GdkEventKey, GdkEventButton, GdkEventMotion, GdkEventScroll, lxGtkInitCheck, lxGtkEventsPending, lxGtkMainIterDo, lxGtkMain, lxGtkMainQuit, lxGtkWindowNew, lxGtkWindowSetTitle, lxGtkWindowSetDefSize, lxGtkWindowSetDecorated, lxGtkWindowIconify, lxGtkWindowMaximize, lxGtkWindowUnmaximize, lxGtkWindowIsMaximized, lxGtkWindowBeginMove, lxGtkWindowClose, lxGtkDrawingAreaNew, lxGtkContainerAdd, lxGtkSetCanFocus, lxGtkGrabFocus, lxGtkAddEvents, lxGtkQueueDraw, lxGtkDestroy, lxGtkGetWindow, lxGtkAllocW, lxGtkAllocH, lxGtkShowAll, lxGtkImNew, lxGtkImSetWin, lxGtkImFilterKey, lxGtkImFocusIn, lxGtkImFocusOut, lxGtkImSetCursor, lxGtkImGetPreedit, lxGtkImUsePreedit, lxGdkAtomIntern, lxGtkClipboardGet, lxGtkClipboardSetText, lxGtkClipboardWaitText, lxGtkClipboardWaitImage, lxGdkKeyvalToUnicode, lxGSignalConnect, lxGObjectUnref, lxGFree, lxGTimeoutAdd, lxCairoImgSurfCreate, lxCairoCreate, lxCairoDestroy, lxCairoSurfDestroy, lxCairoSurfWritePng, lxCairoSetRgba, lxCairoRect, lxCairoFill, lxCairoStroke, lxCairoLineWidth, lxCairoLineCap, lxCairoLineJoin, lxCairoMoveTo, lxCairoLineTo, lxCairoNewPath, lxCairoClosePath, lxCairoArc, lxCairoSave, lxCairoRestore, lxCairoClip, lxCairoScale, lxCairoTranslate, lxCairoPaint, lxCairoSelectFont, lxCairoFontSize, lxCairoShowText, lxPangoCreateLayout, lxPangoShowLayout, lxPangoSetText, lxPangoSetFontDesc, lxPangoFontFromStr, lxPangoFontFree, lxPangoGetPixelSize, lxPixbufFromFile, lxPixbufWidth, lxPixbufHeight, lxPixbufRowstride, lxPixbufNChannels, lxPixbufHasAlpha, lxPixbufPixels, lxGdkCairoSetPixbuf, lxGUnixFdAdd, lxGSourceRemove, lxGIdleAdd, lxGtkWindowIsActive, lxCairoSetHex from native.linux_api
+import GdkRect, GdkEventKey, GdkEventButton, GdkEventMotion, GdkEventScroll, lxGtkInitCheck, lxGtkEventsPending, lxGtkMainIterDo, lxGtkMain, lxGtkMainQuit, lxGtkWindowNew, lxGtkWindowSetTitle, lxGtkWindowSetDefSize, lxGtkWindowSetDecorated, lxGtkWindowIconify, lxGtkWindowMaximize, lxGtkWindowUnmaximize, lxGtkWindowIsMaximized, lxGtkWindowBeginMove, lxGtkWindowClose, lxGtkDrawingAreaNew, lxGtkContainerAdd, lxGtkSetCanFocus, lxGtkGrabFocus, lxGtkAddEvents, lxGtkQueueDraw, lxGtkDestroy, lxGtkGetWindow, lxGtkAllocW, lxGtkAllocH, lxGtkShowAll, lxGtkImNew, lxGtkImSetWin, lxGtkImFilterKey, lxGtkImFocusIn, lxGtkImFocusOut, lxGtkImSetCursor, lxGtkImGetPreedit, lxGtkImUsePreedit, lxGdkAtomIntern, lxGtkClipboardGet, lxGtkClipboardSetText, lxGtkClipboardWaitText, lxGtkClipboardWaitImage, lxGtkDragDestSet, lxGtkDragDestAddUriTargets, lxGtkDragDestAddImageTargets, lxGtkSelectionGetUris, lxGtkSelectionGetPixbuf, lxGtkDragFinish, lxGStrfreev, lxGdkKeyvalToUnicode, lxGSignalConnect, lxGObjectUnref, lxGFree, lxGTimeoutAdd, lxCairoImgSurfCreate, lxCairoCreate, lxCairoDestroy, lxCairoSurfDestroy, lxCairoSurfWritePng, lxCairoSetRgba, lxCairoRect, lxCairoFill, lxCairoStroke, lxCairoLineWidth, lxCairoLineCap, lxCairoLineJoin, lxCairoMoveTo, lxCairoLineTo, lxCairoNewPath, lxCairoClosePath, lxCairoArc, lxCairoSave, lxCairoRestore, lxCairoClip, lxCairoScale, lxCairoTranslate, lxCairoPaint, lxCairoSelectFont, lxCairoFontSize, lxCairoShowText, lxPangoCreateLayout, lxPangoShowLayout, lxPangoSetText, lxPangoSetFontDesc, lxPangoFontFromStr, lxPangoFontFree, lxPangoGetPixelSize, lxPixbufFromFile, lxPixbufWidth, lxPixbufHeight, lxPixbufRowstride, lxPixbufNChannels, lxPixbufHasAlpha, lxPixbufPixels, lxGdkCairoSetPixbuf, lxGUnixFdAdd, lxGSourceRemove, lxGIdleAdd, lxGtkWindowIsActive, lxCairoSetHex from native.linux_api
 
 class LxImgCacheEntry {
     filePath: str
@@ -36,7 +36,7 @@ class LxGuiCtx {
     pangoUiSm: Ptr
     hasPango: bool
     hasPixbuf: bool
-    imgCache: list<LxImgCacheEntry>
+    imgCache: List<LxImgCacheEntry>
     imgTick: int
     lastYtGen: int
     suspendTimerId: int
@@ -51,7 +51,7 @@ class LxGuiCtx {
         this.pangoUiSm = c.null()
         this.hasPango = c.hasLib("libpangocairo-1.0.so.0") && c.hasLib("libpango-1.0.so.0")
         this.hasPixbuf = c.hasLib("libgdk_pixbuf-2.0.so.0")
-        this.imgCache = list<LxImgCacheEntry>()
+        this.imgCache = List<LxImgCacheEntry>()
         this.imgTick = 0
         this.lastYtGen = ytThumbFetchGen()
         this.suspendTimerId = 0
@@ -361,6 +361,22 @@ func lxDrawText(ctx: LxGuiCtx, cr: Ptr, fontDesc: Ptr, text: str, x: int, y: int
     lxCairoShowText(cr, text)
 }
 
+func lxMeasureTextWidth(ctx: LxGuiCtx, cr: Ptr, fontDesc: Ptr, text: str) -> int {
+    if text == "" { return 0 }
+    if ctx.hasPango && !fontDesc.isNull() {
+        lay = lxPangoCreateLayout(cr)
+        lxPangoSetFontDesc(lay, fontDesc)
+        lxPangoSetText(lay, text, -1)
+        wBuf = c.alloc(8)
+        hBuf = c.alloc(8)
+        lxPangoGetPixelSize(lay, wBuf.ptr(), hBuf.ptr())
+        pw = wBuf.readI32(0)
+        lxGObjectUnref(lay)
+        if pw > 0 { return pw }
+    }
+    return len(text) * max(7, ctx.cellW)
+}
+
 func lxDrawProceduralCell(cr: Ptr, cp: int, x: int, y: int, cw: int, ch: int, fg: int) -> bool {
     kind = classifyProceduralGlyph(cp)
     if kind == 0 { return false }
@@ -435,6 +451,13 @@ func lxRoundedRectPath(cr: Ptr, x: float, y: float, w: float, h: float, rad: flo
     lxCairoArc(cr, x + r, y + h - r, r, pi * 0.5, pi)
     lxCairoArc(cr, x + r, y + r, r, pi, pi * 1.5)
     lxCairoClosePath(cr)
+}
+
+func lxFillRoundBox(cr: Ptr, x: int, y: int, w: int, h: int, rad: float, rgb: int) -> nil {
+    if w <= 0 || h <= 0 { return }
+    lxRoundedRectPath(cr, float(x), float(y), float(w), float(h), rad)
+    lxCairoSetHex(cr, rgb, 1.0)
+    lxCairoFill(cr)
 }
 
 func lxDrawRoundBorder(cr: Ptr, x: int, y: int, w: int, h: int, rad: float, rgb: int) -> nil {
@@ -777,7 +800,7 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
                     ix = ox + endCol * cw
                     if hasSw && endCol < len(lay.colX) { ix = lay.colX[endCol] }
                     totalW = 0
-                    chipWs = list<int>()
+                    chipWs = List<int>()
                     for k in range(len(scan.paths)) {
                         mk = scan.kinds[k]
                         ytId = scan.ytIds[k]
@@ -918,7 +941,69 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
                 }
             }
 
-            if isActPane && p.vt.showCursor && p.vt.scrollOffset == 0 && ctx.app.cursorBlinkOn {
+            if isActPane && p.hasStagedPaste() && p.vt.scrollOffset == 0 {
+                drawX = curX
+                drawY = curY
+                pillH = max(ch + 2, 20)
+                pillY = drawY - 1
+                pillBg = 0x18181B
+                pillTagBg = 0x27272A
+                pillBorder = 0x3F3F46
+                pillFg = 0xFFFFFF
+                pillMuted = 0xA1A1AA
+                if !t.isDark {
+                    pillBg = 0xF4F4F5
+                    pillTagBg = 0xE4E4E7
+                    pillBorder = 0xD4D4D8
+                    pillFg = 0x101216
+                    pillMuted = 0x52525B
+                }
+                for si in range(len(p.stagedPaste)) {
+                    seg = p.stagedPaste[si]
+                    if seg.isToken {
+                        tagStr = "#" + str(seg.tokenIdx)
+                        lblStr = seg.label
+                        tagW = lxMeasureTextWidth(ctx, cr, ctx.pangoUiSm, tagStr) + 10
+                        lblW = lxMeasureTextWidth(ctx, cr, ctx.pangoMono, lblStr)
+                        pillW = 6 + tagW + 7 + lblW + 9
+                        if drawX + pillW > p.rectX + p.rectW - 10 && drawX > ox {
+                            drawX = ox
+                            drawY += pillH + 4
+                            pillY = drawY - 1
+                        }
+                        lxFillRoundBox(cr, drawX, pillY, pillW, pillH, 6.0, pillBg)
+                        lxDrawRoundBorder(cr, drawX, pillY, pillW, pillH, 6.0, pillBorder)
+                        lxFillRoundBox(cr, drawX + 4, pillY + 3, tagW, pillH - 6, 4.0, pillTagBg)
+                        lxDrawText(ctx, cr, ctx.pangoUiSm, tagStr, drawX + 9, pillY + 3, pillMuted)
+                        lxDrawText(ctx, cr, ctx.pangoMono, lblStr, drawX + 4 + tagW + 7, drawY, pillFg)
+                        drawX += pillW + 6
+                    } else {
+                        tw = lxMeasureTextWidth(ctx, cr, ctx.pangoMono, seg.text)
+                        if drawX + tw > p.rectX + p.rectW - 10 && drawX > ox {
+                            drawX = ox
+                            drawY += pillH + 4
+                        }
+                        lxFillBox(cr, drawX, drawY, tw + 2, ch, t.termBg)
+                        lxDrawText(ctx, cr, ctx.pangoMono, seg.text, drawX, drawY, t.textPrimary)
+                        drawX += tw
+                    }
+                }
+                if p.vt.showCursor && ctx.app.cursorBlinkOn {
+                    lxFillBox(cr, drawX + 1, drawY + 1, 2, ch - 2, t.textPrimary)
+                }
+                # Compact subtle monochrome action hint pill right below (or above) staged cursor row
+                hintTxt = "Enter send   Tab expand   Backspace remove   Esc cancel"
+                hintW = lxMeasureTextWidth(ctx, cr, ctx.pangoUiSm, hintTxt) + 20
+                hintH = 24
+                hintX = clamp(curX, p.rectX + 8, max(p.rectX + 8, p.rectX + p.rectW - hintW - 8))
+                hintY = drawY + pillH + 6
+                if hintY + hintH > p.rectY + p.rectH - 6 {
+                    hintY = max(p.rectY + 6, curY - hintH - 6)
+                }
+                lxFillRoundBox(cr, hintX, hintY, hintW, hintH, 6.0, pillBg)
+                lxDrawRoundBorder(cr, hintX, hintY, hintW, hintH, 6.0, pillBorder)
+                lxDrawText(ctx, cr, ctx.pangoUiSm, hintTxt, hintX + 10, hintY + 4, pillMuted)
+            } else if isActPane && p.vt.showCursor && p.vt.scrollOffset == 0 && ctx.app.cursorBlinkOn {
                 if win.imeComposing && win.imePreedit != "" {
                     pw = len(win.imePreedit) * cw
                     lxFillBox(cr, curX, curY, pw, ch, t.bgActive)
@@ -1283,6 +1368,102 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
         }
     }
 
+    # External File / Image Drag-and-Drop Confirmation Popup
+    if win.dropConfirmOpen && len(win.dropSrcPaths) > 0 {
+        hasImgPrev = (win.dropPreviewImg != "")
+        mw = min(560, w - 40)
+        mh = 196
+        if hasImgPrev { mh = 296 }
+        mx = (w - mw) / 2
+        my = 40 + (h - 40 - mh) / 2
+        cardBg = 0x111111
+        pillBg = 0x18181B
+        bcol = 0x3F3F46
+        priBg = 0xFFFFFF
+        priFg = 0x000000
+        if !t.isDark {
+            cardBg = 0xFFFFFF
+            pillBg = 0xF4F4F5
+            bcol = 0xD4D4D8
+            priBg = 0x101216
+            priFg = 0xFFFFFF
+        }
+        lxFillRoundBox(cr, mx, my, mw, mh, 10.0, cardBg)
+        lxDrawRoundBorder(cr, mx, my, mw, mh, 10.0, bcol)
+        nDrop = len(win.dropSrcPaths)
+        titleStr = "Drop File"
+        if nDrop > 1 { titleStr = "Drop " + str(nDrop) + " Files" }
+        else if hasImgPrev { titleStr = "Drop Image" }
+        lxDrawText(ctx, cr, ctx.pangoMonoBold, titleStr, mx + 20, my + 16, t.textPrimary)
+        if win.dropSummarySize != "" {
+            szW = lxMeasureTextWidth(ctx, cr, ctx.pangoUiSm, win.dropSummarySize)
+            lxDrawText(ctx, cr, ctx.pangoUiSm, win.dropSummarySize, mx + mw - 20 - szW, my + 18, t.textSecondary)
+        }
+        lxDrawLine(cr, mx + 1, my + 44, mx + mw - 1, my + 44, bcol, 1.0)
+        cy = my + 56
+        if hasImgPrev {
+            entD = ctx.loadCachedPixbuf(win.dropPreviewImg)
+            if !isNil(entD) {
+                ed = expect(entD, "img")
+                lxFillRoundBox(cr, mx + 20, cy, mw - 40, 88, 6.0, pillBg)
+                lxDrawRoundBorder(cr, mx + 20, cy, mw - 40, 88, 6.0, bcol)
+                lxDrawPixbufFit(cr, ed.pixbuf, ed.width, ed.height, mx + 26, cy + 6, mw - 52, 76, t.isDark)
+            }
+            cy += 100
+        }
+        srcLabel = path.base(win.dropSrcPaths[0])
+        if nDrop > 1 { srcLabel = srcLabel + " (+" + str(nDrop - 1) + " more)" }
+        dstLabel = win.dropTmpPaths[0]
+        if len(dstLabel) > 62 { dstLabel = "..." + dstLabel.readN(len(dstLabel) - 59, 59).toStr() }
+        lxDrawText(ctx, cr, ctx.pangoUiSm, "Copy to temp path and paste into terminal?", mx + 20, cy, t.textPrimary)
+        cy += 24
+        lxFillRoundBox(cr, mx + 20, cy, mw - 40, 28, 6.0, pillBg)
+        lxDrawRoundBorder(cr, mx + 20, cy, mw - 40, 28, 6.0, bcol)
+        lxDrawText(ctx, cr, ctx.pangoMono, dstLabel, mx + 30, cy + 6, t.textSecondary)
+        btnY = my + mh - 46
+        b0X = mx + 20
+        b0W = 224
+        b1X = b0X + b0W + 10
+        b1W = 148
+        b2X = mx + mw - 20 - 96
+        b2W = 96
+        b0Lbl = "Copy to /tmp & Paste  [Enter]"
+        b1Lbl = "Original Path  [O]"
+        b2Lbl = "Cancel  [Esc]"
+        b0Tx = b0X + max(8, (b0W - lxMeasureTextWidth(ctx, cr, ctx.pangoUiSm, b0Lbl)) / 2)
+        b1Tx = b1X + max(8, (b1W - lxMeasureTextWidth(ctx, cr, ctx.pangoUiSm, b1Lbl)) / 2)
+        b2Tx = b2X + max(6, (b2W - lxMeasureTextWidth(ctx, cr, ctx.pangoUiSm, b2Lbl)) / 2)
+        # Button 0: Copy to /tmp & Paste (Enter)
+        if win.dropSelectedBtn == 0 {
+            lxFillRoundBox(cr, b0X, btnY, b0W, 30, 6.0, priBg)
+            lxDrawText(ctx, cr, ctx.pangoUiSm, b0Lbl, b0Tx, btnY + 7, priFg)
+        } else {
+            lxFillRoundBox(cr, b0X, btnY, b0W, 30, 6.0, pillBg)
+            lxDrawRoundBorder(cr, b0X, btnY, b0W, 30, 6.0, bcol)
+            lxDrawText(ctx, cr, ctx.pangoUiSm, b0Lbl, b0Tx, btnY + 7, t.textPrimary)
+        }
+        # Button 1: Original Path (O) - shown when source file exists outside temp
+        if !win.dropAlreadyStaged {
+            if win.dropSelectedBtn == 1 {
+                lxFillRoundBox(cr, b1X, btnY, b1W, 30, 6.0, priBg)
+                lxDrawText(ctx, cr, ctx.pangoUiSm, b1Lbl, b1Tx, btnY + 7, priFg)
+            } else {
+                lxFillRoundBox(cr, b1X, btnY, b1W, 30, 6.0, pillBg)
+                lxDrawRoundBorder(cr, b1X, btnY, b1W, 30, 6.0, bcol)
+                lxDrawText(ctx, cr, ctx.pangoUiSm, b1Lbl, b1Tx, btnY + 7, t.textPrimary)
+            }
+        }
+        # Button 2: Cancel (Esc)
+        if win.dropSelectedBtn == 2 {
+            lxFillRoundBox(cr, b2X, btnY, b2W, 30, 6.0, priBg)
+            lxDrawText(ctx, cr, ctx.pangoUiSm, b2Lbl, b2Tx, btnY + 7, priFg)
+        } else {
+            lxFillRoundBox(cr, b2X, btnY, b2W, 30, 6.0, pillBg)
+            lxDrawRoundBorder(cr, b2X, btnY, b2W, 30, 6.0, bcol)
+            lxDrawText(ctx, cr, ctx.pangoUiSm, b2Lbl, b2Tx, btnY + 7, t.textSecondary)
+        }
+    }
+
     # Universal Lightbox Overlay
     if win.lightboxOpen && (win.lightboxPath != "" || win.lightboxYtId != "") {
         lxFillBox(cr, 24, 52, w - 48, h - 76, t.bgCanvas)
@@ -1360,11 +1541,7 @@ func lxClipboardCopy(text: str) -> nil {
     if !cb.isNull() { lxGtkClipboardSetText(cb, text, -1) }
 }
 
-func lxClipboardReadImageToPng() -> str {
-    atom = lxGdkAtomIntern("CLIPBOARD", 0)
-    cb = lxGtkClipboardGet(atom)
-    if cb.isNull() { return "" }
-    pb = lxGtkClipboardWaitImage(cb)
+func lxSavePixbufToTempPng(pb: Ptr) -> str {
     if pb.isNull() { return "" }
     iw = lxPixbufWidth(pb)
     ih = lxPixbufHeight(pb)
@@ -1391,6 +1568,16 @@ func lxClipboardReadImageToPng() -> str {
         }
         outPath = saveClipboardRgbaToTempPng(rgba, iw, ih, false)
     }
+    return outPath
+}
+
+func lxClipboardReadImageToPng() -> str {
+    atom = lxGdkAtomIntern("CLIPBOARD", 0)
+    cb = lxGtkClipboardGet(atom)
+    if cb.isNull() { return "" }
+    pb = lxGtkClipboardWaitImage(cb)
+    if pb.isNull() { return "" }
+    outPath = lxSavePixbufToTempPng(pb)
     lxGObjectUnref(pb)
     return outPath
 }
@@ -1561,6 +1748,43 @@ func lxOnButton(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         lxGtkQueueDraw(widget)
         return 1
     }
+    if win.dropConfirmOpen {
+        hasImgPrev = (win.dropPreviewImg != "")
+        mw = min(560, win.winW - 40)
+        mh = 196
+        if hasImgPrev { mh = 296 }
+        mx0 = (win.winW - mw) / 2
+        my0 = 40 + (win.winH - 40 - mh) / 2
+        btnY = my0 + mh - 46
+        b0X = mx0 + 20
+        b0W = 224
+        b1X = b0X + b0W + 10
+        b1W = 148
+        b2X = mx0 + mw - 20 - 96
+        b2W = 96
+        if my >= btnY && my <= btnY + 30 {
+            if mx >= b0X && mx <= b0X + b0W {
+                _ = ctx.app.confirmDropInWindow(win, true)
+                lxGtkQueueDraw(widget)
+                return 1
+            }
+            if !win.dropAlreadyStaged && mx >= b1X && mx <= b1X + b1W {
+                _ = ctx.app.confirmDropInWindow(win, false)
+                lxGtkQueueDraw(widget)
+                return 1
+            }
+            if mx >= b2X && mx <= b2X + b2W {
+                win.cancelDropConfirm()
+                lxGtkQueueDraw(widget)
+                return 1
+            }
+        }
+        if mx < mx0 || mx > mx0 + mw || my < my0 || my > my0 + mh {
+            win.cancelDropConfirm()
+            lxGtkQueueDraw(widget)
+        }
+        return 1
+    }
     if win.shellMenuOpen {
         idx = (my - 73) / 32
         if idx >= 0 && idx < len(ctx.app.shells) {
@@ -1670,9 +1894,8 @@ func lxOnButton(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
             } else {
                 txt = lxClipboardPaste()
                 if txt != "" && p3.sid > 0 {
-                    ctx.app.recordClipHistory(txt)
-                    if p3.vt.bracketedPaste { ctx.app.pty.write(p3.sid, "\x1b[200~" + txt + "\x1b[201~") }
-                    else { ctx.app.pty.write(p3.sid, txt) }
+                    _ = ctx.app.pasteTextToPane(p3, txt)
+                    lxGtkQueueDraw(widget)
                 }
             }
         }
@@ -1885,6 +2108,38 @@ func lxOnKey(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         lxGtkQueueDraw(widget)
         return 1
     }
+    if win.dropConfirmOpen {
+        if kv == 65307 {
+            win.cancelDropConfirm()
+            lxGtkQueueDraw(widget)
+            return 1
+        }
+        if kv == 65293 {
+            if win.dropSelectedBtn == 2 { win.cancelDropConfirm() }
+            else if win.dropSelectedBtn == 1 && !win.dropAlreadyStaged { _ = ctx.app.confirmDropInWindow(win, false) }
+            else { _ = ctx.app.confirmDropInWindow(win, true) }
+            lxGtkQueueDraw(widget)
+            return 1
+        }
+        if !win.dropAlreadyStaged && (kv == 111 || kv == 79) {
+            _ = ctx.app.confirmDropInWindow(win, false)
+            lxGtkQueueDraw(widget)
+            return 1
+        }
+        if kv == 65289 || kv == 65363 {
+            win.dropSelectedBtn = (win.dropSelectedBtn + 1) % 3
+            if win.dropAlreadyStaged && win.dropSelectedBtn == 1 { win.dropSelectedBtn = 2 }
+            lxGtkQueueDraw(widget)
+            return 1
+        }
+        if kv == 65361 {
+            win.dropSelectedBtn = (win.dropSelectedBtn + 2) % 3
+            if win.dropAlreadyStaged && win.dropSelectedBtn == 1 { win.dropSelectedBtn = 0 }
+            lxGtkQueueDraw(widget)
+            return 1
+        }
+        return 1
+    }
     if win.clipHistOpen {
         nItems = min(8, len(ctx.app.clipHistory))
         if kv == 65307 { win.clipHistOpen = false; lxGtkQueueDraw(widget); return 1 }
@@ -1895,8 +2150,7 @@ func lxOnKey(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
             txt = ctx.app.clipHistory[win.clipHistSel].text
             win.clipHistOpen = false
             if p.sid > 0 && txt != "" {
-                if p.vt.bracketedPaste { ctx.app.pty.write(p.sid, "\x1b[200~" + txt + "\x1b[201~") }
-                else { ctx.app.pty.write(p.sid, txt) }
+                _ = ctx.app.pasteTextToPane(p, txt)
             }
             lxGtkQueueDraw(widget)
             return 1
@@ -1984,10 +2238,8 @@ func lxOnKey(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
             p = expect(po, "pane")
             txt = lxClipboardPaste()
             if txt != "" && p.sid > 0 {
-                ctx.app.recordClipHistory(txt)
-                p.vt.scrollOffset = 0
-                if p.vt.bracketedPaste { ctx.app.pty.write(p.sid, "\x1b[200~" + txt + "\x1b[201~") }
-                else { ctx.app.pty.write(p.sid, txt) }
+                _ = ctx.app.pasteTextToPane(p, txt)
+                lxGtkQueueDraw(widget)
             }
         }
         return 1
@@ -2011,6 +2263,36 @@ func lxOnKey(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
     }
     if !isNil(po) {
         p = expect(po, "pane")
+        if p.sid > 0 && p.hasStagedPaste() {
+            if kv == 65288 {
+                _ = p.stagedBackspace()
+                lxGtkQueueDraw(widget)
+                return 1
+            }
+            if kv == 65307 || (ctrl && (kv == 99 || kv == 67)) {
+                p.stagedClear()
+                lxGtkQueueDraw(widget)
+                return 1
+            }
+            if kv == 65293 {
+                _ = p.stagedFlushToPty(ctx.app.pty, true)
+                p.curInput = ""
+                lxGtkQueueDraw(widget)
+                return 1
+            }
+            if kv == 65289 {
+                _ = p.stagedFlushToPty(ctx.app.pty, false)
+                lxGtkQueueDraw(widget)
+                return 1
+            }
+            ucSt = lxGdkKeyvalToUnicode(kv)
+            if ucSt >= 32 {
+                p.stagedAppendTyped(encodeUtf8Cp(ucSt))
+                lxGtkQueueDraw(widget)
+                return 1
+            }
+            return 1
+        }
         if p.sid > 0 {
             if kv == 65293 { ctx.app.recordCmdHistory(p.curInput); p.curInput = ""; ctx.app.pty.write(p.sid, "\r"); return 1 }
             if kv == 65288 { ctx.app.pty.write(p.sid, "\x7f"); return 1 }
@@ -2045,7 +2327,8 @@ func lxOnImCommit(im: Ptr, txtPtr: Ptr, userData: Ptr) -> nil {
     po = win.activePaneObj()
     if !isNil(po) && s != "" {
         p = expect(po, "pane")
-        if p.sid > 0 { ctx.app.pty.write(p.sid, s) }
+        if p.hasStagedPaste() { p.stagedAppendTyped(s) }
+        else if p.sid > 0 { ctx.app.pty.write(p.sid, s) }
     }
     win.imeComposing = false
     win.imePreedit = ""
@@ -2163,6 +2446,52 @@ func lxSyncSuspendedState(ctx: LxGuiCtx, ud: Ptr) -> nil {
 }
 
 @c.callback
+func lxOnDragDataReceived(widget: Ptr, dragCtx: Ptr, x: int32, y: int32, selData: Ptr, info: uint32, tMs: uint32, userData: Ptr) -> nil {
+    if userData.isNull() || selData.isNull() {
+        lxGtkDragFinish(dragCtx, 0, 0, tMs)
+        return
+    }
+    ctx = c.fromHandle<LxGuiCtx>(userData)
+    if len(ctx.app.windows) == 0 {
+        lxGtkDragFinish(dragCtx, 0, 0, tMs)
+        return
+    }
+    win = ctx.app.windows[0]
+    paths = List<str>()
+    alreadyStaged = false
+    uris = lxGtkSelectionGetUris(selData)
+    if !uris.isNull() {
+        idx = 0
+        while idx < 64 {
+            itemPtr = uris.readPtr(idx * 8)
+            if itemPtr.isNull() { break }
+            rawUri = itemPtr.readStr()
+            localPath = decodeFileUriToPath(rawUri)
+            if localPath != "" { paths.push(localPath) }
+            idx += 1
+        }
+        lxGStrfreev(uris)
+    }
+    if len(paths) == 0 {
+        pb = lxGtkSelectionGetPixbuf(selData)
+        if !pb.isNull() {
+            tmpPng = lxSavePixbufToTempPng(pb)
+            lxGObjectUnref(pb)
+            if tmpPng != "" {
+                paths.push(tmpPng)
+                alreadyStaged = true
+            }
+        }
+    }
+    ok = 0
+    if len(paths) > 0 && win.openDropConfirm(paths, alreadyStaged) {
+        ok = 1
+        lxGtkQueueDraw(widget)
+    }
+    lxGtkDragFinish(dragCtx, ok, 0, tMs)
+}
+
+@c.callback
 func lxOnDestroy(widget: Ptr, userData: Ptr) -> nil {
     if !userData.isNull() {
         ctx = c.fromHandle<LxGuiCtx>(userData)
@@ -2216,6 +2545,10 @@ func linuxRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
     lxGSignalConnect(gw, "key-press-event", c.fnPtr(lxOnKey), ud, c.null(), 0)
     lxGSignalConnect(gw, "destroy", c.fnPtr(lxOnDestroy), ud, c.null(), 0)
     lxGSignalConnect(win.imCtx, "commit", c.fnPtr(lxOnImCommit), ud, c.null(), 0)
+    lxGtkDragDestSet(da, 7, c.null(), 0, 2)
+    lxGtkDragDestAddUriTargets(da)
+    lxGtkDragDestAddImageTargets(da)
+    lxGSignalConnect(da, "drag-data-received", c.fnPtr(lxOnDragDataReceived), ud, c.null(), 0)
     c.setGlobal(201, c.fnPtr(lxOnAsyncWake))
     c.setGlobal(202, ud)
     lxEnsurePaneWatches(ctx, win, ud)

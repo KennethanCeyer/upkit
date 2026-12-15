@@ -25,7 +25,7 @@ test "ui node tree, queries, JSON, and structural diffing" {
     assertEq(expect(found, "btn1").text, "Run")
     assertTrue(isNil(uiFindById(root1, "nope")))
 
-    roles = list<str>()
+    roles = List<str>()
     uiFindIdsByRole(root1, "button", roles)
     assertEq(len(roles), 1)
     assertEq(roles[0], "btn1")
@@ -162,7 +162,7 @@ test "flexbox, grid, recursive split-view, hit-testing, and virtual window layou
     bBetween = layoutComputeFlex(bounds, FlexDirection.Column, JustifyContent.SpaceBetween, AlignItems.Start, 0.0, cItems)
     assertEq(bBetween[0].rect.y, 0.0)
     assertEq(bBetween[1].rect.y, 560.0)
-    assertEq(len(layoutComputeFlex(bounds, FlexDirection.Row, JustifyContent.Start, AlignItems.Stretch, 0.0, list<LayoutItem>())), 0)
+    assertEq(len(layoutComputeFlex(bounds, FlexDirection.Row, JustifyContent.Start, AlignItems.Stretch, 0.0, List<LayoutItem>())), 0)
 
     # Grid layout
     gBoxes = layoutComputeGrid(bounds, 3, 100.0, 10.0, 10.0, ["g0", "g1", "g2", "g3"])

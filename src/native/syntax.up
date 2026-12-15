@@ -63,10 +63,10 @@ class SynSpan {
 }
 
 class SynLineResult {
-    spans: list<SynSpan>
+    spans: List<SynSpan>
     inBlock: bool
 
-    func init(spans: list<SynSpan>, inBlock: bool) {
+    func init(spans: List<SynSpan>, inBlock: bool) {
         this.spans = spans
         this.inBlock = inBlock
     }
@@ -83,8 +83,8 @@ class CodeSnippet {
     highlightSingle: int
     truncatedMore: int
     startInBlock: bool
-    lineNums: list<int>
-    lines: list<str>
+    lineNums: List<int>
+    lines: List<str>
     lastTick: int
 
     func init(filePath: str, lang: LangDef) {
@@ -98,15 +98,15 @@ class CodeSnippet {
         this.highlightSingle = 0
         this.truncatedMore = 0
         this.startInBlock = false
-        this.lineNums = list<int>()
-        this.lines = list<str>()
+        this.lineNums = List<int>()
+        this.lines = List<str>()
         this.lastTick = 0
     }
 }
 
 # === Declarative Language Registry (patch or add any language in one single entry!) ===
 
-func buildLangRegistry() -> list<LangDef> {
+func buildLangRegistry() -> List<LangDef> {
     # Flags: 1=HASH_PREPROC, 2=SINGLE_STR, 4=BACKTICK_STR, 8=AT_DECORATOR, 16=CASE_INSENS, 32=XML_TAGS, 64=JSON_KEYS
     return [
         LangDef("c", "C", "|c|h|", "//", "/*", "*/", 1 | 2,
@@ -207,7 +207,7 @@ func plainLangDef() -> LangDef {
     return LangDef("text", "Text", "||", "", "", "", 0, "|", "|", "|")
 }
 
-func langForPath(langs: list<LangDef>, filePath: str) -> LangDef {
+func langForPath(langs: List<LangDef>, filePath: str) -> LangDef {
     if filePath == "" { return plainLangDef() }
     base = path.base(filePath).toLower()
     dot = base.lastIndexOf(".")
@@ -257,7 +257,7 @@ func synMatchLit(line: str, pos: int, lit: str) -> bool {
     return true
 }
 
-func synPushSpan(spans: list<SynSpan>, start: int, length: int, kind: int) -> nil {
+func synPushSpan(spans: List<SynSpan>, start: int, length: int, kind: int) -> nil {
     if length <= 0 { return }
     n = len(spans)
     if n > 0 && spans[n - 1].kind == kind && spans[n - 1].start + spans[n - 1].length == start {
@@ -268,7 +268,7 @@ func synPushSpan(spans: list<SynSpan>, start: int, length: int, kind: int) -> ni
 }
 
 func tokenizeCodeLine(lang: LangDef, line: str, startInBlock: bool) -> SynLineResult {
-    spans = list<SynSpan>()
+    spans = List<SynSpan>()
     n = len(line)
     if n == 0 { return SynLineResult(spans, startInBlock) }
 
@@ -502,13 +502,13 @@ func expandTabsLine(src: str, maxChars: int) -> str {
 }
 
 class CodePreviewCache {
-    langs: list<LangDef>
-    entries: list<CodeSnippet>
+    langs: List<LangDef>
+    entries: List<CodeSnippet>
     tick: int
 
     func init() {
         this.langs = buildLangRegistry()
-        this.entries = list<CodeSnippet>()
+        this.entries = List<CodeSnippet>()
         this.tick = 0
     }
 

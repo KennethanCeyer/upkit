@@ -18,19 +18,19 @@ class StateStore {
     values: Map<str, str>
     revision: int
     batchDepth: int
-    dirtyKeys: list<str>
+    dirtyKeys: List<str>
     dirtySet: Map<str, int>
-    subscribers: Map<str, list<str>>
-    pendingChanges: list<StateChange>
+    subscribers: Map<str, List<str>>
+    pendingChanges: List<StateChange>
 
     func init() {
         this.values = Map<str, str>()
         this.revision = 0
         this.batchDepth = 0
-        this.dirtyKeys = list<str>()
+        this.dirtyKeys = List<str>()
         this.dirtySet = Map<str, int>()
-        this.subscribers = Map<str, list<str>>()
-        this.pendingChanges = list<StateChange>()
+        this.subscribers = Map<str, List<str>>()
+        this.pendingChanges = List<StateChange>()
     }
 
     func get(key: str, fallback: str) -> str {
@@ -77,7 +77,7 @@ class StateStore {
 
     func subscribe(key: str, listenerId: str) -> nil {
         if !this.subscribers.has(key) {
-            this.subscribers[key] = list<str>()
+            this.subscribers[key] = List<str>()
         }
         ls = this.subscribers[key]
         for i in range(len(ls)) {
@@ -89,7 +89,7 @@ class StateStore {
     func unsubscribe(key: str, listenerId: str) -> nil {
         if !this.subscribers.has(key) { return }
         ls = this.subscribers[key]
-        out = list<str>()
+        out = List<str>()
         for i in range(len(ls)) {
             if ls[i] != listenerId { out.push(ls[i]) }
         }
@@ -100,14 +100,14 @@ class StateStore {
         this.batchDepth += 1
     }
 
-    func commitBatch() -> list<str> {
+    func commitBatch() -> List<str> {
         if this.batchDepth > 0 { this.batchDepth -= 1 }
-        if this.batchDepth > 0 { return list<str>() }
+        if this.batchDepth > 0 { return List<str>() }
         return this.flushNotifiedListeners()
     }
 
-    func flushNotifiedListeners() -> list<str> {
-        notified = list<str>()
+    func flushNotifiedListeners() -> List<str> {
+        notified = List<str>()
         seen = Map<str, int>()
         for i in range(len(this.dirtyKeys)) {
             k = this.dirtyKeys[i]
@@ -137,8 +137,8 @@ class StateStore {
         return notified
     }
 
-    func drainChanges() -> list<StateChange> {
-        out = list<StateChange>()
+    func drainChanges() -> List<StateChange> {
+        out = List<StateChange>()
         for i in range(len(this.pendingChanges)) {
             c = this.pendingChanges[i]
             out.push(StateChange(c.key, c.oldVal, c.newVal, c.revision))
@@ -158,12 +158,12 @@ class StateStore {
 }
 
 class HistoryStack {
-    entries: list<str>
+    entries: List<str>
     cursor: int
     maxSize: int
 
     func init(maxSize: int) {
-        this.entries = list<str>()
+        this.entries = List<str>()
         this.cursor = -1
         this.maxSize = max(1, maxSize)
     }

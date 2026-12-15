@@ -9,7 +9,7 @@ import winCountErrorDialogs, winCountProcsByName, winDetachConsoleIfGui from nat
 import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, detectCodeRefOnRow, saveClipboardRgbaToTempPng, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle from native.term_state
 import tokenizeCodeLine, syntaxColor from native.syntax
 import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo from native.media_preview
-import WinPoint, WinRect, WinSize, WinWndClassExW, WinMsg, WinPaintStruct, WinMargins, WinTextMetricW, WinBitmapInfoHeader, WinTrackMouseEvent, WinGdiplusStartupInput, WinCompositionForm, rgbToCref, rgbToArgb, wGetModuleHandleW, wGlobalAlloc, wGlobalLock, wGlobalUnlock, wGlobalFree, wRegisterClassExW, wCreateWindowExW, wDestroyWindow, wShowWindow, wUpdateWindow, wSetWindowPos, wGetClientRect, wGetWindowRect, wScreenToClient, wInvalidateRect, wBeginPaint, wEndPaint, wGetDC, wReleaseDC, wDefWindowProcW, wGetMessageW, wPeekMessageW, wTranslateMessage, wDispatchMessageW, wPostMessageW, wSendMessageW, wPostQuitMessage, wSetTimer, wKillTimer, wLoadCursorW, wSetCapture, wReleaseCapture, wTrackMouseEvent, wGetKeyState, wIsZoomed, wGetSystemMetrics, wSetWindowLongPtrW, wGetWindowLongPtrW, wFillRect, wDrawTextW, wOpenClipboard, wCloseClipboard, wEmptyClipboard, wGetClipboardData, wSetClipboardData, wIsClipboardFormatAvailable, wSetProcessDpiAware, wCreateCompatibleDC, wDeleteDC, wCreateCompatibleBitmap, wCreateDIBSection, wSelectObject, wDeleteObject, wGetStockObject, wCreateSolidBrush, wCreatePen, wMoveToEx, wLineTo, wRectangle, wRoundRect, wCreateRoundRectRgn, wSelectClipRgn, wBitBlt, wStretchBlt, wSetStretchBltMode, wSetBkMode, wSetTextColor, wTextOutW, wCreateFontW, wGetTextMetricsW, wGetTextExtentPoint32W, wGetDIBits, wDwmExtendFrame, wDwmSetWinAttr, wImmGetContext, wImmReleaseContext, wImmGetCompStrW, wImmSetCompWin, wGdipStartup, wGdipBitmapFromFile, wGdipCreateHBmp, wGdipImageWidth, wGdipImageHeight, wGdipDisposeImage, wGdipCreateFromHDC, wGdipDeleteGraphics, wGdipSetSmoothingMode, wGdipCreatePen1, wGdipSetPenLineCap, wGdipDeletePen, wGdipCreateSolidFill, wGdipDeleteBrush, wGdipDrawLine, wGdipDrawRect, wGdipFillRect, wGdipDrawEllipse, wGdipFillEllipse, wShellExecuteW, wSetDCBrushColor, wSetDCPenColor, wGetDpiForWindow, wGetForegroundWindow, wIsIconic, wReadFileSync, wSleepMs from native.win32_api
+import WinPoint, WinRect, WinSize, WinWndClassExW, WinMsg, WinPaintStruct, WinMargins, WinTextMetricW, WinBitmapInfoHeader, WinTrackMouseEvent, WinGdiplusStartupInput, WinCompositionForm, rgbToCref, rgbToArgb, wGetModuleHandleW, wGlobalAlloc, wGlobalLock, wGlobalUnlock, wGlobalFree, wRegisterClassExW, wCreateWindowExW, wDestroyWindow, wShowWindow, wUpdateWindow, wSetWindowPos, wGetClientRect, wGetWindowRect, wScreenToClient, wInvalidateRect, wBeginPaint, wEndPaint, wGetDC, wReleaseDC, wDefWindowProcW, wGetMessageW, wPeekMessageW, wTranslateMessage, wDispatchMessageW, wPostMessageW, wSendMessageW, wPostQuitMessage, wSetTimer, wKillTimer, wLoadCursorW, wSetCapture, wReleaseCapture, wTrackMouseEvent, wGetKeyState, wIsZoomed, wGetSystemMetrics, wSetWindowLongPtrW, wGetWindowLongPtrW, wFillRect, wDrawTextW, wOpenClipboard, wCloseClipboard, wEmptyClipboard, wGetClipboardData, wSetClipboardData, wIsClipboardFormatAvailable, wSetProcessDpiAware, wCreateCompatibleDC, wDeleteDC, wCreateCompatibleBitmap, wCreateDIBSection, wSelectObject, wDeleteObject, wGetStockObject, wCreateSolidBrush, wCreatePen, wMoveToEx, wLineTo, wRectangle, wRoundRect, wCreateRoundRectRgn, wSelectClipRgn, wBitBlt, wStretchBlt, wSetStretchBltMode, wSetBkMode, wSetTextColor, wTextOutW, wCreateFontW, wGetTextMetricsW, wGetTextExtentPoint32W, wGetDIBits, wDwmExtendFrame, wDwmSetWinAttr, wImmGetContext, wImmReleaseContext, wImmGetCompStrW, wImmSetCompWin, wGdipStartup, wGdipBitmapFromFile, wGdipCreateHBmp, wGdipImageWidth, wGdipImageHeight, wGdipDisposeImage, wGdipCreateFromHDC, wGdipDeleteGraphics, wGdipSetSmoothingMode, wGdipCreatePen1, wGdipSetPenLineCap, wGdipDeletePen, wGdipCreateSolidFill, wGdipDeleteBrush, wGdipDrawLine, wGdipDrawRect, wGdipFillRect, wGdipDrawEllipse, wGdipFillEllipse, wShellExecuteW, wDragAcceptFiles, wDragQueryFileW, wDragFinish, wSetDCBrushColor, wSetDCPenColor, wGetDpiForWindow, wGetForegroundWindow, wIsIconic, wReadFileSync, wSleepMs from native.win32_api
 
 # === GDI+ Image LRU Cache (16 slots, theme-aware alpha backdrop) ===
 
@@ -42,7 +42,7 @@ class WinGuiCtx {
     cellH: int
     gdipStarted: bool
     gdipToken: int
-    imgCache: list<WinImgCacheEntry>
+    imgCache: List<WinImgCacheEntry>
     imgTick: int
     lastYtGen: int
     classRegistered: bool
@@ -58,7 +58,7 @@ class WinGuiCtx {
         this.cellH = 18
         this.gdipStarted = false
         this.gdipToken = 0
-        this.imgCache = list<WinImgCacheEntry>()
+        this.imgCache = List<WinImgCacheEntry>()
         this.imgTick = 0
         this.lastYtGen = ytThumbFetchGen()
         this.classRegistered = false
@@ -487,6 +487,29 @@ func wDrawBitmapFit(hdc: Ptr, hbmp: Ptr, bw: int, bh: int, x: int, y: int, maxW:
     wStretchBlt(hdc, dx, dy, dw, dh, memDc, 0, 0, bw, bh, 13369376)
     wSelectObject(memDc, old)
     wDeleteDC(memDc)
+}
+
+func wFillRoundBox(hdc: Ptr, x: int, y: int, w: int, h: int, rad: int, fillRgb: int) -> nil {
+    if w <= 0 || h <= 0 { return }
+    # NULL_PEN = 8
+    op = wSelectObject(hdc, wGetStockObject(8))
+    br = wCreateSolidBrush(rgbToCref(fillRgb))
+    ob = wSelectObject(hdc, br)
+    wRoundRect(hdc, x, y, x + w, y + h, rad * 2, rad * 2)
+    wSelectObject(hdc, ob)
+    wSelectObject(hdc, op)
+    wDeleteObject(br)
+}
+
+func wMeasureTextWidth(hdc: Ptr, font: Ptr, text: str) -> int {
+    if text == "" { return 0 }
+    of = wSelectObject(hdc, font)
+    ws = c.utf16(text)
+    sz = WinSize()
+    wGetTextExtentPoint32W(hdc, ws.ptr(), len(ws) / 2 - 1, sz.cPtr())
+    wSelectObject(hdc, of)
+    if sz.cx > 0 { return sz.cx }
+    return len(text) * 8
 }
 
 func wDrawRoundBorder(hdc: Ptr, x: int, y: int, w: int, h: int, rad: int, borderRgb: int) -> nil {
@@ -1037,7 +1060,7 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
                     ix = ox + endCol * cw
                     if hasSw && endCol < len(lay.colX) { ix = lay.colX[endCol] }
                     totalW = 0
-                    chipWs = list<int>()
+                    chipWs = List<int>()
                     for k in range(len(scan.paths)) {
                         mk = scan.kinds[k]
                         ytId = scan.ytIds[k]
@@ -1181,8 +1204,69 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
                 }
             }
 
-            # Blinking bar cursor & IME preedit highlight
-            if isActPane && p.vt.showCursor && p.vt.scrollOffset == 0 && ctx.app.cursorBlinkOn {
+            # Staged large-paste inline monochrome rounded badges OR blinking bar cursor
+            if isActPane && p.hasStagedPaste() && p.vt.scrollOffset == 0 {
+                drawX = curX
+                drawY = curY
+                pillH = max(ch + 2, 20)
+                pillY = drawY - 1
+                pillBg = 0x18181B
+                pillTagBg = 0x27272A
+                pillBorder = 0x3F3F46
+                pillFg = 0xFFFFFF
+                pillMuted = 0xA1A1AA
+                if !t.isDark {
+                    pillBg = 0xF4F4F5
+                    pillTagBg = 0xE4E4E7
+                    pillBorder = 0xD4D4D8
+                    pillFg = 0x101216
+                    pillMuted = 0x52525B
+                }
+                for si in range(len(p.stagedPaste)) {
+                    seg = p.stagedPaste[si]
+                    if seg.isToken {
+                        tagStr = "#" + str(seg.tokenIdx)
+                        lblStr = seg.label
+                        tagW = wMeasureTextWidth(hdc, ctx.fontUiSm, tagStr) + 10
+                        lblW = wMeasureTextWidth(hdc, ctx.fontMono, lblStr)
+                        pillW = 6 + tagW + 7 + lblW + 9
+                        if drawX + pillW > p.rectX + p.rectW - 10 && drawX > ox {
+                            drawX = ox
+                            drawY += pillH + 4
+                            pillY = drawY - 1
+                        }
+                        wFillRoundBox(hdc, drawX, pillY, pillW, pillH, 6, pillBg)
+                        wDrawRoundBorder(hdc, drawX, pillY, pillW, pillH, 6, pillBorder)
+                        wFillRoundBox(hdc, drawX + 4, pillY + 3, tagW, pillH - 6, 4, pillTagBg)
+                        wDrawTextClipped(hdc, ctx.fontUiSm, tagStr, drawX + 4, pillY + 3, tagW, pillH - 6, pillMuted, 37)
+                        wDrawTextClipped(hdc, ctx.fontMono, lblStr, drawX + 4 + tagW + 7, pillY, lblW + 6, pillH, pillFg, 34852)
+                        drawX += pillW + 6
+                    } else {
+                        tw = wMeasureTextWidth(hdc, ctx.fontMono, seg.text)
+                        if drawX + tw > p.rectX + p.rectW - 10 && drawX > ox {
+                            drawX = ox
+                            drawY += pillH + 4
+                        }
+                        wFillBox(hdc, drawX, drawY, tw + 2, ch, t.termBg)
+                        wDrawTextClipped(hdc, ctx.fontMono, seg.text, drawX, drawY, tw + 6, ch, t.textPrimary, 2080)
+                        drawX += tw
+                    }
+                }
+                if p.vt.showCursor && ctx.app.cursorBlinkOn {
+                    wFillBox(hdc, drawX + 1, drawY + 1, 2, ch - 2, t.textPrimary)
+                }
+                hintTxt = "Enter send   Tab expand   Backspace remove   Esc cancel"
+                hintW = wMeasureTextWidth(hdc, ctx.fontUiSm, hintTxt) + 20
+                hintH = 24
+                hintX = clamp(curX, p.rectX + 8, max(p.rectX + 8, p.rectX + p.rectW - hintW - 8))
+                hintY = drawY + pillH + 6
+                if hintY + hintH > p.rectY + p.rectH - 6 {
+                    hintY = max(p.rectY + 6, curY - hintH - 6)
+                }
+                wFillRoundBox(hdc, hintX, hintY, hintW, hintH, 6, pillBg)
+                wDrawRoundBorder(hdc, hintX, hintY, hintW, hintH, 6, pillBorder)
+                wDrawTextClipped(hdc, ctx.fontUiSm, hintTxt, hintX + 10, hintY, hintW - 20, hintH, pillMuted, 34852)
+            } else if isActPane && p.vt.showCursor && p.vt.scrollOffset == 0 && ctx.app.cursorBlinkOn {
                 if win.imeComposing && win.imePreedit != "" {
                     pw = len(win.imePreedit) * cw
                     wFillBox(hdc, curX, curY, pw, ch, t.bgActive)
@@ -1589,6 +1673,90 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         wDrawTextClipped(hdc, ctx.fontUi, "Accept", mx + 20, my + mh - 50, 120, 32, t.textPrimary, 37)
     }
 
+    # 9b. External File / Image Drag-and-Drop Confirmation Popup
+    if win.dropConfirmOpen && len(win.dropSrcPaths) > 0 {
+        hasImgPrev = (win.dropPreviewImg != "")
+        mw = min(560, w - 40)
+        mh = 196
+        if hasImgPrev { mh = 296 }
+        mx = (w - mw) / 2
+        my = 40 + (h - 40 - mh) / 2
+        cardBg = 0x111111
+        pillBg = 0x18181B
+        bcol = 0x3F3F46
+        priBg = 0xFFFFFF
+        priFg = 0x000000
+        if !t.isDark {
+            cardBg = 0xFFFFFF
+            pillBg = 0xF4F4F5
+            bcol = 0xD4D4D8
+            priBg = 0x101216
+            priFg = 0xFFFFFF
+        }
+        wFillRoundBox(hdc, mx, my, mw, mh, 10, cardBg)
+        wDrawRoundBorder(hdc, mx, my, mw, mh, 10, bcol)
+        nDrop = len(win.dropSrcPaths)
+        titleStr = "Drop File"
+        if nDrop > 1 { titleStr = "Drop " + str(nDrop) + " Files" }
+        else if hasImgPrev { titleStr = "Drop Image" }
+        wDrawTextClipped(hdc, ctx.fontMonoBold, titleStr, mx + 20, my + 12, mw - 120, 24, t.textPrimary, 34852)
+        if win.dropSummarySize != "" {
+            wDrawTextClipped(hdc, ctx.fontUiSm, win.dropSummarySize, mx + mw - 110, my + 14, 90, 20, t.textSecondary, 34854)
+        }
+        wDrawLine(hdc, mx + 1, my + 44, mx + mw - 1, my + 44, bcol, 1)
+        cy = my + 56
+        if hasImgPrev {
+            entD = ctx.loadCachedBitmap(win.dropPreviewImg)
+            if !isNil(entD) {
+                ed = expect(entD, "img")
+                wFillRoundBox(hdc, mx + 20, cy, mw - 40, 88, 6, pillBg)
+                wDrawRoundBorder(hdc, mx + 20, cy, mw - 40, 88, 6, bcol)
+                wDrawBitmapFit(hdc, ed.hbmp, ed.width, ed.height, mx + 26, cy + 6, mw - 52, 76)
+            }
+            cy += 100
+        }
+        dstLabel = win.dropTmpPaths[0]
+        if len(dstLabel) > 62 { dstLabel = "..." + dstLabel.readN(len(dstLabel) - 59, 59).toStr() }
+        wDrawTextClipped(hdc, ctx.fontUiSm, "Copy to temp path and paste into terminal?", mx + 20, cy, mw - 40, 20, t.textPrimary, 34852)
+        cy += 24
+        wFillRoundBox(hdc, mx + 20, cy, mw - 40, 28, 6, pillBg)
+        wDrawRoundBorder(hdc, mx + 20, cy, mw - 40, 28, 6, bcol)
+        wDrawTextClipped(hdc, ctx.fontMono, dstLabel, mx + 30, cy, mw - 60, 28, t.textSecondary, 34852)
+        btnY = my + mh - 46
+        b0X = mx + 20
+        b0W = 224
+        b1X = b0X + b0W + 10
+        b1W = 148
+        b2X = mx + mw - 20 - 96
+        b2W = 96
+        if win.dropSelectedBtn == 0 {
+            wFillRoundBox(hdc, b0X, btnY, b0W, 30, 6, priBg)
+            wDrawTextClipped(hdc, ctx.fontUiSm, "Copy to /tmp & Paste  [Enter]", b0X, btnY, b0W, 30, priFg, 37)
+        } else {
+            wFillRoundBox(hdc, b0X, btnY, b0W, 30, 6, pillBg)
+            wDrawRoundBorder(hdc, b0X, btnY, b0W, 30, 6, bcol)
+            wDrawTextClipped(hdc, ctx.fontUiSm, "Copy to /tmp & Paste  [Enter]", b0X, btnY, b0W, 30, t.textPrimary, 37)
+        }
+        if !win.dropAlreadyStaged {
+            if win.dropSelectedBtn == 1 {
+                wFillRoundBox(hdc, b1X, btnY, b1W, 30, 6, priBg)
+                wDrawTextClipped(hdc, ctx.fontUiSm, "Original Path  [O]", b1X, btnY, b1W, 30, priFg, 37)
+            } else {
+                wFillRoundBox(hdc, b1X, btnY, b1W, 30, 6, pillBg)
+                wDrawRoundBorder(hdc, b1X, btnY, b1W, 30, 6, bcol)
+                wDrawTextClipped(hdc, ctx.fontUiSm, "Original Path  [O]", b1X, btnY, b1W, 30, t.textPrimary, 37)
+            }
+        }
+        if win.dropSelectedBtn == 2 {
+            wFillRoundBox(hdc, b2X, btnY, b2W, 30, 6, priBg)
+            wDrawTextClipped(hdc, ctx.fontUiSm, "Cancel [Esc]", b2X, btnY, b2W, 30, priFg, 37)
+        } else {
+            wFillRoundBox(hdc, b2X, btnY, b2W, 30, 6, pillBg)
+            wDrawRoundBorder(hdc, b2X, btnY, b2W, 30, 6, bcol)
+            wDrawTextClipped(hdc, ctx.fontUiSm, "Cancel [Esc]", b2X, btnY, b2W, 30, t.textSecondary, 37)
+        }
+    }
+
     # 10. Universal Media & Document Lightbox Overlay
     if win.lightboxOpen && (win.lightboxPath != "" || win.lightboxYtId != "") {
         wFillBox(hdc, 24, 52, w - 48, h - 76, t.bgCanvas)
@@ -1678,13 +1846,8 @@ func winPasteIntoPane(ctx: WinGuiCtx, hwnd: Ptr, p: TermPane) -> nil {
         }
     }
     if txt == "" { return }
-    ctx.app.recordClipHistory(txt)
-    p.vt.scrollOffset = 0
-    if p.vt.bracketedPaste {
-        ctx.app.pty.write(p.sid, "\x1b[200~" + txt + "\x1b[201~")
-    } else {
-        ctx.app.pty.write(p.sid, txt)
-    }
+    _ = ctx.app.pasteTextToPane(p, txt)
+    wInvalidateRect(hwnd, c.null(), 0)
 }
 
 # === Event-Driven Zero-Poll Blocking ConPTY Reader Thread (0 Hz idle interrupts!) ===
@@ -2256,6 +2419,43 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             wInvalidateRect(hwnd, c.null(), 0)
             return 0
         }
+        if win.dropConfirmOpen {
+            hasImgPrev = (win.dropPreviewImg != "")
+            mw = min(560, win.winW - 40)
+            mh = 196
+            if hasImgPrev { mh = 296 }
+            mx0 = (win.winW - mw) / 2
+            my0 = 40 + (win.winH - 40 - mh) / 2
+            btnY = my0 + mh - 46
+            b0X = mx0 + 20
+            b0W = 224
+            b1X = b0X + b0W + 10
+            b1W = 148
+            b2X = mx0 + mw - 20 - 96
+            b2W = 96
+            if my >= btnY && my <= btnY + 30 {
+                if mx >= b0X && mx <= b0X + b0W {
+                    _ = ctx.app.confirmDropInWindow(win, true)
+                    wInvalidateRect(hwnd, c.null(), 0)
+                    return 0
+                }
+                if !win.dropAlreadyStaged && mx >= b1X && mx <= b1X + b1W {
+                    _ = ctx.app.confirmDropInWindow(win, false)
+                    wInvalidateRect(hwnd, c.null(), 0)
+                    return 0
+                }
+                if mx >= b2X && mx <= b2X + b2W {
+                    win.cancelDropConfirm()
+                    wInvalidateRect(hwnd, c.null(), 0)
+                    return 0
+                }
+            }
+            if mx < mx0 || mx > mx0 + mw || my < my0 || my > my0 + mh {
+                win.cancelDropConfirm()
+                wInvalidateRect(hwnd, c.null(), 0)
+            }
+            return 0
+        }
         if ctx.app.agentConsentOpen {
             ctx.app.agentEnabled = true
             ctx.app.agentConsentOpen = false
@@ -2453,6 +2653,40 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         }
         po = win.activePaneObj()
 
+        if win.dropConfirmOpen {
+            win.swallowNextCtrlChar = true
+            if vk == 27 {
+                win.cancelDropConfirm()
+                wInvalidateRect(hwnd, c.null(), 0)
+                return 0
+            }
+            if vk == 13 {
+                if win.dropSelectedBtn == 2 { win.cancelDropConfirm() }
+                else if win.dropSelectedBtn == 1 && !win.dropAlreadyStaged { _ = ctx.app.confirmDropInWindow(win, false) }
+                else { _ = ctx.app.confirmDropInWindow(win, true) }
+                wInvalidateRect(hwnd, c.null(), 0)
+                return 0
+            }
+            if !win.dropAlreadyStaged && vk == 79 {
+                _ = ctx.app.confirmDropInWindow(win, false)
+                wInvalidateRect(hwnd, c.null(), 0)
+                return 0
+            }
+            if vk == 9 || vk == 39 {
+                win.dropSelectedBtn = (win.dropSelectedBtn + 1) % 3
+                if win.dropAlreadyStaged && win.dropSelectedBtn == 1 { win.dropSelectedBtn = 2 }
+                wInvalidateRect(hwnd, c.null(), 0)
+                return 0
+            }
+            if vk == 37 {
+                win.dropSelectedBtn = (win.dropSelectedBtn + 2) % 3
+                if win.dropAlreadyStaged && win.dropSelectedBtn == 1 { win.dropSelectedBtn = 0 }
+                wInvalidateRect(hwnd, c.null(), 0)
+                return 0
+            }
+            return 0
+        }
+
         if win.clipHistOpen {
             nItems = min(8, len(ctx.app.clipHistory))
             if vk == 27 { win.clipHistOpen = false; wInvalidateRect(hwnd, c.null(), 0); return 0 }
@@ -2463,8 +2697,7 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
                 txt = ctx.app.clipHistory[win.clipHistSel].text
                 win.clipHistOpen = false
                 if p.sid > 0 && txt != "" {
-                    if p.vt.bracketedPaste { ctx.app.pty.write(p.sid, "\x1b[200~" + txt + "\x1b[201~") }
-                    else { ctx.app.pty.write(p.sid, txt) }
+                    _ = ctx.app.pasteTextToPane(p, txt)
                 }
                 wInvalidateRect(hwnd, c.null(), 0)
                 return 0
@@ -2623,6 +2856,33 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         }
         if !isNil(po) {
             p = expect(po, "pane")
+            if p.sid > 0 && p.hasStagedPaste() {
+                if vk == 8 {
+                    win.swallowNextCtrlChar = true
+                    _ = p.stagedBackspace()
+                    wInvalidateRect(hwnd, c.null(), 0)
+                    return 0
+                }
+                if vk == 27 || (ctrl && vk == 67) {
+                    win.swallowNextCtrlChar = true
+                    p.stagedClear()
+                    wInvalidateRect(hwnd, c.null(), 0)
+                    return 0
+                }
+                if vk == 13 {
+                    win.swallowNextCtrlChar = true
+                    _ = p.stagedFlushToPty(ctx.app.pty, true)
+                    p.curInput = ""
+                    wInvalidateRect(hwnd, c.null(), 0)
+                    return 0
+                }
+                if vk == 9 {
+                    win.swallowNextCtrlChar = true
+                    _ = p.stagedFlushToPty(ctx.app.pty, false)
+                    wInvalidateRect(hwnd, c.null(), 0)
+                    return 0
+                }
+            }
             if p.sid > 0 {
                 if vk == 38 { ctx.app.pty.write(p.sid, "\x1b[A"); return 0 }
                 if vk == 40 { ctx.app.pty.write(p.sid, "\x1b[B"); return 0 }
@@ -2719,6 +2979,26 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
                 wInvalidateRect(hwnd, c.null(), 0)
                 return 0
             }
+            if p.sid > 0 && p.hasStagedPaste() {
+                if cp == 8 {
+                    _ = p.stagedBackspace()
+                    wInvalidateRect(hwnd, c.null(), 0)
+                } else if cp == 27 {
+                    p.stagedClear()
+                    wInvalidateRect(hwnd, c.null(), 0)
+                } else if cp == 13 {
+                    _ = p.stagedFlushToPty(ctx.app.pty, true)
+                    p.curInput = ""
+                    wInvalidateRect(hwnd, c.null(), 0)
+                } else if cp == 9 {
+                    _ = p.stagedFlushToPty(ctx.app.pty, false)
+                    wInvalidateRect(hwnd, c.null(), 0)
+                } else if cp >= 32 {
+                    p.stagedAppendTyped(encodeUtf8Cp(cp))
+                    wInvalidateRect(hwnd, c.null(), 0)
+                }
+                return 0
+            }
             if p.sid > 0 {
                 p.vt.scrollOffset = 0
                 if cp == 13 {
@@ -2767,7 +3047,8 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
                     po = win.activePaneObj()
                     if !isNil(po) && res != "" {
                         p = expect(po, "pane")
-                        if p.sid > 0 { ctx.app.pty.write(p.sid, res) }
+                        if p.hasStagedPaste() { p.stagedAppendTyped(res); wInvalidateRect(hwnd, c.null(), 0) }
+                        else if p.sid > 0 { ctx.app.pty.write(p.sid, res) }
                     }
                     win.imePreedit = ""
                 }
@@ -2780,6 +3061,29 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         win.imeComposing = false
         win.imePreedit = ""
         wInvalidateRect(hwnd, c.null(), 0)
+        return 0
+    }
+
+    # WM_DROPFILES = 0x0233 = 563
+    if msg == 563 {
+        hDrop = c.ptr(wp)
+        cnt = wDragQueryFileW(hDrop, 4294967295, c.null(), 0)
+        paths = List<str>()
+        if cnt > 0 {
+            limit = min(int(cnt), 64)
+            buf = c.alloc(2048)
+            for di in range(limit) {
+                nch = wDragQueryFileW(hDrop, di, buf.ptr(), 1020)
+                if nch > 0 {
+                    fp = buf.readUtf16()
+                    if fp != "" { paths.push(fp) }
+                }
+            }
+        }
+        wDragFinish(hDrop)
+        if len(paths) > 0 && win.openDropConfirm(paths, false) {
+            wInvalidateRect(hwnd, c.null(), 0)
+        }
         return 0
     }
 
@@ -2819,6 +3123,7 @@ func winCreateHostWindow(ctx: WinGuiCtx, title: str, w: int, h: int, showIt: boo
     # WS_OVERLAPPEDWINDOW = 0x00CF0000 = 13565952
     hwnd = wCreateWindowExW(0, clsW.ptr(), titW.ptr(), 13565952, 100, 100, w, h, c.null(), c.null(), ctx.hInst, c.null())
     if hwnd.isNull() { return nil }
+    wDragAcceptFiles(hwnd, 1)
     win.handle = hwnd
     winSyncDwm(ctx, hwnd)
     ctx.app.createTabInWindow(win, ctx.app.defaultShell, 100, 30, false)
@@ -2875,7 +3180,7 @@ func win32SaveBmp(hdc: Ptr, hbmp: Ptr, w: int, h: int, outPath: str) -> bool {
     p.writeU32(10, 54)
     c.store(p.offset(14), bmi)
     p.offset(54).copyFrom(pix.ptr(), pixBytes)
-    rawBytes = list<int>()
+    rawBytes = List<int>()
     # Write binary BMP directly via c file or file.writeHex
     # Use Win32 CreateFileW / WriteFile? Even simpler: write raw bytes via file.writeAll? No, BMP has NULs! Use file.writeByteList!
     for i in range(fileSz) {

@@ -5,7 +5,7 @@ import path
 import os
 import c
 import NativePtyManager from src.native.pty_native
-import TermAppState, TermWindow, TermVt, TermCell, TermTextInput, parseHexColor, ansi256Color, classifyProceduralGlyph, boxDrawingMask, trimImagePathToken, extractYouTubeVideoId, scanLineForImages, scanRowForImages, scanRowColors, computeRowLayout, detectCodeRefOnRow, writeRgbaPng, buildAtCompletions, guardrailCheckCmd, encodeUtf8Cp from src.native.term_state
+import TermAppState, TermWindow, TermVt, TermCell, TermTextInput, parseHexColor, ansi256Color, classifyProceduralGlyph, boxDrawingMask, trimImagePathToken, extractYouTubeVideoId, scanLineForImages, scanRowForImages, scanRowColors, computeRowLayout, detectCodeRefOnRow, writeRgbaPng, buildAtCompletions, guardrailCheckCmd, encodeUtf8Cp, countPasteLines, shouldStageLargePaste, decodeFileUriToPath, sanitizeDropFilename, formatShellPathForPane, copyFileBinary from src.native.term_state
 import CodePreviewCache, tokenizeCodeLine, synKeyword, synComment from src.native.syntax
 import mediaKindFromPath, inspectMediaFile, MediaPreviewCache, formatByteSize, formatDurationSec from src.native.media_preview
 import linuxSmokeTest from src.native.linux_gui
@@ -79,11 +79,11 @@ test "pure-up recursive binary split tree, image scanner with Korean postpositio
     img2 = path.join(file.tempDir(), "upkit_scan_2.jpg")
     file.writeAll(img1, "PNG")
     file.writeAll(img2, "JPG")
-    sPure = scanLineForImages(img1 + "," + img2, list<str>())
+    sPure = scanLineForImages(img1 + "," + img2, List<str>())
     assertTrue(sPure.isPurePathLine)
     assertEq(len(sPure.paths), 2)
 
-    sMixed = scanLineForImages("파일은 " + img1 + ", " + img2 + "에서 확인 가능합니다.", list<str>())
+    sMixed = scanLineForImages("파일은 " + img1 + ", " + img2 + "에서 확인 가능합니다.", List<str>())
     assertFalse(sMixed.isPurePathLine)
     assertEq(len(sMixed.paths), 2)
     assertEq(trimImagePathToken(img2 + "에서"), img2)
@@ -210,12 +210,12 @@ test "CSS color swatches, 10-line syntax-highlighted code preview, Korean cell-c
     vt2 = TermVt(120, 6, 0xF4F4F5, 0x0B0B0C)
     vt2.feed("한글 " + tmpPng + "에서 확인\r\n")
     vt2.feed(tmpPng + "\r\n")
-    scMixed = scanRowForImages(vt2.visibleRow(0), list<str>())
+    scMixed = scanRowForImages(vt2.visibleRow(0), List<str>())
     assertFalse(scMixed.isPurePathLine)
     assertEq(len(scMixed.paths), 1)
     # "한글 " occupies 5 terminal columns (2 + 2 + 1), NOT 7 UTF-8 bytes!
     assertEq(scMixed.c0s[0], 5)
-    scPure = scanRowForImages(vt2.visibleRow(1), list<str>())
+    scPure = scanRowForImages(vt2.visibleRow(1), List<str>())
     assertTrue(scPure.isPurePathLine)
     assertEq(len(scPure.paths), 1)
     file.remove(tmpPng)
@@ -230,7 +230,7 @@ test "CSS color swatches, 10-line syntax-highlighted code preview, Korean cell-c
     file.writeAll(tmpCode, sb.str())
     vt3 = TermVt(140, 6, 0xF4F4F5, 0x0B0B0C)
     vt3.feed("see " + tmpCode + ":1-20 now\r\n")
-    ref = detectCodeRefOnRow(vt3.visibleRow(0), 6, "", "", list<str>())
+    ref = detectCodeRefOnRow(vt3.visibleRow(0), 6, "", "", List<str>())
     assertFalse(isNil(ref))
     r = expect(ref, "code ref")
     assertEq(r.line0, 1)
@@ -258,14 +258,14 @@ test "YouTube URL inline and mixed-line preview detection across watch, youtu.be
     assertEq(extractYouTubeVideoId("https://example.com/not-youtube"), "")
 
     # Pure YouTube URL line -> inline preview chip enabled
-    sPure = scanLineForImages("https://www.youtube.com/watch?v=6ABXIjC53JI", list<str>())
+    sPure = scanLineForImages("https://www.youtube.com/watch?v=6ABXIjC53JI", List<str>())
     assertTrue(sPure.isPurePathLine)
     assertEq(len(sPure.ytIds), 1)
     assertEq(sPure.ytIds[0], "6ABXIjC53JI")
     assertEq(sPure.urls[0], "https://www.youtube.com/watch?v=6ABXIjC53JI")
 
     # Mixed prompt/text + YouTube URL line -> clickable underlined link + hover card (zero line shift)
-    sMixed = scanLineForImages("echo https://www.youtube.com/watch\\?v\\=6ABXIjC53JI", list<str>())
+    sMixed = scanLineForImages("echo https://www.youtube.com/watch\\?v\\=6ABXIjC53JI", List<str>())
     assertFalse(sMixed.isPurePathLine)
     assertEq(len(sMixed.ytIds), 1)
     assertEq(sMixed.ytIds[0], "6ABXIjC53JI")
@@ -283,7 +283,7 @@ test "universal media and document preview: audio WAV waveform, PDF metadata, ZI
 
     # 1. Real WAV audio fixture (44100Hz 16-bit mono, 1 second = 88200 bytes PCM)
     wavPath = path.join(file.tempDir(), "upkit_aud_" + str(os.pid()) + ".wav")
-    wbs = list<int>()
+    wbs = List<int>()
     # "RIFF" + size + "WAVE" + "fmt " + 16 + PCM(1) + ch(1) + 44100 + byteRate(88200) + align(2) + bits(16) + "data" + 88200
     hdr = [82, 73, 70, 70, 124, 88, 1, 0, 87, 65, 86, 69, 102, 109, 116, 32, 16, 0, 0, 0, 1, 0, 1, 0, 68, 172, 0, 0, 136, 88, 1, 0, 2, 0, 16, 0, 100, 97, 116, 97, 136, 88, 1, 0]
     for i in range(len(hdr)) { wbs.push(hdr[i]) }
@@ -294,7 +294,7 @@ test "universal media and document preview: audio WAV waveform, PDF metadata, ZI
     assertEq(audInfo.durationSec, 1)
     assertTrue(audInfo.metaLine.contains("44 kHz Mono"))
     assertEq(len(audInfo.waveform), 28)
-    sAud = scanLineForImages(wavPath, list<str>())
+    sAud = scanLineForImages(wavPath, List<str>())
     assertTrue(sAud.isPurePathLine)
     assertEq(sAud.kinds[0], "audio")
     file.remove(wavPath)
@@ -309,7 +309,7 @@ test "universal media and document preview: audio WAV waveform, PDF metadata, ZI
     assertTrue(pdfInfo.metaLine.contains("PDF 1.7"))
     assertTrue(pdfInfo.metaLine.contains("2 pages"))
     assertTrue(pdfInfo.lines[0].contains("Architecture Spec"))
-    sPdfMixed = scanLineForImages("보고서는 " + pdfPath + "에서 확인하세요.", list<str>())
+    sPdfMixed = scanLineForImages("보고서는 " + pdfPath + "에서 확인하세요.", List<str>())
     assertFalse(sPdfMixed.isPurePathLine)
     assertEq(sPdfMixed.kinds[0], "pdf")
     file.remove(pdfPath)
@@ -333,7 +333,7 @@ test "universal media and document preview: audio WAV waveform, PDF metadata, ZI
     assertTrue(csvInfo.lines[0].contains("name  |  role  |  score"))
     file.remove(csvPath)
 
-    sWeb = scanLineForImages("Docs at https://github.com/KennethanCeyer/up now", list<str>())
+    sWeb = scanLineForImages("Docs at https://github.com/KennethanCeyer/up now", List<str>())
     assertFalse(sWeb.isPurePathLine)
     assertEq(len(sWeb.kinds), 1)
     assertEq(sWeb.kinds[0], "url")
@@ -636,5 +636,109 @@ test "Chrome-style 5-second tab & split-pane suspend, Ctrl+Shift+T LIFO reopen, 
     assertEq(pA.sid, -1)
     assertEq(pB.sid, -1)
 
+    app.shutdownAll()
+}
+
+test "staged multi-line paste badge and one-shot atomic backspace" {
+    assertEq(countPasteLines("single line"), 1)
+    assertEq(countPasteLines("a\nb\nc\n"), 3)
+    assertEq(countPasteLines("a\r\nb\r\nc\r\nd"), 4)
+    assertFalse(shouldStageLargePaste("git status"))
+    assertTrue(shouldStageLargePaste("line1\nline2\nline3"))
+
+    app = TermAppState(NativePtyManager())
+    win = TermWindow(1, 1024, 640)
+    app.windows.push(win)
+    app.createTabInWindow(win, 0, 80, 24, false)
+    p = expect(win.activePaneObj(), "pane")
+
+    # Single-line paste passes directly without staging
+    assertFalse(app.pasteTextToPane(p, "echo hi"))
+    assertFalse(p.hasStagedPaste())
+
+    # Multi-line paste stages into rounded inline badge #1
+    big1 = "line 1\nline 2\nline 3\nline 4\nline 5"
+    assertTrue(app.pasteTextToPane(p, big1))
+    assertTrue(p.hasStagedPaste())
+    assertEq(len(p.stagedPaste), 1)
+    assertTrue(p.stagedPaste[0].isToken)
+    assertEq(p.stagedPaste[0].tokenIdx, 1)
+    assertEq(p.stagedPaste[0].lines, 5)
+    assertEq(p.stagedPaste[0].label, "copied 5 lines")
+
+    # Typing Korean/ASCII suffix after badge, then backspacing char-by-char and deleting badge in ONE backspace
+    p.stagedAppendTyped(" 설명")
+    assertEq(len(p.stagedPaste), 2)
+    assertTrue(p.stagedBackspace())
+    assertEq(p.stagedPaste[1].text, " 설")
+    assertTrue(p.stagedBackspace())
+    assertEq(p.stagedPaste[1].text, " ")
+    assertTrue(p.stagedBackspace())
+    assertEq(len(p.stagedPaste), 1)
+    # Single atomic backspace removes the entire 5-line badge!
+    assertTrue(p.stagedBackspace())
+    assertFalse(p.hasStagedPaste())
+    assertEq(len(p.stagedPaste), 0)
+
+    # Multiple staged badges increment #1, #2 and flush complete payload
+    assertTrue(app.pasteTextToPane(p, "a\nb\nc"))
+    assertTrue(app.pasteTextToPane(p, "x\ny\nz\nw"))
+    assertEq(len(p.stagedPaste), 2)
+    assertEq(p.stagedPaste[0].tokenIdx, 1)
+    assertEq(p.stagedPaste[1].tokenIdx, 2)
+    flushed = p.stagedFlushToPty(app.pty, false)
+    assertFalse(p.hasStagedPaste())
+    assertTrue(flushed.contains("a\nb\nc"))
+    assertTrue(flushed.contains("x\ny\nz\nw"))
+
+    app.shutdownAll()
+}
+
+test "external file/image drag-and-drop confirmation popup and /tmp staging" {
+    assertEq(decodeFileUriToPath("file:///tmp/my%20shot.png"), "/tmp/my shot.png")
+    assertEq(decodeFileUriToPath("file://localhost/tmp/hello%20world.txt"), "/tmp/hello world.txt")
+    assertEq(decodeFileUriToPath("file:///C:/Temp/img%201.png"), "C:/Temp/img 1.png")
+    assertEq(sanitizeDropFilename("my screenshot (1).png"), "my_screenshot__1_.png")
+    assertEq(formatShellPathForPane("/tmp/a b.png", false), "\"/tmp/a b.png\"")
+    assertEq(formatShellPathForPane("/tmp/clean.png", false), "/tmp/clean.png")
+
+    # Create a real temporary source file with binary + text bytes
+    srcPath = path.join(file.tempDir(), "upterm_src drop test_" + str(os.pid()) + ".txt")
+    file.writeAll(srcPath, "hello dropped file payload")
+
+    app = TermAppState(NativePtyManager())
+    win = TermWindow(1, 1024, 640)
+    app.windows.push(win)
+    app.createTabInWindow(win, 0, 80, 24, false)
+
+    # 1. Open popup and confirm copy to /tmp & paste
+    assertTrue(win.openDropConfirm([srcPath], false))
+    assertTrue(win.dropConfirmOpen)
+    assertEq(len(win.dropTmpPaths), 1)
+    assertTrue(win.dropTmpPaths[0].contains("upterm_drop_"))
+    pastedTmp = app.confirmDropInWindow(win, true)
+    assertFalse(win.dropConfirmOpen)
+    assertTrue(pastedTmp.contains("upterm_drop_"))
+    assertTrue(file.exists(pastedTmp))
+    assertEq(file.readAll(pastedTmp), "hello dropped file payload")
+    file.remove(pastedTmp)
+
+    # 2. Open popup and choose original path (no temp copy)
+    assertTrue(win.openDropConfirm([srcPath], false))
+    plannedTmp = win.dropTmpPaths[0]
+    pastedOrig = app.confirmDropInWindow(win, false)
+    assertFalse(win.dropConfirmOpen)
+    assertFalse(file.exists(plannedTmp))
+    assertTrue(pastedOrig.contains("upterm_src drop test_"))
+
+    # 3. Cancel pre-staged drop cleans up temp file
+    preStaged = path.join(file.tempDir(), "upterm_prestaged_" + str(os.pid()) + ".png")
+    file.writeAll(preStaged, "fake-png")
+    assertTrue(win.openDropConfirm([preStaged], true))
+    win.cancelDropConfirm()
+    assertFalse(win.dropConfirmOpen)
+    assertFalse(file.exists(preStaged))
+
+    file.remove(srcPath)
     app.shutdownAll()
 }

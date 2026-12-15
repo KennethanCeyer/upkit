@@ -339,7 +339,7 @@ class TermVt {
     scrollTop: int
     scrollBottom: int
     inAltScreen: bool
-    savedMainGrid: list<list<TermCell>>
+    savedMainGrid: List<List<TermCell>>
     savedMainCols: int
     savedMainRows: int
     savedMainCurCol: int
@@ -351,8 +351,8 @@ class TermVt {
     curLinkUrl: str
     cwd: str
 
-    grid: list<list<TermCell>>
-    scrollback: list<list<TermCell>>
+    grid: List<List<TermCell>>
+    scrollback: List<List<TermCell>>
     scrollOffset: int
     gen: int
     title: str
@@ -385,7 +385,7 @@ class TermVt {
         this.scrollTop = 0
         this.scrollBottom = r2 - 1
         this.inAltScreen = false
-        this.savedMainGrid = list<list<TermCell>>()
+        this.savedMainGrid = List<List<TermCell>>()
         this.savedMainCols = c2
         this.savedMainRows = r2
         this.savedMainCurCol = 0
@@ -396,15 +396,15 @@ class TermVt {
         this.mouseSgr = false
         this.curLinkUrl = ""
         this.cwd = ""
-        this.grid = list<list<TermCell>>()
+        this.grid = List<List<TermCell>>()
         for r in range(r2) {
-            row = list<TermCell>()
+            row = List<TermCell>()
             for col in range(c2) {
                 row.push(TermCell(defFg, defBg))
             }
             this.grid.push(row)
         }
-        this.scrollback = list<list<TermCell>>()
+        this.scrollback = List<List<TermCell>>()
         this.scrollOffset = 0
         this.gen = 1
         this.title = ""
@@ -437,9 +437,9 @@ class TermVt {
             for k in range(dropCnt) { this.scrollRegionUp(0, this.rows - 1) }
             this.curRow = r2 - 1
         }
-        newGrid = list<list<TermCell>>()
+        newGrid = List<List<TermCell>>()
         for r in range(r2) {
-            row = list<TermCell>()
+            row = List<TermCell>()
             for col in range(c2) {
                 cell = TermCell(this.defFg, this.defBg)
                 if r < len(this.grid) && col < len(this.grid[r]) {
@@ -460,8 +460,8 @@ class TermVt {
         this.gen += 1
     }
 
-    func makeBlankRow(bg: int) -> list<TermCell> {
-        row = list<TermCell>()
+    func makeBlankRow(bg: int) -> List<TermCell> {
+        row = List<TermCell>()
         for col in range(this.cols) {
             row.push(TermCell(this.defFg, bg))
         }
@@ -497,7 +497,7 @@ class TermVt {
         # Only push into scrollback on full-screen main-buffer scroll (never inside DECSTBM regions or alt screen)
         if t == 0 && b == this.rows - 1 && !this.inAltScreen {
             topRow = this.grid[0]
-            snap = list<TermCell>()
+            snap = List<TermCell>()
             for col in range(len(topRow)) {
                 nc = TermCell(this.defFg, this.defBg)
                 nc.copyFrom(topRow[col])
@@ -559,7 +559,7 @@ class TermVt {
         this.savedMainGrid = this.grid
         this.savedMainCols = this.cols
         this.savedMainRows = this.rows
-        altGrid = list<list<TermCell>>()
+        altGrid = List<List<TermCell>>()
         for r in range(this.rows) {
             altGrid.push(this.makeBlankRow(this.defBg))
         }
@@ -578,9 +578,9 @@ class TermVt {
         curCols = this.cols
         curRows = this.rows
         if len(this.savedMainGrid) > 0 {
-            restored = list<list<TermCell>>()
+            restored = List<List<TermCell>>()
             for r in range(curRows) {
-                row = list<TermCell>()
+                row = List<TermCell>()
                 for col in range(curCols) {
                     cell = TermCell(this.defFg, this.defBg)
                     if r < len(this.savedMainGrid) && col < len(this.savedMainGrid[r]) {
@@ -591,7 +591,7 @@ class TermVt {
                 restored.push(row)
             }
             this.grid = restored
-            this.savedMainGrid = list<list<TermCell>>()
+            this.savedMainGrid = List<List<TermCell>>()
         }
         this.inAltScreen = false
         this.scrollTop = 0
@@ -689,7 +689,7 @@ class TermVt {
         return true
     }
 
-    func visibleRow(r: int) -> list<TermCell> {
+    func visibleRow(r: int) -> List<TermCell> {
         sbCnt = len(this.scrollback)
         if this.inAltScreen || this.scrollOffset <= 0 || sbCnt == 0 {
             if r >= 0 && r < len(this.grid) { return this.grid[r] }
@@ -705,7 +705,7 @@ class TermVt {
         return this.makeBlankRow(this.defBg)
     }
 
-    func rowText(row: list<TermCell>) -> str {
+    func rowText(row: List<TermCell>) -> str {
         last = len(row) - 1
         while last >= 0 && (row[last].ch <= 32 && row[last].width != 0) {
             last -= 1
@@ -808,7 +808,7 @@ class TermVt {
         }
     }
 
-    func applySgr(params: list<int>) -> nil {
+    func applySgr(params: List<int>) -> nil {
         if len(params) == 0 {
             this.curFg = this.defFg
             this.curBg = this.defBg
@@ -866,7 +866,7 @@ class TermVt {
                 start = 1
             }
         }
-        params = list<int>()
+        params = List<int>()
         hasColon = false
         if start < len(raw) {
             sp = raw.readN(start, len(raw) - start)
@@ -1339,8 +1339,8 @@ func winPathExists(p: str) -> bool {
     return attr != 4294967295
 }
 
-func discoverWinWslDistros() -> list<str> {
-    out = list<str>()
+func discoverWinWslDistros() -> List<str> {
+    out = List<str>()
     if platformCurrentOs() != "windows" { return out }
     # HKEY_CURRENT_USER = 0x80000001
     hkcu = c.ptr(2147483649)
@@ -1394,7 +1394,7 @@ func discoverWinWslDistros() -> list<str> {
     return out
 }
 
-func termResolveAnyLocalPath(rawTok: str, wslDistros: list<str>) -> str {
+func termResolveAnyLocalPath(rawTok: str, wslDistros: List<str>) -> str {
     cand = trimMediaPathToken(rawTok)
     if cand.startsWith("file://") {
         cand = cand.readN(7, len(cand) - 7).toStr()
@@ -1432,7 +1432,7 @@ func termResolveAnyLocalPath(rawTok: str, wslDistros: list<str>) -> str {
     return ""
 }
 
-func termResolveLocalImagePath(rawTok: str, wslDistros: list<str>) -> str {
+func termResolveLocalImagePath(rawTok: str, wslDistros: List<str>) -> str {
     cand = trimImagePathToken(rawTok)
     if cand == "" || !hasImageExtension(cand) { return "" }
     return termResolveAnyLocalPath(cand, wslDistros)
@@ -1690,22 +1690,22 @@ func ytEnsureThumb(vid: str) -> str {
 
 class LineImageScan {
     isPurePathLine: bool
-    paths: list<str>
-    kinds: list<str>
-    urls: list<str>
-    ytIds: list<str>
-    c0s: list<int>
-    c1s: list<int>
+    paths: List<str>
+    kinds: List<str>
+    urls: List<str>
+    ytIds: List<str>
+    c0s: List<int>
+    c1s: List<int>
     lastInkCol: int
 
     func init() {
         this.isPurePathLine = false
-        this.paths = list<str>()
-        this.kinds = list<str>()
-        this.urls = list<str>()
-        this.ytIds = list<str>()
-        this.c0s = list<int>()
-        this.c1s = list<int>()
+        this.paths = List<str>()
+        this.kinds = List<str>()
+        this.urls = List<str>()
+        this.ytIds = List<str>()
+        this.c0s = List<int>()
+        this.c1s = List<int>()
         this.lastInkCol = -1
     }
 }
@@ -1715,7 +1715,7 @@ func isRowTokenSep(cp: int) -> bool {
 }
 
 # Scan terminal cell row directly so c0s/c1s are exact cell columns (even after wide Korean/CJK chars!)
-func scanRowForImages(row: list<TermCell>, wslDistros: list<str>) -> LineImageScan {
+func scanRowForImages(row: List<TermCell>, wslDistros: List<str>) -> LineImageScan {
     res = LineImageScan()
     n = len(row)
     for col in range(n) {
@@ -1733,7 +1733,7 @@ func scanRowForImages(row: list<TermCell>, wslDistros: list<str>) -> LineImageSc
         if c > res.lastInkCol { break }
         startCol = c
         sb = StrBuf()
-        byteCols = list<int>()
+        byteCols = List<int>()
         while c <= res.lastInkCol && (row[c].width == 0 || !isRowTokenSep(row[c].ch)) {
             if row[c].width > 0 {
                 u = row[c].toUtf8()
@@ -1801,7 +1801,7 @@ func scanRowForImages(row: list<TermCell>, wslDistros: list<str>) -> LineImageSc
     return res
 }
 
-func scanLineForImages(line: str, wslDistros: list<str>) -> LineImageScan {
+func scanLineForImages(line: str, wslDistros: List<str>) -> LineImageScan {
     res = LineImageScan()
     trimmed = line.trim()
     if trimmed == "" { return res }
@@ -1889,15 +1889,15 @@ class ColorSwatch {
 }
 
 class RowLayout {
-    swatches: list<ColorSwatch>
-    colX: list<int>
-    swatchX: list<int>
+    swatches: List<ColorSwatch>
+    colX: List<int>
+    swatchX: List<int>
     swatchSize: int
 
     func init() {
-        this.swatches = list<ColorSwatch>()
-        this.colX = list<int>()
-        this.swatchX = list<int>()
+        this.swatches = List<ColorSwatch>()
+        this.colX = List<int>()
+        this.swatchX = List<int>()
         this.swatchSize = 12
     }
 }
@@ -1913,7 +1913,7 @@ func isAsciiAlnumOrUnder(b: int) -> bool {
     return (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
 }
 
-func parseCssNumAt(line: str, pos: int) -> list<float> {
+func parseCssNumAt(line: str, pos: int) -> List<float> {
     # Returns [ok (1/0), nextPos, value, isPct (1/0)]
     n = len(line)
     p = pos
@@ -1952,7 +1952,7 @@ func parseCssNumAt(line: str, pos: int) -> list<float> {
     return [1.0, float(p), val, isPct]
 }
 
-func hslToRgbList(hIn: float, sIn: float, lIn: float) -> list<int> {
+func hslToRgbList(hIn: float, sIn: float, lIn: float) -> List<int> {
     h = hIn
     while h < 0.0 { h += 360.0 }
     while h >= 360.0 { h -= 360.0 }
@@ -1988,8 +1988,8 @@ func hslToRgbList(hIn: float, sIn: float, lIn: float) -> list<int> {
     ]
 }
 
-func scanRowColors(row: list<TermCell>) -> list<ColorSwatch> {
-    out = list<ColorSwatch>()
+func scanRowColors(row: List<TermCell>) -> List<ColorSwatch> {
+    out = List<ColorSwatch>()
     n = len(row)
     if n == 0 { return out }
     sb = StrBuf()
@@ -2115,7 +2115,7 @@ func isVertBoxBorder(cp: int) -> bool {
     return cp == 0x2502 || cp == 0x2503 || cp == 0x2551 || cp == 0x2506 || cp == 0x2507 || cp == 0x250A || cp == 0x250B || cp == 0x2524 || cp == 0x252B || cp == 0x2563
 }
 
-func computeRowLayout(row: list<TermCell>, ox: int, cw: int, ch: int) -> RowLayout {
+func computeRowLayout(row: List<TermCell>, ox: int, cw: int, ch: int) -> RowLayout {
     lay = RowLayout()
     lay.swatches = scanRowColors(row)
     n = len(row)
@@ -2145,7 +2145,7 @@ func computeRowLayout(row: list<TermCell>, ox: int, cw: int, ch: int) -> RowLayo
     return lay
 }
 
-func colFromPixelX(row: list<TermCell>, ox: int, cw: int, ch: int, px: int) -> int {
+func colFromPixelX(row: List<TermCell>, ox: int, cw: int, ch: int, px: int) -> int {
     n = len(row)
     if n == 0 || cw <= 0 { return 0 }
     lay = computeRowLayout(row, ox, cw, ch)
@@ -2176,7 +2176,7 @@ class CodeRefHit {
     }
 }
 
-func resolveCodeFilePath(raw: str, vtCwd: str, initialCwd: str, wslDistros: list<str>) -> str {
+func resolveCodeFilePath(raw: str, vtCwd: str, initialCwd: str, wslDistros: List<str>) -> str {
     if raw == "" || raw.startsWith("http://") || raw.startsWith("https://") { return "" }
     s = raw
     if s.startsWith("file://") {
@@ -2255,7 +2255,7 @@ func resolveCodeFilePath(raw: str, vtCwd: str, initialCwd: str, wslDistros: list
     return ""
 }
 
-func detectCodeRefOnRow(row: list<TermCell>, col: int, vtCwd: str, initialCwd: str, wslDistros: list<str>) -> CodeRefHit? {
+func detectCodeRefOnRow(row: List<TermCell>, col: int, vtCwd: str, initialCwd: str, wslDistros: List<str>) -> CodeRefHit? {
     n = len(row)
     if n == 0 || col < 0 || col >= n { return nil }
     c = col
@@ -2267,7 +2267,7 @@ func detectCodeRefOnRow(row: list<TermCell>, col: int, vtCwd: str, initialCwd: s
     while c1 + 1 < n && (row[c1 + 1].width == 0 || !isRowTokenSep(row[c1 + 1].ch)) { c1 += 1 }
 
     sb = StrBuf()
-    byteCols = list<int>()
+    byteCols = List<int>()
     for cc in range(c0, c1 + 1) {
         if row[cc].width == 0 { continue }
         u = row[cc].toUtf8()
@@ -2345,7 +2345,7 @@ func detectCodeRefOnRow(row: list<TermCell>, col: int, vtCwd: str, initialCwd: s
 
 # === Zero-Dependency Standard RGBA PNG Writer (for Clipboard Image -> Temp PNG Path Paste) ===
 
-func pngPushBe32(out: list<int>, v: int) -> nil {
+func pngPushBe32(out: List<int>, v: int) -> nil {
     out.push((v >> 24) & 255)
     out.push((v >> 16) & 255)
     out.push((v >> 8) & 255)
@@ -2361,7 +2361,7 @@ func pngUpdateCrc(crcIn: int, b: int) -> int {
     return crc
 }
 
-func pngAppendChunk(out: list<int>, t0: int, t1: int, t2: int, t3: int, payload: list<int>) -> nil {
+func pngAppendChunk(out: List<int>, t0: int, t1: int, t2: int, t3: int, payload: List<int>) -> nil {
     pngPushBe32(out, len(payload))
     out.push(t0)
     out.push(t1)
@@ -2384,7 +2384,7 @@ func writeRgbaPng(outPath: str, rgbaPtr: Ptr, w: int, h: int) -> bool {
     if outPath == "" || rgbaPtr.isNull() || w <= 0 || h <= 0 || w > 4096 || h > 4096 { return false }
     rowBytes = 1 + w * 4
     rawLen = rowBytes * h
-    zdata = list<int>()
+    zdata = List<int>()
     zdata.push(0x78)
     zdata.push(0x01)
     s1 = 1
@@ -2417,10 +2417,10 @@ func writeRgbaPng(outPath: str, rgbaPtr: Ptr, w: int, h: int) -> bool {
     }
     pngPushBe32(zdata, (s2 << 16) | s1)
 
-    png = list<int>()
+    png = List<int>()
     sig = [137, 80, 78, 71, 13, 10, 26, 10]
     for i in range(len(sig)) { png.push(sig[i]) }
-    ihdr = list<int>()
+    ihdr = List<int>()
     pngPushBe32(ihdr, w)
     pngPushBe32(ihdr, h)
     ihdr.push(8)
@@ -2430,7 +2430,7 @@ func writeRgbaPng(outPath: str, rgbaPtr: Ptr, w: int, h: int) -> bool {
     ihdr.push(0)
     pngAppendChunk(png, 73, 72, 68, 82, ihdr)
     pngAppendChunk(png, 73, 68, 65, 84, zdata)
-    pngAppendChunk(png, 73, 69, 78, 68, list<int>())
+    pngAppendChunk(png, 73, 69, 78, 68, List<int>())
     return file.writeByteList(outPath, png) == len(png)
 }
 
@@ -2513,6 +2513,159 @@ class TermClipEntry {
         this.text = text
         this.timeLabel = label
     }
+}
+
+# === Staged Multi-line Paste & External Drag-and-Drop Helpers ===
+
+class StagedPasteSeg {
+    isToken: bool
+    tokenIdx: int
+    text: str
+    lines: int
+    label: str
+
+    func init(isToken: bool, tokenIdx: int, text: str, lines: int) {
+        this.isToken = isToken
+        this.tokenIdx = tokenIdx
+        this.text = text
+        this.lines = lines
+        if isToken {
+            if lines == 1 {
+                this.label = "copied 1 line"
+            } else {
+                this.label = "copied " + str(lines) + " lines"
+            }
+        } else {
+            this.label = text
+        }
+    }
+}
+
+func countPasteLines(txt: str) -> int {
+    if txt == "" { return 0 }
+    norm = txt.replace("\r\n", "\n").replace("\r", "\n")
+    endIdx = len(norm)
+    if endIdx > 0 && norm.byteAt(endIdx - 1) == 10 {
+        endIdx -= 1
+    }
+    if endIdx == 0 { return 1 }
+    cnt = 1
+    for i in range(endIdx) {
+        if norm.byteAt(i) == 10 { cnt += 1 }
+    }
+    return cnt
+}
+
+func shouldStageLargePaste(txt: str) -> bool {
+    if txt == "" { return false }
+    lines = countPasteLines(txt)
+    if lines >= 3 { return true }
+    if lines >= 2 && len(txt) >= 120 { return true }
+    return false
+}
+
+func decodeFileUriToPath(rawUri: str) -> str {
+    s = rawUri.trim()
+    if s == "" { return "" }
+    if s.startsWith("file://localhost/") {
+        s = s.readN(16, len(s) - 16).toStr()
+    } else if s.startsWith("file:///") {
+        s = s.readN(7, len(s) - 7).toStr()
+    } else if s.startsWith("file://") {
+        s = s.readN(7, len(s) - 7).toStr()
+    }
+    sb = StrBuf()
+    i = 0
+    n = len(s)
+    while i < n {
+        b = s.byteAt(i)
+        if b == 37 && i + 2 < n {
+            h1 = hexDigitVal(s.byteAt(i + 1))
+            h2 = hexDigitVal(s.byteAt(i + 2))
+            if h1 >= 0 && h2 >= 0 {
+                sb.appendByte(byte((h1 << 4) | h2))
+                i += 3
+                continue
+            }
+        }
+        sb.appendByte(byte(b))
+        i += 1
+    }
+    out = sb.str()
+    # Windows file:///C:/... leaves a leading slash before drive letter
+    if len(out) >= 3 && out.byteAt(0) == 47 && out.byteAt(2) == 58 {
+        out = out.readN(1, len(out) - 1).toStr()
+    }
+    return out
+}
+
+func sanitizeDropFilename(rawName: str) -> str {
+    if rawName == "" { return "file" }
+    sb = StrBuf()
+    for i in range(len(rawName)) {
+        b = rawName.byteAt(i)
+        ok = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 46 || b == 45 || b == 95
+        if ok { sb.appendByte(byte(b)) }
+        else { sb.appendByte(byte(95)) }
+    }
+    out = sb.str()
+    if out == "" || out == "." || out == ".." { return "file" }
+    return out
+}
+
+func formatShellPathForPane(rawPath: str, isWslShell: bool) -> str {
+    p = rawPath
+    if platformCurrentOs() == "windows" && isWslShell && len(p) >= 3 && p.byteAt(1) == 58 {
+        drv = p.readN(0, 1).toStr().toLower()
+        rest = p.readN(3, len(p) - 3).toStr().replace("\\", "/")
+        p = "/mnt/" + drv + "/" + rest
+    }
+    needsQuote = false
+    for i in range(len(p)) {
+        b = p.byteAt(i)
+        if b == 32 || b == 9 || b == 39 || b == 34 || b == 40 || b == 41 || b == 38 || b == 59 || b == 36 {
+            needsQuote = true
+            break
+        }
+    }
+    if needsQuote {
+        return "\"" + p.replace("\"", "\\\"") + "\""
+    }
+    return p
+}
+
+func copyFileBinary(srcPath: str, dstPath: str) -> bool {
+    if srcPath == "" || dstPath == "" || !file.exists(srcPath) { return false }
+    try {
+        sf = file.open(srcPath, "rb")
+        df = file.open(dstPath, "wb")
+        copied = sf.copyTo(df)
+        sf.close()
+        df.close()
+        return copied >= 0 && file.exists(dstPath)
+    } catch {
+        return false
+    }
+}
+
+func buildTempDropTargetPath(srcPath: str, tsMs: int, idx: int, total: int) -> str {
+    base = sanitizeDropFilename(path.base(srcPath))
+    fname = "upterm_drop_" + str(tsMs) + "_" + base
+    if total > 1 {
+        fname = "upterm_drop_" + str(tsMs) + "_" + str(idx) + "_" + base
+    }
+    return path.join(file.tempDir(), fname)
+}
+
+func formatDropBytes(n: int) -> str {
+    if n < 0 { return "0 B" }
+    if n < 1024 { return str(n) + " B" }
+    if n < 1048576 {
+        kb = (n + 512) / 1024
+        return str(kb) + " KB"
+    }
+    mb10 = (n * 10 + 524288) / 1048576
+    return str(mb10 / 10) + "." + str(mb10 % 10) + " MB"
 }
 
 class TermTextInput {
@@ -2632,7 +2785,7 @@ class TermAtOption {
     }
 }
 
-func buildAtCompletions(prefix: str) -> list<TermAtOption> {
+func buildAtCompletions(prefix: str) -> List<TermAtOption> {
     all = [
         TermAtOption("@config", "Open settings drawer (theme, icon, guardrails)"),
         TermAtOption("@theme", "Cycle or switch active color theme"),
@@ -2646,7 +2799,7 @@ func buildAtCompletions(prefix: str) -> list<TermAtOption> {
     ]
     p = prefix.toLower().trim()
     if p == "" || p == "@" { return all }
-    out = list<TermAtOption>()
+    out = List<TermAtOption>()
     for i in range(len(all)) {
         if all[i].cmd.toLower().startsWith(p) || all[i].cmd.toLower().contains(p) {
             out.push(all[i])
@@ -2702,8 +2855,8 @@ class TermPane {
     iconKind: int
     sid: int
     vt: TermVt
-    imgs: list<TermInlineImg>
-    thumbHits: list<TermThumbHit>
+    imgs: List<TermInlineImg>
+    thumbHits: List<TermThumbHit>
     selActive: bool
     selDragging: bool
     selR0: int
@@ -2735,15 +2888,16 @@ class TermPane {
     cachedScanGen: int
     cachedScanOff: int
     cachedScanRows: int
-    cachedScans: list<LineImageScan>
+    cachedScans: List<LineImageScan>
     cachedLayoutGen: int
     cachedLayoutOff: int
     cachedLayoutOx: int
     cachedLayoutCw: int
     cachedLayoutCh: int
-    cachedLayouts: list<RowLayout>
+    cachedLayouts: List<RowLayout>
     scanCacheHits: int
     scanCacheMisses: int
+    stagedPaste: List<StagedPasteSeg>
 
     func init(id: int, title: str, iconKind: int, shellIdx: int, cols: int, rows: int, defFg: int, defBg: int, fontSize: int) {
         this.inUse = true
@@ -2752,8 +2906,8 @@ class TermPane {
         this.iconKind = iconKind
         this.sid = -1
         this.vt = TermVt(cols, rows, defFg, defBg)
-        this.imgs = list<TermInlineImg>()
-        this.thumbHits = list<TermThumbHit>()
+        this.imgs = List<TermInlineImg>()
+        this.thumbHits = List<TermThumbHit>()
         this.selActive = false
         this.selDragging = false
         this.selR0 = 0
@@ -2785,18 +2939,19 @@ class TermPane {
         this.cachedScanGen = -1
         this.cachedScanOff = -1
         this.cachedScanRows = 0
-        this.cachedScans = list<LineImageScan>()
+        this.cachedScans = List<LineImageScan>()
         this.cachedLayoutGen = -1
         this.cachedLayoutOff = -1
         this.cachedLayoutOx = -1
         this.cachedLayoutCw = 0
         this.cachedLayoutCh = 0
-        this.cachedLayouts = list<RowLayout>()
+        this.cachedLayouts = List<RowLayout>()
         this.scanCacheHits = 0
         this.scanCacheMisses = 0
+        this.stagedPaste = List<StagedPasteSeg>()
     }
 
-    func ensureRowScans(wslDistros: list<str>) -> nil {
+    func ensureRowScans(wslDistros: List<str>) -> nil {
         if this.vt.gen == this.cachedScanGen && this.vt.scrollOffset == this.cachedScanOff && this.vt.rows == this.cachedScanRows && len(this.cachedScans) == this.vt.rows {
             this.scanCacheHits += 1
             return
@@ -2865,6 +3020,105 @@ class TermPane {
         }
         this.imgs.clear()
     }
+
+    func hasStagedPaste() -> bool {
+        return len(this.stagedPaste) > 0
+    }
+
+    func nextStagedTokenIdx() -> int {
+        mx = 0
+        for i in range(len(this.stagedPaste)) {
+            if this.stagedPaste[i].isToken && this.stagedPaste[i].tokenIdx > mx {
+                mx = this.stagedPaste[i].tokenIdx
+            }
+        }
+        return mx + 1
+    }
+
+    func stagePasteText(txt: str) -> bool {
+        if txt == "" { return false }
+        if !this.hasStagedPaste() && !shouldStageLargePaste(txt) {
+            return false
+        }
+        if shouldStageLargePaste(txt) {
+            idx = this.nextStagedTokenIdx()
+            this.stagedPaste.push(StagedPasteSeg(true, idx, txt, countPasteLines(txt)))
+        } else {
+            this.stagedAppendTyped(txt)
+        }
+        return true
+    }
+
+    func stagedAppendTyped(s: str) -> nil {
+        if s == "" { return }
+        n = len(this.stagedPaste)
+        if n > 0 && !this.stagedPaste[n - 1].isToken {
+            this.stagedPaste[n - 1].text = this.stagedPaste[n - 1].text + s
+            this.stagedPaste[n - 1].label = this.stagedPaste[n - 1].text
+        } else {
+            this.stagedPaste.push(StagedPasteSeg(false, 0, s, 1))
+        }
+    }
+
+    func stagedBackspace() -> bool {
+        n = len(this.stagedPaste)
+        if n == 0 { return false }
+        last = this.stagedPaste[n - 1]
+        if last.isToken {
+            _ = this.stagedPaste.pop()
+            return true
+        }
+        if len(last.text) <= 1 {
+            _ = this.stagedPaste.pop()
+            return true
+        }
+        prev = len(last.text) - 1
+        while prev > 0 && (last.text.byteAt(prev) & 192) == 128 { prev -= 1 }
+        if prev <= 0 {
+            _ = this.stagedPaste.pop()
+        } else {
+            last.text = last.text.readN(0, prev).toStr()
+            last.label = last.text
+        }
+        return true
+    }
+
+    func stagedDisplayText() -> str {
+        sb = StrBuf()
+        for i in range(len(this.stagedPaste)) {
+            sb.append(this.stagedPaste[i].label)
+        }
+        return sb.str()
+    }
+
+    func stagedFullPayload() -> str {
+        sb = StrBuf()
+        for i in range(len(this.stagedPaste)) {
+            sb.append(this.stagedPaste[i].text)
+        }
+        return sb.str()
+    }
+
+    func stagedClear() -> nil {
+        this.stagedPaste.clear()
+    }
+
+    func stagedFlushToPty(pty: NativePtyManager, sendEnter: bool) -> str {
+        full = this.stagedFullPayload()
+        this.stagedPaste.clear()
+        if this.sid > 0 && full != "" {
+            this.vt.scrollOffset = 0
+            if this.vt.bracketedPaste {
+                pty.write(this.sid, "\x1b[200~" + full + "\x1b[201~")
+            } else {
+                pty.write(this.sid, full)
+            }
+            if sendEnter {
+                pty.write(this.sid, "\r")
+            }
+        }
+        return full
+    }
 }
 
 class TermTab {
@@ -2873,9 +3127,9 @@ class TermTab {
     title: str
     customTitle: bool
     iconKind: int
-    panes: list<TermPane>
+    panes: List<TermPane>
     activePane: int
-    nodes: list<TermSplitNode>
+    nodes: List<TermSplitNode>
     rootNode: int
 
     func init(id: int, title: str, iconKind: int, firstPane: TermPane) {
@@ -2884,10 +3138,10 @@ class TermTab {
         this.title = title
         this.customTitle = false
         this.iconKind = iconKind
-        this.panes = list<TermPane>()
+        this.panes = List<TermPane>()
         this.panes.push(firstPane)
         this.activePane = 0
-        this.nodes = list<TermSplitNode>()
+        this.nodes = List<TermSplitNode>()
         root = TermSplitNode()
         root.inUse = true
         root.isLeaf = true
@@ -3095,7 +3349,7 @@ class TermWindow {
     backH: int
     winW: int
     winH: int
-    tabs: list<TermTab>
+    tabs: List<TermTab>
     activeTab: int
     tabScroll: int
     hoverZone: int
@@ -3110,7 +3364,7 @@ class TermWindow {
     frameTimerActive: bool
     searchOpen: bool
     searchInput: TermTextInput
-    searchHits: list<TermSearchHit>
+    searchHits: List<TermSearchHit>
     searchCur: int
     histOpen: bool
     histInput: TermTextInput
@@ -3146,6 +3400,13 @@ class TermWindow {
     imeComposing: bool
     imePreedit: str
     swallowNextCtrlChar: bool
+    dropConfirmOpen: bool
+    dropSrcPaths: List<str>
+    dropTmpPaths: List<str>
+    dropAlreadyStaged: bool
+    dropSelectedBtn: int
+    dropPreviewImg: str
+    dropSummarySize: str
 
     func init(winId: int, w: int, h: int) {
         this.inUse = true
@@ -3159,7 +3420,7 @@ class TermWindow {
         this.backH = 0
         this.winW = w
         this.winH = h
-        this.tabs = list<TermTab>()
+        this.tabs = List<TermTab>()
         this.activeTab = 0
         this.tabScroll = 0
         this.hoverZone = 0
@@ -3174,7 +3435,7 @@ class TermWindow {
         this.frameTimerActive = false
         this.searchOpen = false
         this.searchInput = TermTextInput()
-        this.searchHits = list<TermSearchHit>()
+        this.searchHits = List<TermSearchHit>()
         this.searchCur = 0
         this.histOpen = false
         this.histInput = TermTextInput()
@@ -3210,6 +3471,66 @@ class TermWindow {
         this.imeComposing = false
         this.imePreedit = ""
         this.swallowNextCtrlChar = false
+        this.dropConfirmOpen = false
+        this.dropSrcPaths = List<str>()
+        this.dropTmpPaths = List<str>()
+        this.dropAlreadyStaged = false
+        this.dropSelectedBtn = 0
+        this.dropPreviewImg = ""
+        this.dropSummarySize = ""
+    }
+
+    func openDropConfirm(paths: List<str>, alreadyStaged: bool) -> bool {
+        cleaned = List<str>()
+        for i in range(len(paths)) {
+            p = paths[i].trim()
+            if p != "" { cleaned.push(p) }
+        }
+        if len(cleaned) == 0 { return false }
+        this.dropSrcPaths.clear()
+        this.dropTmpPaths.clear()
+        ts = time.nowMs()
+        totalBytes = 0
+        preview = ""
+        for i in range(len(cleaned)) {
+            sp = cleaned[i]
+            this.dropSrcPaths.push(sp)
+            if alreadyStaged {
+                this.dropTmpPaths.push(sp)
+            } else {
+                this.dropTmpPaths.push(buildTempDropTargetPath(sp, ts, i, len(cleaned)))
+            }
+            if file.exists(sp) {
+                try { totalBytes += file.size(sp) } catch { pass }
+            }
+            if preview == "" && hasImageExtension(sp) && file.exists(sp) {
+                preview = sp
+            }
+        }
+        this.dropAlreadyStaged = alreadyStaged
+        this.dropSelectedBtn = 0
+        this.dropPreviewImg = preview
+        this.dropSummarySize = formatDropBytes(totalBytes)
+        this.dropConfirmOpen = true
+        return true
+    }
+
+    func cancelDropConfirm() -> nil {
+        if this.dropAlreadyStaged {
+            for i in range(len(this.dropSrcPaths)) {
+                sp = this.dropSrcPaths[i]
+                if sp != "" && file.exists(sp) {
+                    try { file.remove(sp) } catch { pass }
+                }
+            }
+        }
+        this.dropSrcPaths.clear()
+        this.dropTmpPaths.clear()
+        this.dropAlreadyStaged = false
+        this.dropSelectedBtn = 0
+        this.dropPreviewImg = ""
+        this.dropSummarySize = ""
+        this.dropConfirmOpen = false
     }
 
     func activeTabObj() -> TermTab? {
@@ -3252,21 +3573,21 @@ class SuspendedItem {
 
 class TermAppState {
     pty: NativePtyManager
-    themes: list<TermTheme>
+    themes: List<TermTheme>
     activeTheme: int
-    shells: list<TermShell>
+    shells: List<TermShell>
     defaultShell: int
     appIconPreset: int
     customIconPath: str
     initialCwd: str
     configPath: str
     fontSize: int
-    windows: list<TermWindow>
+    windows: List<TermWindow>
     nextTabId: int
     nextPaneId: int
     cursorBlinkOn: bool
-    cmdHistory: list<str>
-    clipHistory: list<TermClipEntry>
+    cmdHistory: List<str>
+    clipHistory: List<TermClipEntry>
     sessionMem: StrBuf
     sessionStartMs: int
     lastTimeBucket: int
@@ -3283,30 +3604,30 @@ class TermAppState {
     guardBlockDrop: bool
     guardBlockNet: bool
     guardAllowExec: bool
-    wslDistros: list<str>
+    wslDistros: List<str>
     codeCache: CodePreviewCache
     mediaCache: MediaPreviewCache
     audioPlayer: NativeAudioPlayer
     suspendGraceMs: int
-    suspended: list<SuspendedItem>
+    suspended: List<SuspendedItem>
 
     func init(pty: NativePtyManager) {
         this.pty = pty
-        this.themes = list<TermTheme>()
+        this.themes = List<TermTheme>()
         this.activeTheme = 0
-        this.shells = list<TermShell>()
+        this.shells = List<TermShell>()
         this.defaultShell = 0
         this.appIconPreset = 0
         this.customIconPath = ""
         this.initialCwd = ""
         this.configPath = ""
         this.fontSize = 13
-        this.windows = list<TermWindow>()
+        this.windows = List<TermWindow>()
         this.nextTabId = 1
         this.nextPaneId = 1
         this.cursorBlinkOn = true
-        this.cmdHistory = list<str>()
-        this.clipHistory = list<TermClipEntry>()
+        this.cmdHistory = List<str>()
+        this.clipHistory = List<TermClipEntry>()
         this.sessionMem = StrBuf()
         this.sessionStartMs = time.nowMs()
         this.lastTimeBucket = -1
@@ -3328,7 +3649,7 @@ class TermAppState {
         this.mediaCache = MediaPreviewCache()
         this.audioPlayer = NativeAudioPlayer()
         this.suspendGraceMs = 5000
-        this.suspended = list<SuspendedItem>()
+        this.suspended = List<SuspendedItem>()
     }
 
     func reset() -> int {
@@ -3931,5 +4252,75 @@ class TermAppState {
             this.agentHudText = "Analyzing with local model " + this.agentModelId + ":\n> " + q
             this.recordSessionEvent("agent", q)
         }
+    }
+
+    func pasteTextToPane(p: TermPane, txt: str) -> bool {
+        if txt == "" { return false }
+        this.recordClipHistory(txt)
+        p.vt.scrollOffset = 0
+        if p.stagePasteText(txt) {
+            return true
+        }
+        if p.sid > 0 {
+            if p.vt.bracketedPaste {
+                this.pty.write(p.sid, "\x1b[200~" + txt + "\x1b[201~")
+            } else {
+                this.pty.write(p.sid, txt)
+            }
+        }
+        return false
+    }
+
+    func confirmDropInWindow(win: TermWindow, useTempCopy: bool) -> str {
+        if !win.dropConfirmOpen || len(win.dropSrcPaths) == 0 {
+            win.dropConfirmOpen = false
+            return ""
+        }
+        po = win.activePaneObj()
+        isWsl = false
+        if !isNil(po) {
+            isWsl = (expect(po, "pane").iconKind == 2)
+        }
+        parts = List<str>()
+        for i in range(len(win.dropSrcPaths)) {
+            sp = win.dropSrcPaths[i]
+            tp = sp
+            if i < len(win.dropTmpPaths) { tp = win.dropTmpPaths[i] }
+            chosen = sp
+            if useTempCopy {
+                if win.dropAlreadyStaged {
+                    chosen = sp
+                } else if copyFileBinary(sp, tp) {
+                    chosen = tp
+                } else {
+                    chosen = sp
+                }
+            }
+            parts.push(formatShellPathForPane(chosen, isWsl))
+        }
+        joined = parts.join(" ")
+        win.dropSrcPaths.clear()
+        win.dropTmpPaths.clear()
+        win.dropAlreadyStaged = false
+        win.dropSelectedBtn = 0
+        win.dropPreviewImg = ""
+        win.dropSummarySize = ""
+        win.dropConfirmOpen = false
+        if joined == "" { return "" }
+        this.recordClipHistory(joined)
+        if !isNil(po) {
+            p = expect(po, "pane")
+            p.vt.scrollOffset = 0
+            if p.hasStagedPaste() {
+                p.stagedAppendTyped(" " + joined)
+            } else if p.sid > 0 {
+                if p.vt.bracketedPaste {
+                    this.pty.write(p.sid, "\x1b[200~" + joined + "\x1b[201~")
+                } else {
+                    this.pty.write(p.sid, joined)
+                }
+            }
+        }
+        return joined
     }
 }

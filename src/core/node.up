@@ -76,7 +76,7 @@ class UiNode {
     styles: Map<str, str>
     aria: Map<str, str>
     events: Map<str, str>
-    children: list<UiNode>
+    children: List<UiNode>
 
     func init(id: str, kind: str) {
         this.id = id
@@ -87,7 +87,7 @@ class UiNode {
         this.styles = Map<str, str>()
         this.aria = Map<str, str>()
         this.events = Map<str, str>()
-        this.children = list<UiNode>()
+        this.children = List<UiNode>()
     }
 
     func setKey(k: str) -> UiNode {
@@ -152,7 +152,7 @@ func uiFindById(root: UiNode, targetId: str) -> UiNode? {
     return nil
 }
 
-func uiFindIdsByRole(root: UiNode, role: str, out: list<str>) -> nil {
+func uiFindIdsByRole(root: UiNode, role: str, out: List<str>) -> nil {
     if root.aria.has("role") && root.aria["role"] == role {
         out.push(root.id)
     }
@@ -171,7 +171,7 @@ func uiCollectText(root: UiNode, acc: StrBuf) -> nil {
     }
 }
 
-func uiDiffMaps(op: str, targetId: str, oldMap: Map<str, str>, newMap: Map<str, str>, patches: list<UiPatch>) -> nil {
+func uiDiffMaps(op: str, targetId: str, oldMap: Map<str, str>, newMap: Map<str, str>, patches: List<UiPatch>) -> nil {
     newKeys = newMap.keys()
     for i in range(len(newKeys)) {
         k = newKeys[i]
@@ -189,7 +189,7 @@ func uiDiffMaps(op: str, targetId: str, oldMap: Map<str, str>, newMap: Map<str, 
     }
 }
 
-func uiDiffNodes(prev: UiNode, next: UiNode, patches: list<UiPatch>) -> nil {
+func uiDiffNodes(prev: UiNode, next: UiNode, patches: List<UiPatch>) -> nil {
     if prev.kind != next.kind || prev.nodeKey != next.nodeKey {
         patches.push(UiPatch(PatchOp.Replace, prev.id, next.kind, next.id, -1))
         return
@@ -216,8 +216,8 @@ func uiDiffNodes(prev: UiNode, next: UiNode, patches: list<UiPatch>) -> nil {
     }
 }
 
-func uiDiffTrees(prev: UiNode, next: UiNode) -> list<UiPatch> {
-    patches = list<UiPatch>()
+func uiDiffTrees(prev: UiNode, next: UiNode) -> List<UiPatch> {
+    patches = List<UiPatch>()
     uiDiffNodes(prev, next, patches)
     return patches
 }

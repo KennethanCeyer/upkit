@@ -129,12 +129,12 @@ func shortcutFromKeyEvent(ev: UiEvent) -> str {
 
 class ShortcutRegistry {
     platformName: str
-    bindings: list<ShortcutBinding>
+    bindings: List<ShortcutBinding>
     lookup: Map<str, str>
 
     func init(platformName: str) {
         this.platformName = platformName
-        this.bindings = list<ShortcutBinding>()
+        this.bindings = List<ShortcutBinding>()
         this.lookup = Map<str, str>()
     }
 
@@ -157,7 +157,7 @@ class ShortcutRegistry {
     func displayChord(raw: str) -> str {
         isMac = this.platformName == "macos" || this.platformName == "darwin"
         parts = raw.split("+")
-        out = list<str>()
+        out = List<str>()
         for i in range(len(parts)) {
             t = parts[i].trim()
             tl = t.toLower()

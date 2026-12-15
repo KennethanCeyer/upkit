@@ -34,13 +34,13 @@ func routeMatchPattern(pattern: str, path: str) -> RouteMatch {
 }
 
 class Router {
-    routes: list<str>
-    history: list<str>
+    routes: List<str>
+    history: List<str>
     cursor: int
 
     func init(initialPath: str) {
-        this.routes = list<str>()
-        this.history = list<str>()
+        this.routes = List<str>()
+        this.history = List<str>()
         this.history.push(initialPath)
         this.cursor = 0
     }
@@ -90,24 +90,24 @@ class Router {
 }
 
 class FocusManager {
-    order: list<str>
+    order: List<str>
     focusedId: str
-    trapStack: list<list<str>>
+    trapStack: List<List<str>>
 
     func init() {
-        this.order = list<str>()
+        this.order = List<str>()
         this.focusedId = ""
-        this.trapStack = list<list<str>>()
+        this.trapStack = List<List<str>>()
     }
 
-    func setOrder(ids: list<str>) -> nil {
+    func setOrder(ids: List<str>) -> nil {
         this.order = ids.clone()
         if this.focusedId == "" && len(this.order) > 0 {
             this.focusedId = this.order[0]
         }
     }
 
-    func activeList() -> list<str> {
+    func activeList() -> List<str> {
         if len(this.trapStack) > 0 {
             return this.trapStack[len(this.trapStack) - 1]
         }
@@ -151,7 +151,7 @@ class FocusManager {
         return this.focusedId
     }
 
-    func pushTrap(ids: list<str>) -> nil {
+    func pushTrap(ids: List<str>) -> nil {
         this.trapStack.push(ids.clone())
         if len(ids) > 0 { this.focusedId = ids[0] }
     }

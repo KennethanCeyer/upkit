@@ -189,6 +189,27 @@ func lxGtkClipboardWaitText(cb: Ptr) -> Ptr
 @c.extern(lib = "libgtk-3.so.0", sym = "gtk_clipboard_wait_for_image")
 func lxGtkClipboardWaitImage(cb: Ptr) -> Ptr
 
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_drag_dest_set")
+func lxGtkDragDestSet(w: Ptr, flags: int32, targets: Ptr, nTargets: int32, actions: int32) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_drag_dest_add_uri_targets")
+func lxGtkDragDestAddUriTargets(w: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_drag_dest_add_image_targets")
+func lxGtkDragDestAddImageTargets(w: Ptr) -> nil
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_selection_data_get_uris")
+func lxGtkSelectionGetUris(selData: Ptr) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_selection_data_get_pixbuf")
+func lxGtkSelectionGetPixbuf(selData: Ptr) -> Ptr
+
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_drag_finish")
+func lxGtkDragFinish(ctx: Ptr, success: int32, del: int32, time: uint32) -> nil
+
+@c.extern(lib = "libglib-2.0.so.0", sym = "g_strfreev")
+func lxGStrfreev(strArr: Ptr) -> nil
+
 @c.extern(lib = "libgdk-3.so.0", sym = "gdk_keyval_to_unicode")
 func lxGdkKeyvalToUnicode(kv: uint32) -> uint32
 

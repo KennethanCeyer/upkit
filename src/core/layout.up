@@ -82,9 +82,9 @@ class ComputedBox {
     }
 }
 
-func layoutComputeFlex(container: Rect, dir: str, justify: str, align: str, gap: float, items: list<LayoutItem>) -> list<ComputedBox> {
+func layoutComputeFlex(container: Rect, dir: str, justify: str, align: str, gap: float, items: List<LayoutItem>) -> List<ComputedBox> {
     n = len(items)
-    out = list<ComputedBox>()
+    out = List<ComputedBox>()
     if n == 0 { return out }
 
     isRow = dir == FlexDirection.Row
@@ -98,7 +98,7 @@ func layoutComputeFlex(container: Rect, dir: str, justify: str, align: str, gap:
     totalGap = gap * float(max(0, n - 1))
     availMain = max(0.0, mainTotal - totalGap)
 
-    sizes = list<float>()
+    sizes = List<float>()
     usedMain = 0.0
     totalGrow = 0.0
     for i in range(n) {
@@ -159,8 +159,8 @@ func layoutComputeFlex(container: Rect, dir: str, justify: str, align: str, gap:
     return out
 }
 
-func layoutComputeGrid(container: Rect, cols: int, rowHeight: float, colGap: float, rowGap: float, ids: list<str>) -> list<ComputedBox> {
-    out = list<ComputedBox>()
+func layoutComputeGrid(container: Rect, cols: int, rowHeight: float, colGap: float, rowGap: float, ids: List<str>) -> List<ComputedBox> {
+    out = List<ComputedBox>()
     c = max(1, cols)
     n = len(ids)
     if n == 0 { return out }
@@ -207,7 +207,7 @@ func splitMakeBranch(id: str, axis: str, ratio: float, first: SplitNode, second:
     return n
 }
 
-func layoutComputeSplitInto(node: SplitNode, bounds: Rect, sashPx: float, out: list<ComputedBox>) -> nil {
+func layoutComputeSplitInto(node: SplitNode, bounds: Rect, sashPx: float, out: List<ComputedBox>) -> nil {
     if node.isLeaf {
         out.push(ComputedBox(node.paneId, bounds))
         return
@@ -240,13 +240,13 @@ func layoutComputeSplitInto(node: SplitNode, bounds: Rect, sashPx: float, out: l
     }
 }
 
-func layoutComputeSplit(root: SplitNode, bounds: Rect, sashPx: float) -> list<ComputedBox> {
-    out = list<ComputedBox>()
+func layoutComputeSplit(root: SplitNode, bounds: Rect, sashPx: float) -> List<ComputedBox> {
+    out = List<ComputedBox>()
     layoutComputeSplitInto(root, bounds, sashPx, out)
     return out
 }
 
-func layoutHitTest(boxes: list<ComputedBox>, px: float, py: float) -> str {
+func layoutHitTest(boxes: List<ComputedBox>, px: float, py: float) -> str {
     i = len(boxes) - 1
     while i >= 0 {
         if boxes[i].rect.contains(px, py) {

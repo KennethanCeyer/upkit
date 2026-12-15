@@ -34,7 +34,7 @@ class ThemeSpec {
     termFg: str
     termCursor: str
     termSelection: str
-    ansiPalette: list<str>
+    ansiPalette: List<str>
 
     func init(id: str, name: str, mode: str) {
         this.id = id
@@ -370,11 +370,11 @@ func themeFromPalette(id: str, name: str, mode: str, bgC: str, bgS: str, bgE: st
 
 class ThemeRegistry {
     themes: Map<str, ThemeSpec>
-    order: list<str>
+    order: List<str>
 
     func init() {
         this.themes = Map<str, ThemeSpec>()
-        this.order = list<str>()
+        this.order = List<str>()
         this.register(themeMonoDark())
         this.register(themeMonoLight())
         this.register(themeUpDark())
@@ -489,7 +489,7 @@ class ThemeRegistry {
         return this.themes.has(id)
     }
 
-    func listIds() -> list<str> {
+    func listIds() -> List<str> {
         return this.order.clone()
     }
 
@@ -633,8 +633,8 @@ func designIsValidRemixIcon(iconName: str) -> bool {
     return iconName.startsWith("ri-") && len(iconName) > 3 && !designHasEmoji(iconName)
 }
 
-func designAuditCss(cssText: str) -> list<str> {
-    issues = list<str>()
+func designAuditCss(cssText: str) -> List<str> {
+    issues = List<str>()
     lower = cssText.toLower()
     if lower.contains("box-shadow:") && !lower.contains("box-shadow: none") {
         issues.push("forbidden box-shadow detected; flat design requires zero drop shadows")

@@ -135,7 +135,7 @@ func uiSlider(id: str, minVal: float, maxVal: float, curVal: float, stepVal: flo
     return n
 }
 
-func uiSelect(id: str, selected: str, options: list<str>, actionId: str) -> UiNode {
+func uiSelect(id: str, selected: str, options: List<str>, actionId: str) -> UiNode {
     n = UiNode(id, NodeKind.Select)
     n.setProp("value", selected)
     n.setProp("options", options.join("|"))
@@ -225,7 +225,7 @@ class TabSpec {
     }
 }
 
-func uiTabBar(id: str, tabs: list<TabSpec>, activeId: str, selectAction: str, closeAction: str) -> UiNode {
+func uiTabBar(id: str, tabs: List<TabSpec>, activeId: str, selectAction: str, closeAction: str) -> UiNode {
     bar = UiNode(id, NodeKind.Tabs)
     bar.setAria("role", "tablist")
     bar.setProp("active", activeId)
@@ -354,7 +354,7 @@ func fuzzyScore(query: str, target: str) -> int {
     return 0
 }
 
-func uiCommandPalette(id: str, open: bool, query: str, items: list<PaletteItem>, selectAction: str) -> UiNode {
+func uiCommandPalette(id: str, open: bool, query: str, items: List<PaletteItem>, selectAction: str) -> UiNode {
     n = UiNode(id, NodeKind.Palette)
     if open { n.setProp("open", "true") } else { n.setProp("open", "false") }
     n.setProp("query", query)
@@ -379,7 +379,7 @@ func uiCommandPalette(id: str, open: bool, query: str, items: list<PaletteItem>,
 
 # --- Table & Tree Data Widgets ---
 
-func uiTable(id: str, headers: list<str>, rows: list<list<str>>) -> UiNode {
+func uiTable(id: str, headers: List<str>, rows: List<List<str>>) -> UiNode {
     n = UiNode(id, NodeKind.Table)
     n.setProp("headers", headers.join("|"))
     n.setProp("rowCount", str(len(rows)))
