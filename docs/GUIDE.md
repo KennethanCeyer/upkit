@@ -10,12 +10,12 @@ If you are looking for a specific task right away, jump straight to one of the t
 | [Icons and System Tray Guide](./guides/icons_and_tray.md) | Add window icons, Remix Icon toolbar buttons, and system tray icons with hover tooltips. |
 | [Layout and Widgets Guide](./guides/layout_and_widgets.md) | Arrange split panes, handle large lists with virtual scrolling, validate forms, and add a `Ctrl+K` quick-action menu. |
 | [Theming and Media Guide](./guides/theming_and_media.md) | Switch between 88 built-in themes, load custom `.colortheme` files, and display images or audio controls. |
-| [Native Host and Testing Guide](./guides/native_and_testing.md) | Build the native C host, package a single binary, enable optional PTY or JS plugins, and run headless UI tests in CI. |
+| [Native Host and Testing Guide](./guides/native_and_testing.md) | Package a single binary, enable optional PTY or JS plugins, and run headless UI tests in CI. |
 | [API Reference](./REFERENCE.md) | Look up every exported class, enum, and function signature across `upkit`. |
 
 ## 1. How an upkit Application Works
 
-`upkit` separates UI logic from operating-system glue. Your screens, reactive state, layout calculations, themes, and widgets are written in pure [`up`](https://github.com/KennethanCeyer/up). A small native C layer compiled with [`zig cc`](https://ziglang.org/) opens real OS windows (GTK3 on Linux, Win32 on Windows, Cocoa on macOS), sets window and tray icons, and exposes optional modules such as pseudo-terminals and an embedded JavaScript engine when an application opts into them.
+`upkit` separates UI logic from operating-system glue. Your screens, reactive state, layout calculations, themes, and widgets are written in pure [`up`](https://github.com/KennethanCeyer/up). Direct pure-`up` `import c` bindings open real OS windows (GTK3 on Linux, Win32 on Windows, AppKit on macOS), set window and tray icons, and expose optional modules such as pseudo-terminals and an embedded JavaScript engine when an application opts into them.
 
 Every user interaction follows four steps:
 
@@ -41,7 +41,7 @@ The function below builds a horizontal application header with a title, a versio
 
 ```up
 import uiRow, uiHeading, uiBadge, uiSpacer, uiKbd, uiButton from upkit.widgets.widgets
-import uiFindById, uiCollectText from upkit.core.node
+import UiNode, uiFindById, uiCollectText from upkit.core.node
 
 func buildHeader(version: str) -> UiNode {
     row = uiRow("header", 8)
@@ -56,8 +56,10 @@ func buildHeader(version: str) -> UiNode {
 func main() {
     header = buildHeader("v0.1.0")
     btn = uiFindById(header, "newBtn")
+    textBuf = StrBuf()
+    uiCollectText(header, textBuf)
     print("Button label:", btn.text, "action:", btn.props["action"])
-    print("Visible text:", uiCollectText(header))
+    print("Visible text:", textBuf.str())
 }
 ```
 
@@ -225,8 +227,8 @@ func main() {
 
     router = Router("/")
     router.register("/projects/:id")
-    match = router.navigate("/projects/notes")
-    print("Matched pattern:", match.pattern, "id=", match.params["id"])
+    routeMatch = router.navigate("/projects/notes")
+    print("Matched pattern:", routeMatch.pattern, "id=", routeMatch.params["id"])
 
     i18n = I18nCatalog("en", "en")
     i18n.define("en", "welcome", "Welcome back, {name}")

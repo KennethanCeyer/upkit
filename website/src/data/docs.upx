@@ -87,16 +87,22 @@ up run examples/notes_app.up
                 },
                 codeTitle: "capture.up",
                 codeLang: "up",
-                code: `rc = host.desktopCapture(
-    "Notes — upkit",
-    "~/workspace/upkit",
-    "dark",
-    920,
-    560,
-    3,
-    "GTK3 Native   Tray Ready",
-    "dist/capture_dark.png"
-)`
+                code: `import NativeHost from upkit.platform.native_host
+
+func main() {
+    host = NativeHost("native")
+    rc = host.desktopCapture(
+        "Notes — upkit",
+        "~/workspace/upkit",
+        "dark",
+        920,
+        560,
+        3,
+        "GTK3 Native   Tray Ready",
+        "dist/capture_dark.png"
+    )
+    print("Captured exit code:", rc)
+}`
             }
         ]
     },
@@ -142,7 +148,7 @@ func computeWorkspaceSplits() {
 
     boxes = layoutComputeSplit(rootSplit, Rect(0.0, 0.0, 1200.0, 800.0), 4.0)
     win = layoutVirtualWindow(10000, 36.0, 600.0, 14400.0, 4)
-    print("Hit:", layoutHitTest(boxes, 920.0, 640.0), "| visible rows:", win.startIndex, "..", win.endIndex)
+    print("Hit:", layoutHitTest(boxes, 920.0, 640.0), "| visible rows:", win.startIdx, "..", win.endIdx)
 }`
             }
         ]
@@ -231,8 +237,8 @@ func wireNavigation() {
 
     router = Router("/")
     router.register("/projects/:id")
-    match = router.navigate("/projects/notes")
-    print("Matched:", match.pattern, "id=", match.params["id"])
+    routeMatch = router.navigate("/projects/notes")
+    print("Matched:", routeMatch.pattern, "id=", routeMatch.params["id"])
 
     i18n = I18nCatalog("en", "en")
     i18n.define("en", "welcome", "Welcome back, {name}")

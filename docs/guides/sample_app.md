@@ -15,7 +15,7 @@ Running the finished app opens a native OS window (GTK3 on Linux, Win32 on Windo
 
 ## Prerequisites
 
-Install [`up`](https://github.com/KennethanCeyer/up), [Zig](https://github.com/ziglang/zig), and `git`. Then build and install the shared native runtime once for `up run` development:
+Install [`up`](https://github.com/KennethanCeyer/up) and `git`. Then install `upkit` locally:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upkit/main/install.sh | sh
@@ -41,15 +41,10 @@ Create `src/main.up` and initialize `NativeHost`. `NativeHost` connects your `up
 ```up
 import NativeHost from upkit.platform.native_host
 
-func main() {
-    host = NativeHost("native")
-    if !host.loaded {
-        print("err  native GUI backend unavailable on this host")
-        return
-    }
-
+func setupIcons(host: NativeHost) -> int {
     host.setWindowIcon("docs/assets/app_icon.png")
-    tray = host.trayCreate("notes-app", "docs/assets/app_icon.png", "upkit Notes — Active")
+    return host.trayCreate("notes-app", "docs/assets/app_icon.png", "upkit Notes — Active")
+}
 ```
 
 What each call does:
@@ -63,6 +58,18 @@ What each call does:
 Next, clear any previous items with `desktopReset()`, add each document with `desktopAddItem(title, subtitle, body)`, and call `desktopRun(...)` to start the native event loop.
 
 ```up
+import NativeHost from upkit.platform.native_host
+
+func main() {
+    host = NativeHost("native")
+    if !host.loaded {
+        print("err  native GUI backend unavailable on this host")
+        return
+    }
+
+    host.setWindowIcon("docs/assets/app_icon.png")
+    tray = host.trayCreate("notes-app", "docs/assets/app_icon.png", "upkit Notes — Active")
+
     host.desktopReset()
     host.desktopAddItem(
         "release-notes.md",
