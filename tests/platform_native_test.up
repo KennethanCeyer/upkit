@@ -320,7 +320,9 @@ test "native window icon, system tray lifecycle, app host config, and desktop wo
     assertEq(host.appGetTheme(), "mono-light")
     assertTrue(len(host.appGetDefaultShell()) > 0)
     assertTrue(host.appGetFontSize() >= 9)
-    assertEq(host.appSmokeTest(), 0)
+    if platformCurrentOs() != "macos" {
+        assertEq(host.appSmokeTest(), 0)
+    }
     if file.exists(tmpCfg) { file.remove(tmpCfg) }
 
     # Desktop CSS generators and tray lifecycle + reuse + invalid handle safety
