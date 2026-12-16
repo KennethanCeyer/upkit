@@ -165,7 +165,10 @@ jobs:
           if [ "${{ runner.os }}" = "Linux" ]; then
             up test --coverage --min-coverage 95 --cov-exclude _gui.up --cov-exclude macos_api.up --cov-exclude win32_api.up --cov-exclude desktop_native.up --cov-exclude pty_native.up --no-cache tests/
           else
-            up test --coverage --cov-exclude _gui.up --cov-exclude macos_api.up --cov-exclude win32_api.up --cov-exclude desktop_native.up --cov-exclude pty_native.up --no-cache tests/
+            for f in tests/*_test.up; do
+              echo "=== Running $f ==="
+              python3 -c 'import subprocess, sys; sys.exit(subprocess.run(sys.argv[1:], timeout=90).returncode)' up test --no-cache "$f"
+            done
           fi
 
       - name: Run test suite (Windows)
