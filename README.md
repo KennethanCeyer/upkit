@@ -1,6 +1,6 @@
 <p align="center">
-  <img src="./docs/assets/logo_dark.svg#gh-dark-mode-only" width="449" alt="upkit logo" />
-  <img src="./docs/assets/logo_light.svg#gh-light-mode-only" width="449" alt="upkit logo" />
+  <img src="./docs/assets/logo_dark.svg#gh-dark-mode-only" width="440" alt="upkit logo" />
+  <img src="./docs/assets/logo_light.svg#gh-light-mode-only" width="440" alt="upkit logo" />
 </p>
 
 <p align="center">
