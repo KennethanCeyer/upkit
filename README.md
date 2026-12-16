@@ -1,7 +1,9 @@
 <p align="center">
-  <img src="./docs/assets/logo_dark.svg#gh-dark-mode-only" width="440" alt="upkit logo" />
-  <img src="./docs/assets/logo_light.svg#gh-light-mode-only" width="440" alt="upkit logo" />
+  <img src="./docs/assets/logo_dark.svg#gh-dark-mode-only" width="72" alt="upkit icon" />
+  <img src="./docs/assets/logo_light.svg#gh-light-mode-only" width="72" alt="upkit icon" />
 </p>
+
+<h1 align="center">upkit</h1>
 
 <p align="center">
   A cross-platform native GUI toolkit written in <a href="https://github.com/KennethanCeyer/up"><code>up</code></a> for Windows, Linux, and macOS.
