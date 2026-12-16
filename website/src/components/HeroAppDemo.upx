@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { highlightCode } from './CodeBlock.upx'
 
 const INITIAL_NOTES = [
     {
@@ -838,7 +839,7 @@ export func HeroAppDemo({ appTheme, openStudioPreset }) {
                             <span>{copiedCode ? "Copied" : "Copy"}</span>
                         </button>
                     </div>
-                    <pre className="hero-app-code-pre"><code>{syncedCode}</code></pre>
+                    <pre className="hero-app-code-pre"><code>{highlightCode(syncedCode, "up")}</code></pre>
                 </div>}
 
                 {paletteOpen && <div
