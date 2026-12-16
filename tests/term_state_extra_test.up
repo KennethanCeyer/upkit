@@ -408,8 +408,9 @@ test "TermTextInput, drop staging/formatting, staged paste, search, @ commands, 
     app.suspended[len(app.suspended) - 1].tabId = 999999
     app.suspended[len(app.suspended) - 1].winId = 999
     assertTrue(app.reopenLastClosedAt(win, 5100))
-    # Test detachPaneSlot when activePane == detached index
+    # Test detachPaneSlot when activePane == detached index (teardown PTY first so no child shell leaks)
     tbCur.activePane = 0
+    if len(tbCur.panes) > 0 { app.teardownPane(tbCur.panes[0]) }
     tbCur.detachPaneSlot(0)
     assertTrue(tbCur.activePane >= 0)
     # Test splitActivePaneInWindow failure teardown path (invalid activePane)
