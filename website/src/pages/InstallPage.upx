@@ -11,7 +11,7 @@ export func InstallPage({ navigate }) {
             <p className="section-eyebrow">Install</p>
             <h1 className="section-title">Install upkit</h1>
             <p className="section-lead">
-                upkit is written in pure up with zero C wrapper build steps. Add it to your project via upkg or clone the repository, run examples immediately, and compile standalone ~405 KB native binaries.
+                upkit is written in pure up with zero C wrapper build steps. Add it to your project via upkg, run native desktop apps immediately, and compile standalone ~405 KB executables.
             </p>
 
             <h2 style={{ fontSize: "20px", marginTop: "32px" }}>1. Add upkit to Your Project</h2>
@@ -19,10 +19,7 @@ export func InstallPage({ navigate }) {
                 title="shell"
                 lang="bash"
                 code={`# Add upkit as a dependency via upkg
-up pkg add upkit
-
-# Or install the upkit repository locally via curl
-curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upkit/main/install.sh | sh`}
+up pkg add upkit`}
             />
 
             <CodeBlock
@@ -33,33 +30,30 @@ name = "my-desktop-app"
 version = "0.1.0"
 
 [dependencies]
-upkit = "../upkit"`}
+upkit = "^0.1.0"`}
             />
 
-            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>2. Run the Native Sample App</h2>
+            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>2. Run Your Native Desktop App</h2>
             <CodeBlock
                 title="shell"
                 lang="bash"
-                code={`# Run examples/notes_app.up directly during development
-up run examples/notes_app.up
+                code={`# Run directly during development
+up run main.up
 
-# Run headless E2E tests and static linter
-up test tests/
-up lint src/ tests/`}
+# Build a standalone native executable (~405 KB on Linux)
+up build -O3 -o dist/notes-app main.up`}
             />
 
-            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>3. Build a ~405 KB Self-Contained Binary</h2>
+            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>3. Build from a Local Checkout</h2>
             <p style={{ color: "var(--text-secondary)" }}>
-                Package any upkit application into a single stripped native executable with no bundled browser runtime and no external C wrapper shared library:
+                To run the bundled repository examples or contribute to upkit locally:
             </p>
             <CodeBlock
                 title="shell"
                 lang="bash"
-                code={`# Build a single self-contained native executable (~405 KB on Linux)
-./scripts/build_single.sh examples/notes_app.up dist/notes-app -O3
-
-# Launch the standalone executable
-./dist/notes-app`}
+                code={`git clone https://github.com/KennethanCeyer/upkit.git
+cd upkit
+up run examples/notes_app.up`}
             />
 
             <h2 style={{ fontSize: "20px", marginTop: "32px" }}>Platform System Libraries</h2>
