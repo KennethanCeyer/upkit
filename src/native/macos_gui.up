@@ -218,40 +218,7 @@ func macDrawProceduralCell(cg: Ptr, winH: float, cp: int, x: int, y: int, cw: in
     fh = float(ch)
     kind = classifyProceduralGlyph(cp)
     if kind == 1 {
-        mask = boxDrawingMask(cp)
-        mx = fx + fw * 0.5
-        my = fy + fh * 0.5
-        lw = 1.15
-        if (mask & 16) != 0 { lw = 2.0 }
-        macSetHexStroke(cg, fg, 1.0)
-        macCgSetLineWidth(cg, lw)
-        if (mask & 1) != 0 {
-            macCgBeginPath(cg)
-            macCgMoveTo(cg, mx, winH - fy)
-            macCgLineTo(cg, mx, winH - my)
-            macCgStrokePath(cg)
-        }
-        if (mask & 2) != 0 {
-            macCgBeginPath(cg)
-            macCgMoveTo(cg, mx, winH - my)
-            macCgLineTo(cg, mx, winH - (fy + fh))
-            macCgStrokePath(cg)
-        }
-        if (mask & 4) != 0 {
-            macCgBeginPath(cg)
-            macCgMoveTo(cg, fx, winH - my)
-            macCgLineTo(cg, mx, winH - my)
-            macCgStrokePath(cg)
-        }
-        if (mask & 8) != 0 {
-            macCgBeginPath(cg)
-            macCgMoveTo(cg, mx, winH - my)
-            macCgLineTo(cg, fx + fw, winH - my)
-            macCgStrokePath(cg)
-        }
-        return
-    }
-    if kind == 2 {
+        # Block Elements U+2580..U+259F
         macSetHexFill(cg, fg, 1.0)
         if cp == 0x2588 {
             macFillRectTd(cg, winH, fx, fy, fw, fh)
@@ -278,6 +245,41 @@ func macDrawProceduralCell(cg: Ptr, winH: float, cp: int, x: int, y: int, cw: in
             macFillRectTd(cg, winH, fx, fy, fw, fh)
         } else {
             macFillRectTd(cg, winH, fx, fy, fw, fh)
+        }
+        return
+    }
+    if kind == 2 {
+        # Box Drawing U+2500..U+257F: bit0=L(1), bit1=R(2), bit2=U(4), bit3=D(8), bit4=heavy(16)
+        mask = boxDrawingMask(cp)
+        mx = fx + fw * 0.5
+        my = fy + fh * 0.5
+        lw = 1.15
+        if (mask & 16) != 0 { lw = 2.0 }
+        macSetHexStroke(cg, fg, 1.0)
+        macCgSetLineWidth(cg, lw)
+        if (mask & 1) != 0 {
+            macCgBeginPath(cg)
+            macCgMoveTo(cg, fx, winH - my)
+            macCgLineTo(cg, mx, winH - my)
+            macCgStrokePath(cg)
+        }
+        if (mask & 2) != 0 {
+            macCgBeginPath(cg)
+            macCgMoveTo(cg, mx, winH - my)
+            macCgLineTo(cg, fx + fw, winH - my)
+            macCgStrokePath(cg)
+        }
+        if (mask & 4) != 0 {
+            macCgBeginPath(cg)
+            macCgMoveTo(cg, mx, winH - fy)
+            macCgLineTo(cg, mx, winH - my)
+            macCgStrokePath(cg)
+        }
+        if (mask & 8) != 0 {
+            macCgBeginPath(cg)
+            macCgMoveTo(cg, mx, winH - my)
+            macCgLineTo(cg, mx, winH - (fy + fh))
+            macCgStrokePath(cg)
         }
         return
     }
@@ -857,12 +859,14 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
     # NSEventModifierFlagShift=1<<17(131072), Control=1<<18(262144), Option=1<<19(524288), Command=1<<20(1048576)
     isShift = (mods & 131072) != 0
     isCtrl = (mods & 262144) != 0
+    isOpt = (mods & 524288) != 0
     isCmd = (mods & 1048576) != 0
 
     if isCmd {
         lo = charsNoMod.toLower()
-        if lo == "q" { return true }
-        if lo == "t" {
+        # Support physical macOS keyCodes so Cmd shortcuts remain responsive under Korean/non-Latin input sources
+        if lo == "q" || keyCode == 12 { return true }
+        if lo == "t" || keyCode == 17 {
             if isShift {
                 ctx.app.reopenLastClosed(win)
             } else {
@@ -872,7 +876,7 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
             win.paintPending = true
             return false
         }
-        if lo == "w" {
+        if lo == "w" || keyCode == 13 {
             if !ctx.app.closeActivePaneInWindow(win) {
                 return true
             }
@@ -880,7 +884,7 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
             win.paintPending = true
             return false
         }
-        if lo == "d" {
+        if lo == "d" || keyCode == 2 {
             axis = 0
             if isShift { axis = 1 }
             ctx.app.splitActivePaneInWindow(win, axis)
@@ -888,19 +892,45 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
             win.paintPending = true
             return false
         }
-        if lo == "f" {
+        if lo == "f" || keyCode == 3 {
             win.searchOpen = !win.searchOpen
             if win.searchOpen { win.searchInput.clear() }
             win.paintPending = true
             return false
         }
-        if lo == "," {
+        if lo == "k" || keyCode == 40 {
+            po = win.activePaneObj()
+            if !isNil(po) {
+                p = expect(po, "pane")
+                p.vt.feed("\x1b[2J\x1b[3J\x1b[H")
+                p.vt.scrollOffset = 0
+                win.paintPending = true
+            }
+            return false
+        }
+        if isShift && (lo == "[" || keyCode == 33) {
+            if len(win.tabs) > 1 {
+                win.activeTab = (win.activeTab + len(win.tabs) - 1) % len(win.tabs)
+                macLayoutWindow(ctx, win)
+                win.paintPending = true
+            }
+            return false
+        }
+        if isShift && (lo == "]" || keyCode == 30) {
+            if len(win.tabs) > 1 {
+                win.activeTab = (win.activeTab + 1) % len(win.tabs)
+                macLayoutWindow(ctx, win)
+                win.paintPending = true
+            }
+            return false
+        }
+        if lo == "," || keyCode == 43 {
             win.settingsOpen = !win.settingsOpen
             macLayoutWindow(ctx, win)
             win.paintPending = true
             return false
         }
-        if lo == "=" || lo == "+" {
+        if lo == "=" || lo == "+" || keyCode == 24 {
             ctx.app.fontSize = clamp(ctx.app.fontSize + 1, 9, 32)
             ctx.initFonts(ctx.app.fontSize)
             ctx.app.persistPrefs()
@@ -908,7 +938,7 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
             win.paintPending = true
             return false
         }
-        if lo == "-" {
+        if lo == "-" || keyCode == 27 {
             ctx.app.fontSize = clamp(ctx.app.fontSize - 1, 9, 32)
             ctx.initFonts(ctx.app.fontSize)
             ctx.app.persistPrefs()
@@ -916,7 +946,7 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
             win.paintPending = true
             return false
         }
-        if lo == "0" {
+        if lo == "0" || keyCode == 29 {
             ctx.app.fontSize = 14
             ctx.initFonts(ctx.app.fontSize)
             ctx.app.persistPrefs()
@@ -924,7 +954,7 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
             win.paintPending = true
             return false
         }
-        if lo == "c" {
+        if lo == "c" || keyCode == 8 {
             po = win.activePaneObj()
             if !isNil(po) {
                 p = expect(po, "pane")
@@ -936,7 +966,7 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
             }
             return false
         }
-        if lo == "v" {
+        if lo == "v" || keyCode == 9 {
             po = win.activePaneObj()
             if !isNil(po) {
                 p = expect(po, "pane")
@@ -1073,15 +1103,21 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
     p.vt.scrollOffset = 0
     seq = ""
     if keyCode == 36 || keyCode == 76 { seq = "\r" }
-    else if keyCode == 51 { seq = "\x7f" }
+    else if keyCode == 51 {
+        if isOpt { seq = "\x1b\x7f" } else { seq = "\x7f" }
+    }
     else if keyCode == 53 { seq = "\x1b" }
     else if keyCode == 48 {
         if isShift { seq = "\x1b[Z" } else { seq = "\t" }
     }
     else if keyCode == 126 { seq = "\x1b[A" }
     else if keyCode == 125 { seq = "\x1b[B" }
-    else if keyCode == 124 { seq = "\x1b[C" }
-    else if keyCode == 123 { seq = "\x1b[D" }
+    else if keyCode == 124 {
+        if isOpt { seq = "\x1bf" } else { seq = "\x1b[C" }
+    }
+    else if keyCode == 123 {
+        if isOpt { seq = "\x1bb" } else { seq = "\x1b[D" }
+    }
     else if keyCode == 115 { seq = "\x1b[H" }
     else if keyCode == 119 { seq = "\x1b[F" }
     else if keyCode == 116 { seq = "\x1b[5~" }
@@ -1557,11 +1593,14 @@ func macCaptureE2e(app: TermAppState, outDir: str) -> int {
     po = win.activePaneObj()
     if !isNil(po) {
         p = expect(po, "pane")
-        p.vt.feed("upterm pure-up macOS Cocoa+CoreText native GUI\r\n")
-        p.vt.feed("\x1b[32mPASS\x1b[0m  zero C runtime | Menlo Mono | ▀▄█─│┌┐└┘\r\n")
+        p.vt.feed("upterm pure-up macOS Cocoa+CoreText native GUI (Retina 2x)\r\n")
+        p.vt.feed("\x1b[32mPASS\x1b[0m  zero C runtime | Menlo Mono | 한글 테스트 | ▀▄█░▒▓\r\n")
+        p.vt.feed("┌────────────────────────┐\r\n")
+        p.vt.feed("│ Box Drawing Parity OK! │\r\n")
+        p.vt.feed("└────────────────────────┘\r\n")
     }
 
-    if !ctx.ensureSurface(1120, 720, 1.0) {
+    if !ctx.ensureSurface(1120, 720, 2.0) {
         app.shutdownAll()
         ctx.cleanup()
         return -2
