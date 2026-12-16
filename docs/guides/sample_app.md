@@ -6,7 +6,7 @@ The complete runnable file is included in this repository at [examples/notes_app
 
 ## What You Will Build
 
-Running the finished app opens a native OS window (GTK3 on Linux, Win32 on Windows). Every element you see below — the window bar, minimize/maximize/close buttons, search field, sidebar list, text editor, and status bar — is rendered natively without a browser engine.
+Running the finished app opens a native OS window (GTK3 on Linux, Win32 on Windows). Every element you see below, the window bar, minimize/maximize/close buttons, search field, sidebar list, text editor, and status bar, is rendered natively without a browser engine.
 
 <p align="center">
   <img src="../assets/sample_app_dark.png#gh-dark-mode-only" width="820" alt="Real native GTK3 window capture of examples/notes_app.up in dark mode" />
@@ -43,7 +43,7 @@ import NativeHost from upkit.platform.native_host
 
 func setupIcons(host: NativeHost) -> int {
     host.setWindowIcon("docs/assets/app_icon.png")
-    return host.trayCreate("notes-app", "docs/assets/app_icon.png", "upkit Notes — Active")
+    return host.trayCreate("notes-app", "docs/assets/app_icon.png", "upkit Notes, Active")
 }
 ```
 
@@ -68,7 +68,7 @@ func main() {
     }
 
     host.setWindowIcon("docs/assets/app_icon.png")
-    tray = host.trayCreate("notes-app", "docs/assets/app_icon.png", "upkit Notes — Active")
+    tray = host.trayCreate("notes-app", "docs/assets/app_icon.png", "upkit Notes, Active")
 
     host.desktopReset()
     host.desktopAddItem(
@@ -88,7 +88,7 @@ func main() {
     )
 
     host.desktopRun(
-        "Notes — upkit",          # Window title shown in the OS titlebar
+        "Notes, upkit",          # Window title shown in the OS titlebar
         "~/workspace/upkit",      # Subtitle shown under the window title
         "dark",                   # Theme mode: "dark" or "light"
         920, 560,                 # Initial window width and height in pixels

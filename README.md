@@ -21,7 +21,7 @@
   <img src="./docs/assets/sample_app_light.png#gh-light-mode-only" width="800" alt="Native GTK3 window capture of examples/notes_app.up in light mode" />
 </p>
 
-`upkit` renders directly through native OS desktop frameworks (GTK3 + Cairo on Linux, Win32 + DWM on Windows, AppKit on macOS) via `up`'s built-in `import c` layer — no C wrapper build step, no bundled browser engine, and no GC pauses. Apps compile into a single native binary (~405 KB on Linux) with window and tray icons, declarative widgets, 88 Light/Dark themes, and optional PTY and embedded JS modules.
+`upkit` renders directly through native OS desktop frameworks (GTK3 + Cairo on Linux, Win32 + DWM on Windows, AppKit on macOS) through `up` C bindings, with no C wrapper build step, no bundled browser engine, and no garbage-collection pauses. Apps compile into a single native binary (~405 KB on Linux) with window and tray icons, declarative widgets, 88 Light/Dark themes, and optional PTY and embedded JS modules.
 
 ## Install
 
@@ -65,7 +65,7 @@ func main() {
     host.desktopAddItem("release-notes.md", "docs/   1.4 KB", "# upkit 0.1\nNative desktop UI in up.\n")
     host.desktopAddItem("upkg.toml", "root/   112 B", "[dependencies]\nupkit = \"^0.1.0\"\n")
 
-    host.desktopRun("Notes — upkit", "~/workspace/my-app", "dark", 920, 560, 0, "GTK3 Native   Tray Ready")
+    host.desktopRun("Notes - upkit", "~/workspace/my-app", "dark", 920, 560, 0, "GTK3 Native   Tray Ready")
     if tray > 0 { host.trayDestroy(tray) }
 }
 ```
@@ -84,7 +84,7 @@ Measured across 7 desktop GUI frameworks opening an identical `800x520` split-pa
 ![GUI Toolkit Benchmarks](./docs/assets/bench_gui_dark.svg#gh-dark-mode-only)
 ![GUI Toolkit Benchmarks](./docs/assets/bench_gui_light.svg#gh-light-mode-only)
 
-## Showcase: upterm
+## Showcase (`upterm`)
 
 [`upterm`](https://upterm.uplang.dev) is a cross-platform native terminal built on `upkit` with nested splits, 88 live themes, inline media, and native IME support:
 

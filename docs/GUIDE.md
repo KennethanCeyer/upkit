@@ -203,8 +203,8 @@ Audit issues: 0
 Below are six built-in `ThemeRegistry` palettes rendered directly from their token values:
 
 <p align="center">
-  <img src="./assets/guide_themes_dark.png#gh-dark-mode-only" alt="Six built-in upkit themes rendered in Dark showcase" width="840" />
-  <img src="./assets/guide_themes_light.png#gh-light-mode-only" alt="Six built-in upkit themes rendered in Light showcase" width="840" />
+  <img src="./assets/guide_themes_dark.png#gh-dark-mode-only" alt="6 built-in upkit themes rendered in Dark showcase" width="840" />
+  <img src="./assets/guide_themes_light.png#gh-light-mode-only" alt="6 built-in upkit themes rendered in Light showcase" width="840" />
 </p>
 
 See the [Theming and Media Guide](./guides/theming_and_media.md) to load external `.colortheme` or JSON theme files and render inline images, SVG diagrams, and audio controls.

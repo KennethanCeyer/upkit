@@ -26,7 +26,7 @@ At runtime, `NativeHost` calls `upkit`'s pure-`up` native modules directly and r
 
 ## 2. Automated Headless E2E Testing (No Display Server Needed)
 
-Opening GUI windows in CI pipelines is slow and fragile. `HeadlessDriver` lets you mount your real widget tree in memory, simulate button clicks, text input, clipboard pastes, and keyboard shortcuts (`Mod+K` automatically normalizes to `Cmd+K` on macOS and `Ctrl+K` on Windows/Linux), check ARIA accessibility roles, and audit CSS compliance — all in a few milliseconds.
+Opening GUI windows in CI pipelines is slow and fragile. `HeadlessDriver` lets you mount your real widget tree in memory, simulate button clicks, text input, clipboard pastes, and keyboard shortcuts (`Mod+K` automatically normalizes to `Cmd+K` on macOS and `Ctrl+K` on Windows/Linux), check ARIA accessibility roles, and audit CSS compliance, all in a few milliseconds.
 
 ```up
 import HeadlessDriver from upkit.platform.headless

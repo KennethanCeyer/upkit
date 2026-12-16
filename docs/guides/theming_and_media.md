@@ -40,8 +40,8 @@ CSS variables generated: 1091 bytes
 Here are 6 of the 88 palettes rendered directly from `ThemeRegistry.get(id)` tokens:
 
 <p align="center">
-  <img src="../assets/guide_themes_dark.png#gh-dark-mode-only" width="820" alt="Six built-in upkit ThemeRegistry palettes shown on dark canvas" />
-  <img src="../assets/guide_themes_light.png#gh-light-mode-only" width="820" alt="Six built-in upkit ThemeRegistry palettes shown on light canvas" />
+  <img src="../assets/guide_themes_dark.png#gh-dark-mode-only" width="820" alt="6 built-in upkit ThemeRegistry palettes shown on dark canvas" />
+  <img src="../assets/guide_themes_light.png#gh-light-mode-only" width="820" alt="6 built-in upkit ThemeRegistry palettes shown on light canvas" />
 </p>
 
 ## 2. Importing and Exporting Custom `.colortheme` Files

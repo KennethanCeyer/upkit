@@ -109,7 +109,7 @@ Total scroll height: 1100000 px | top offset: 2112 px
 
 ## 4. Forms, Validation, and Quick-Action Popups
 
-Two common UI patterns in desktop apps are validated settings forms and keyboard-triggered quick-action popups (like the `Ctrl+K` / `Cmd+K` launcher in modern editors that filters menu actions as you type a few letters).
+2 common UI patterns in desktop apps are validated settings forms and keyboard-triggered quick-action popups (like the `Ctrl+K` / `Cmd+K` launcher in modern editors that filters menu actions as you type a few letters).
 
 - **Form validation:** `validateRequired`, `validateLength`, and `validateRange` check user input before saving and return a `ValidationResult(ok, message)` you can show inline.
 - **Quick-action popup (`uiCommandPalette`):** Pass a list of `PaletteItem` entries and the current search query. `fuzzyScore` automatically matches partial substrings and abbreviations (for example, typing `split` or `sph` surfaces `Split Pane Horizontally`) and ranks closer matches higher.

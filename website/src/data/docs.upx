@@ -37,7 +37,7 @@ func main() {
     host.desktopAddItem("release-notes.md", "docs/   1.4 KB", "# upkit 0.1\\nNative desktop UI in up.\\n")
     host.desktopAddItem("upkg.toml", "root/   112 B", "[dependencies]\\nupkit = \\"../upkit\\"\\n")
 
-    host.desktopRun("Notes — upkit", "~/workspace/upkit", "dark", 920, 560, 0, "GTK3 Native   Tray Ready")
+    host.desktopRun("Notes - upkit", "~/workspace/upkit", "dark", 920, 560, 0, "GTK3 Native   Tray Ready")
     if tray > 0 { host.trayDestroy(tray) }
 }`
             },
@@ -92,7 +92,7 @@ up run examples/notes_app.up
 func main() {
     host = NativeHost("native")
     rc = host.desktopCapture(
-        "Notes — upkit",
+        "Notes - upkit",
         "~/workspace/upkit",
         "dark",
         920,
@@ -293,7 +293,7 @@ func runWithTray() {
         host.traySetTooltip(tray, "upkit Notes | All files synced")
     }
 
-    host.desktopRun("Notes — upkit", "~/workspace", "dark", 920, 560, 0, "Tray Active")
+    host.desktopRun("Notes - upkit", "~/workspace", "dark", 920, 560, 0, "Tray Active")
     if tray > 0 { host.trayDestroy(tray) }
 }`
             }
@@ -313,8 +313,8 @@ func runWithTray() {
                 demo: {
                     dark: "/images/guide_themes_dark.png",
                     light: "/images/guide_themes_light.png",
-                    alt: "Six built-in upkit ThemeRegistry palettes rendered live",
-                    caption: "Six built-in ThemeRegistry palettes rendered directly from their token values."
+                    alt: "6 built-in upkit ThemeRegistry palettes rendered live",
+                    caption: "6 built-in ThemeRegistry palettes rendered directly from their token values."
                 },
                 codeTitle: "themes.up",
                 codeLang: "up",
@@ -330,7 +330,7 @@ func loadAndAudit() {
             {
                 id: "inline-media",
                 heading: "Inline Image Cards, Lightbox & Audio Controls",
-                body: "Render inline images with `uiImageView`, inspect them at `25%–400%` zoom inside `uiMediaLightbox`, accept clipboard image URIs with `platformClipboardFromDataUri`, and embed native audio playback via `uiAudioPlayer`.",
+                body: "Render inline images with `uiImageView`, inspect them at `25% to 400%` zoom inside `uiMediaLightbox`, accept clipboard image URIs with `platformClipboardFromDataUri`, and embed native audio playback via `uiAudioPlayer`.",
                 demo: {
                     dark: "/images/guide_media_dark.png",
                     light: "/images/guide_media_light.png",

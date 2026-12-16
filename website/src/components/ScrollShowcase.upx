@@ -77,7 +77,7 @@ const CHAPTERS = [
         tab: "Widgets & Palette",
         side: "left",
         title: "Validated forms and fuzzy Ctrl+K palette.",
-        summary: "Ship accessible inputs, range sliders, Remix Icons, and keyboard-first quick action menus out of the box.",
+        summary: "Ship accessible inputs, range sliders, Remix Icons, and keyboard-first quick action menus by default.",
         imgDark: "/images/guide_widgets_dark.png",
         imgLight: "/images/guide_widgets_light.png",
         alt: "upkit validated settings form and Ctrl+K Quick Actions popup",
@@ -114,7 +114,7 @@ const CHAPTERS = [
         summary: "Switch between Mono Dark, Mono Light, Tokyo Night, Dracula, and Nord or load external .colortheme files.",
         imgDark: "/images/guide_themes_dark.png",
         imgLight: "/images/guide_themes_light.png",
-        alt: "Six built-in upkit ThemeRegistry palettes",
+        alt: "6 built-in upkit ThemeRegistry palettes",
         callouts: [
             {
                 id: "mono",
@@ -145,7 +145,7 @@ const CHAPTERS = [
         tab: "Inline Media",
         side: "left",
         title: "Native image cards, Lightbox, and audio.",
-        summary: "Render inline images with 25%–400% Lightbox zoom, clipboard image payloads, and native audio controls.",
+        summary: "Render inline images with 25% to 400% Lightbox zoom, clipboard image payloads, and native audio controls.",
         imgDark: "/images/guide_media_dark.png",
         imgLight: "/images/guide_media_light.png",
         alt: "upkit inline image card and native audio player controls",
