@@ -157,26 +157,24 @@ jobs:
           & up.exe lint src/ tests/ examples/
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run test suite (Unix)
+      - name: Run test suite with >=95% coverage gate (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
-          for f in tests/*_test.up; do
-            echo "=== Running $f ==="
-            up test "$f"
-          done
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            up test --coverage --min-coverage 95 --cov-exclude _gui.up --cov-exclude macos_api.up --cov-exclude win32_api.up --cov-exclude desktop_native.up --cov-exclude pty_native.up --no-cache tests/
+          else
+            up test --coverage --cov-exclude _gui.up --cov-exclude macos_api.up --cov-exclude win32_api.up --cov-exclude desktop_native.up --cov-exclude pty_native.up --no-cache tests/
+          fi
 
       - name: Run test suite (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          Get-ChildItem -Path "tests\*_test.up" | Sort-Object Name | ForEach-Object {
-            Write-Host "=== Running $($_.Name) ==="
-            & up.exe test $_.FullName
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
+          & up.exe test --coverage --cov-exclude _gui.up --cov-exclude macos_api.up --cov-exclude win32_api.up --cov-exclude desktop_native.up --cov-exclude pty_native.up --no-cache tests/
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build showcase example (Unix)
         if: runner.os != 'Windows'
