@@ -289,7 +289,12 @@ func buildToolkitCmd(
     if key == "gtk3_c" { return "'" + gtk3Bin + "' " + f }
     if key == "tkinter_py" { return "'" + pyBin + "' '" + pyStage + "/tkinter_main.py' " + f }
     if key == "pyqt6_py" { return "QT_QPA_PLATFORM=xcb '" + pyBin + "' '" + pyStage + "/pyqt6_main.py' " + f }
-    if key == "avalonia_cs" { return "DOTNET_ROOT='" + dotnetRoot + "' '" + dotnetBin + "' '" + avaloniaOut + "/AvaloniaBench.dll' " + f }
+    if key == "avalonia_cs" {
+        if dotnetRoot != "" && file.exists(dotnetRoot + "/dotnet") {
+            return "DOTNET_ROOT='" + dotnetRoot + "' '" + dotnetBin + "' '" + avaloniaOut + "/AvaloniaBench.dll' " + f
+        }
+        return "'" + dotnetBin + "' '" + avaloniaOut + "/AvaloniaBench.dll' " + f
+    }
     if key == "webkit2gtk_c" { return "'" + wkBin + "' " + f }
     if key == "electron" { return "BENCH_FRAMES=" + f + " ELECTRON_DISABLE_SANDBOX=1 DBUS_SESSION_BUS_ADDRESS=/dev/null '" + electronBin + "' '" + electronApp + "'" }
     return ""
@@ -331,12 +336,22 @@ func main() {
     pyBin = process.capture("python3 -c 'import os,sys; print(os.path.realpath(sys.executable))' 2>/dev/null").trim()
     if pyBin == "" { pyBin = "/usr/bin/python3" }
     pyqtPkg = process.capture("'" + pyBin + "' -c 'import PyQt6, os; print(os.path.dirname(os.path.realpath(PyQt6.__file__)))' 2>/dev/null").trim()
-    wkLib = "/lib/x86_64-linux-gnu/libwebkit2gtk-4.0.so.37"
+    wkLib = "/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0"
+    if !file.exists(wkLib) { wkLib = "/usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0" }
+    if !file.exists(wkLib) { wkLib = "/lib/x86_64-linux-gnu/libwebkit2gtk-4.0.so.37" }
 
     electronStage = stageDir + "/electron"
     electronAppStage = stageDir + "/electron_app"
+    n2ElectronDir = os.env("N2_ELECTRON_DIR")
+    electronDist = depsDir + "/electron/node_modules/electron/dist"
+    if !file.exists(electronDist + "/electron") && n2ElectronDir != "" && file.exists(n2ElectronDir + "/node_modules/electron/dist/electron") {
+        electronDist = n2ElectronDir + "/node_modules/electron/dist"
+    }
+    if !file.exists(electronDist + "/electron") && file.exists("/tmp/n2_gui_tools/electron/node_modules/electron/dist/electron") {
+        electronDist = "/tmp/n2_gui_tools/electron/node_modules/electron/dist"
+    }
     if !file.exists(electronStage + "/electron") {
-        mustExec("mkdir -p '" + electronStage + "' && cp -a '" + depsDir + "/electron/node_modules/electron/dist/.' '" + electronStage + "/'")
+        mustExec("mkdir -p '" + electronStage + "' && cp -a '" + electronDist + "/.' '" + electronStage + "/'")
     }
     mustExec("mkdir -p '" + electronAppStage + "' && cp -a '" + benchDir + "/apps/electron/.' '" + electronAppStage + "/'")
     electronBin = electronStage + "/electron"
@@ -419,7 +434,7 @@ func main() {
 
         cmd60 = buildToolkitCmd(key, 60, upkitBin, gtk3Bin, wkBin, pyBin, pyStage, dotnetBin, dotnetRoot, avaloniaOut, electronBin, electronAppStage)
         redrawTimes = List<float>()
-        for runI in range(3) {
+        for runI in range(5) {
             if multi {
                 s60 = runMeasured(cmd60, repoDir, tok, stageDir)
                 redrawTimes.push(s60.wallMs)
@@ -455,18 +470,28 @@ func main() {
         io.flush()
     }
 
+    envJsonStr = "{}"
+    envPath = os.env("BENCH_ENV_JSON")
+    if envPath != "" && file.exists(envPath) {
+        envJsonStr = file.readAll(envPath).trim()
+    } else {
+        envJsonStr = "{\"machineType\":\"local\",\"os\":\"" + jsonEsc(osInfo) + "\",\"cpu\":\"" + jsonEsc(cpuInfo) + "\"}"
+    }
+
     metaTmpl = """{
+  "environment": __ENV__,
   "meta": {
     "os": "__OS__",
     "cpu": "__CPU__",
     "driver": "pure-up",
+    "statistic": "median-of-5-after-warmup",
     "frames": 60,
     "viewport": "800x520"
   },
   "toolkits": {
 """
     sb = StrBuf()
-    sb.append(metaTmpl.replace("__OS__", jsonEsc(osInfo)).replace("__CPU__", jsonEsc(cpuInfo)))
+    sb.append(metaTmpl.replace("__ENV__", envJsonStr).replace("__OS__", jsonEsc(osInfo)).replace("__CPU__", jsonEsc(cpuInfo)))
     for ki in range(len(keys)) {
         if ki > 0 { sb.append(",\n") }
         sb.append(entriesJson[keys[ki]])

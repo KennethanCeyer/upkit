@@ -16,7 +16,8 @@ int main(int argc, char** argv) {
     setenv("WEBKIT_DISABLE_COMPOSITING_MODE", "1", 0);
 
     void* gtk = dlopen("libgtk-3.so.0", RTLD_LAZY | RTLD_GLOBAL);
-    void* wk  = dlopen("libwebkit2gtk-4.0.so.37", RTLD_LAZY | RTLD_GLOBAL);
+    void* wk  = dlopen("libwebkit2gtk-4.1.so.0", RTLD_LAZY | RTLD_GLOBAL);
+    if (!wk) wk = dlopen("libwebkit2gtk-4.0.so.37", RTLD_LAZY | RTLD_GLOBAL);
     void* crl = dlopen("libcairo.so.2", RTLD_LAZY | RTLD_GLOBAL);
     void* gobj = dlopen("libgobject-2.0.so.0", RTLD_LAZY | RTLD_GLOBAL);
     if (!gtk || !wk || !crl || !gobj) { fprintf(stderr, "missing webkit2gtk\n"); return 1; }
