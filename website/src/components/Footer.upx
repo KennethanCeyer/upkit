@@ -25,7 +25,6 @@ export func Footer({ navigate }) {
             { label: "Docs", href: "/docs" },
             { label: "Benchmarks", href: "/benchmarks" },
             { label: "Layout Studio", href: "/playground" },
-            { label: "Code signing policy", href: "/install#code-signing-policy" },
             { label: "GitHub", href: "https://github.com/KennethanCeyer/upkit", external: true }
         ]}
         ecosystemSites={ECOSYSTEM_SITES}
