@@ -283,6 +283,7 @@ test "headless E2E driver, HTML/CSS rendering, media lightbox, and design compli
     assertTrue(html.contains("upkit-divider"))
     assertTrue(html.contains("upkit-spacer"))
     assertTrue(html.contains("upkit-toggle"))
+    assertTrue(html.contains("accent-color: var(--accent)"))
     assertTrue(html.contains("upkit-canvas"))
     assertTrue(html.contains("ri-terminal-box-line"))
     assertTrue(html.contains("<audio controls"))

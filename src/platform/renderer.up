@@ -255,6 +255,16 @@ html, body {
 .upkit-input:focus {
   border-color: var(--border-focus);
 }
+.upkit-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.upkit-toggle input[type="checkbox"] {
+  accent-color: var(--accent);
+  cursor: pointer;
+}
 .upkit-kbd {
   font-size: 11px;
   padding: 2px 6px;

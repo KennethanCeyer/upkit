@@ -8,7 +8,7 @@ func populateNotes(host: NativeHost) -> nil {
     host.desktopAddItem(
         "release-notes.md",
         "docs/   1.4 KB",
-        "# upkit 0.1 Release Notes\n\n## Highlights\n- Native GTK3 desktop window with OS HeaderBar and system tray\n- Deterministic scope-based memory with zero GC pauses\n- 88 built-in Light and Dark themes plus .colortheme import\n- POSIX forkpty and Windows ConPTY bindings via NativeHost\n\n## Build Commands\n    ./native/build_native.sh\n    up test tests/\n    up run examples/notes_app.up\n"
+        "# upkit 0.1 Release Notes\n\n## Highlights\n- Native GTK3 / AppKit / Win32 desktop UI with pure-up C interop\n- Deterministic scope-based memory with zero GC pauses\n- 88 built-in Light and Dark themes plus .colortheme import\n- POSIX forkpty and Windows ConPTY bindings via NativeHost\n\n## Build Commands\n    up test tests/\n    up run examples/notes_app.up\n"
     )
     host.desktopAddItem(
         "upkg.toml",
@@ -30,7 +30,7 @@ func populateNotes(host: NativeHost) -> nil {
 func main() {
     host = NativeHost("native")
     if !host.loaded {
-        print("err  libupkit_native not found; run ./native/build_native.sh first")
+        print("err  native host unavailable on this platform")
         return
     }
 

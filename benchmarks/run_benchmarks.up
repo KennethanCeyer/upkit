@@ -328,7 +328,7 @@ func main() {
     avaloniaOut = buildDir + "/avalonia_cs"
     mustExec("cd '" + repoDir + "' && '" + dotnetBin + "' build -c Release -o '" + avaloniaOut + "' '" + benchDir + "/apps/avalonia_cs/AvaloniaBench.csproj'")
 
-    pyBin = process.capture("readlink -f $(which python3)").trim()
+    pyBin = process.capture("python3 -c 'import os,sys; print(os.path.realpath(sys.executable))' 2>/dev/null").trim()
     if pyBin == "" { pyBin = "/usr/bin/python3" }
     pyqtPkg = process.capture("'" + pyBin + "' -c 'import PyQt6, os; print(os.path.dirname(os.path.realpath(PyQt6.__file__)))' 2>/dev/null").trim()
     wkLib = "/lib/x86_64-linux-gnu/libwebkit2gtk-4.0.so.37"
