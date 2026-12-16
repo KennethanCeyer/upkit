@@ -1,13 +1,16 @@
 # upkit/tests/platform_native_test.up - E2E tests for platform, native PTY, fastest JS engine (JSC FTL), renderer, and HeadlessDriver
 
 import file
+import os
 import path
 import process
 import time
-import ClipboardKind, WindowConfig, platformCurrentOs, platformIsWsl, platformConfigDir, platformMediaKindFromExt, platformMimeFromExt, platformMediaKindFromMime, platformClipboardFromFile, platformClipboardFromDataUri, platformNativeLibFilename from src.platform.platform
+import ClipboardKind, WindowConfig, platformCurrentOs, platformIsWsl, platformDirOf, platformTempDir, platformConfigDir, platformMediaKindFromExt, platformMimeFromExt, platformMediaKindFromMime, platformHexNibble, platformHexToBase64, platformClipboardFromFile, platformClipboardFromDataUri, platformNativeLibFilename from src.platform.platform
 import NativeHost, FastJsRuntime from src.platform.native_host
+import NativeJsManager, jscEscapeErrJson from src.native.js_native
+import deskCssDark, deskCssLight from src.native.desktop_native
 import HeadlessDriver from src.platform.headless
-import uiColumn, uiRow, uiButton, uiTextInput, uiImageView, uiAudioPlayer, uiVideoPlayer, uiMediaLightbox, uiIcon, uiHeading from src.widgets.widgets
+import Canvas2D, uiColumn, uiRow, uiButton, uiTextInput, uiImageView, uiAudioPlayer, uiVideoPlayer, uiMediaLightbox, uiIcon, uiHeading, uiText, uiCode, uiKbd, uiBadge, uiDivider, uiSpacer, uiToggle from src.widgets.widgets
 
 test "platform OS, config dir, MIME detection, and clipboard media payloads" {
     curOs = platformCurrentOs()
@@ -26,17 +29,46 @@ test "platform OS, config dir, MIME detection, and clipboard media payloads" {
     assertEq(platformMediaKindFromExt(".mp3"), ClipboardKind.Audio)
     assertEq(platformMediaKindFromExt(".mp4"), ClipboardKind.Video)
     assertEq(platformMediaKindFromExt(".txt"), ClipboardKind.File)
+    assertEq(platformMimeFromExt(".png"), "image/png")
+    assertEq(platformMimeFromExt(".jpg"), "image/jpeg")
+    assertEq(platformMimeFromExt(".jpeg"), "image/jpeg")
     assertEq(platformMimeFromExt(".webp"), "image/webp")
+    assertEq(platformMimeFromExt(".gif"), "image/gif")
+    assertEq(platformMimeFromExt(".svg"), "image/svg+xml")
+    assertEq(platformMimeFromExt(".mp3"), "audio/mpeg")
     assertEq(platformMimeFromExt(".wav"), "audio/wav")
+    assertEq(platformMimeFromExt(".ogg"), "audio/ogg")
+    assertEq(platformMimeFromExt(".flac"), "audio/flac")
+    assertEq(platformMimeFromExt(".m4a"), "audio/mp4")
+    assertEq(platformMimeFromExt(".mp4"), "video/mp4")
     assertEq(platformMimeFromExt(".webm"), "video/webm")
+    assertEq(platformMimeFromExt(".mov"), "video/quicktime")
+    assertEq(platformMimeFromExt(".mkv"), "video/x-matroska")
     assertEq(platformMimeFromExt(".bin"), "application/octet-stream")
     assertEq(platformMediaKindFromMime("image/png"), ClipboardKind.Image)
     assertEq(platformMediaKindFromMime("audio/mpeg"), ClipboardKind.Audio)
     assertEq(platformMediaKindFromMime("video/mp4"), ClipboardKind.Video)
     assertEq(platformMediaKindFromMime("text/plain"), ClipboardKind.Text)
     assertEq(platformMediaKindFromMime("text/uri-list"), ClipboardKind.File)
+    assertEq(platformMediaKindFromMime("application/octet-stream"), ClipboardKind.Empty)
 
-    # Data URI parsing
+    # Path & temp helpers + hex/base64 edge cases
+    assertEq(platformDirOf("/usr/local/bin"), "/usr/local")
+    assertEq(platformDirOf("/top"), "/")
+    assertEq(platformDirOf("plainfile"), ".")
+    assertEq(platformDirOf("C:\\Temp\\demo.txt"), "C:\\Temp")
+    assertTrue(len(platformTempDir()) > 0)
+    assertEq(platformHexNibble(65), 10)
+    assertEq(platformHexNibble(97), 10)
+    assertEq(platformHexNibble(48), 0)
+    assertEq(platformHexNibble(122), 0)
+    assertEq(platformHexToBase64(""), "")
+    assertEq(platformHexToBase64("41"), "QQ==")
+    assertEq(platformHexToBase64("4142"), "QUI=")
+    assertEq(platformHexToBase64("414243"), "QUJD")
+    assertEq(platformHexToBase64("48454C4C4F"), "SEVMTE8=")
+
+    # Data URI parsing (valid, plain text, malformed data:)
     imgPay = platformClipboardFromDataUri("data:image/png;base64,iVBORw0KGgo=", "clip.png")
     assertEq(imgPay.kind, ClipboardKind.Image)
     assertEq(imgPay.mimeType, "image/png")
@@ -46,6 +78,10 @@ test "platform OS, config dir, MIME detection, and clipboard media payloads" {
     txtPay = platformClipboardFromDataUri("plain text", "")
     assertEq(txtPay.kind, ClipboardKind.Text)
     assertEq(txtPay.textData, "plain text")
+
+    badDataPay = platformClipboardFromDataUri("data:broken_no_semi", "bad")
+    assertEq(badDataPay.kind, ClipboardKind.Text)
+    assertEq(badDataPay.textData, "data:broken_no_semi")
 
     # File clipboard payload
     tmpFile = path.join(file.tempDir(), "upkit_clip_sample.png")
@@ -152,25 +188,82 @@ test "native fastest JS runtime (JavaScriptCore FTL JIT / V8-Worker) eval, JSON,
     assertTrue(r2.ok)
     assertEq(r2.output, "still-alive:42")
     js.shutdown()
+
+    # V8-Worker fallback path (after shutdown, useInProcessJsc is false)
+    rV8 = js.eval("JSON.stringify({v8: 2 + 3})")
+    assertEq(rV8.engine, "V8-Worker")
+    if rV8.output != "" {
+        assertTrue(rV8.ok)
+        assertTrue(rV8.output.contains("5"))
+        rV8Err = js.eval("throw new Error('v8-boom')")
+        assertFalse(rV8Err.ok)
+        assertTrue(rV8Err.error.contains("v8-boom"))
+    }
+
+    # Direct NativeJsManager edge cases: escaping, invalid handles, slot reuse, and 32-slot cap
+    esc = jscEscapeErrJson("bad \"quote\" \\ slash\nline2\r")
+    assertTrue(esc.contains("\\\"quote\\\""))
+    assertTrue(esc.contains("\\\\ slash"))
+    assertFalse(esc.contains("\n"))
+    mgr = NativeJsManager()
+    assertTrue(mgr.eval(-1, "1").contains("invalid js context"))
+    assertEq(mgr.destroy(-1), -1)
+    assertEq(mgr.destroy(99), -1)
+    if mgr.available {
+        c1 = mgr.create()
+        assertTrue(c1 > 0)
+        assertEq(mgr.destroy(c1), 0)
+        cReuse = mgr.create()
+        assertEq(cReuse, c1)
+        ids = List<int>()
+        ids.push(cReuse)
+        for k in range(30) {
+            cid = mgr.create()
+            if cid > 0 { ids.push(cid) }
+        }
+        assertEq(mgr.create(), -3)
+        for k in range(len(ids)) {
+            assertEq(mgr.destroy(ids[k]), 0)
+        }
+    }
+    mgr.available = false
+    assertEq(mgr.engineName(), "V8-Worker")
+    assertEq(mgr.create(), -1)
 }
 
 test "headless E2E driver, HTML/CSS rendering, media lightbox, and design compliance" {
     drv = HeadlessDriver("linux")
     drv.shortcuts.register("Mod+K", "palette:open", "Command Palette", "global")
 
+    cv = Canvas2D(120, 40)
+    cv.fillRect(0, 0, 120, 40, "#111113", 4)
+
     root = uiColumn("root", 8)
     root.addChild(uiHeading("h1", 1, "upkit"))
+    root.addChild(uiText("txt1", "Clean monochrome copy", "secondary"))
+    root.addChild(uiCode("code1", "up test tests/"))
+    root.addChild(uiKbd("kbd1", "Ctrl+K"))
+    root.addChild(uiBadge("bdg1", "v1"))
+    root.addChild(uiDivider("div1", false))
+    root.addChild(uiSpacer("sp1"))
+    root.addChild(uiToggle("tog1", "Auto Save", true, "toggle:save"))
     root.addChild(uiRow("bar", 8).addChild(uiIcon("ic", "ri-terminal-box-line", 16)).addChild(uiButton("go", "Open", "primary", "open:doc")))
     root.addChild(uiTextInput("q", "", "Search", "search:update"))
     root.addChild(uiImageView("img1", "data:image/png;base64,AA==", "snap.png", 320, 200, "lb:open"))
     root.addChild(uiAudioPlayer("aud1", "data:audio/wav;base64,AA==", "clip.wav", 5, "audio/wav"))
     root.addChild(uiVideoPlayer("vid1", "data:video/mp4;base64,AA==", "clip.mp4", "", "video/mp4", "lb:video"))
     root.addChild(uiMediaLightbox("lb", true, "image", "data:image/png;base64,AA==", "snap.png", 175, "lb:close"))
+    root.addChild(uiMediaLightbox("lbVid", true, "video", "data:video/mp4;base64,AA==", "clip.mp4", 100, "lb:close"))
+    root.addChild(uiMediaLightbox("lbAud", true, "audio", "data:audio/wav;base64,AA==", "clip.wav", 100, "lb:close"))
+    root.addChild(uiMediaLightbox("lbClosed", false, "image", "data:image/png;base64,AA==", "hidden.png", 100, "lb:close"))
+    root.addChild(cv.toNode("cv1"))
 
     assertEq(drv.mount(root), 0)
     assertEq(drv.click("go"), "open:doc")
+    assertEq(drv.click("h1"), "")
     assertEq(drv.click("img1"), "lb:open")
     assertEq(drv.input("q", "terminal"), "search:update")
+    assertEq(drv.input("h1", "ignored"), "")
     assertEq(drv.pressKey("root", "k", true, false, false, false, "global"), "palette:open")
     pEv = drv.paste("root", "image/png", "data:image/png;base64,AA==")
     assertEq(pEv.mimeType, "image/png")
@@ -184,29 +277,69 @@ test "headless E2E driver, HTML/CSS rendering, media lightbox, and design compli
     html = drv.renderHtml("upkit e2e")
     assertTrue(html.contains("data-theme=\"light\""))
     assertTrue(html.contains("upkit-lightbox"))
+    assertTrue(html.contains("upkit-code"))
+    assertTrue(html.contains("upkit-kbd"))
+    assertTrue(html.contains("upkit-badge"))
+    assertTrue(html.contains("upkit-divider"))
+    assertTrue(html.contains("upkit-spacer"))
+    assertTrue(html.contains("upkit-toggle"))
+    assertTrue(html.contains("upkit-canvas"))
     assertTrue(html.contains("ri-terminal-box-line"))
     assertTrue(html.contains("<audio controls"))
     assertTrue(html.contains("<video controls"))
     assertEq(len(drv.auditDesignCompliance()), 0)
 
-    # Remount modified tree generates diff patches
+    # Remount modified tree generates diff patches, and audit catches emoji text
     root2 = uiColumn("root", 8)
-    root2.addChild(uiHeading("h1", 1, "upkit v2"))
+    root2.addChild(uiHeading("h1", 1, "upkit v2 🚀"))
     patchCount = drv.mount(root2)
     assertTrue(patchCount > 0)
+    assertTrue(len(drv.auditDesignCompliance()) >= 1)
 }
 
-test "native window icon, system tray lifecycle, and desktop workspace queue" {
+test "native window icon, system tray lifecycle, app host config, and desktop workspace queue" {
     host = NativeHost("native")
     assertTrue(host.loaded)
     assertEq(host.setWindowIcon("docs/assets/app_icon.png"), 0)
 
+    # NativeHost app state configuration wrappers + cross-OS smoke test
+    assertEq(host.appReset(), 0)
+    assertEq(host.appAddTheme("mono-dark|Up Dark|dark|#0B0B0C|#141416|#1D1D20|#27272B|#F4F4F5|#A1A1AA|#0B0B0C|#F4F4F5"), 1)
+    assertEq(host.appAddTheme("mono-light|Up Light|light|#FFFFFF|#FAFAFA|#F4F4F5|#E4E4E7|#0A0A0A|#52525B|#FFFFFF|#0A0A0A"), 2)
+    shSpec = "sh|POSIX sh|/bin/sh|0|1"
+    if platformCurrentOs() == "windows" {
+        shSpec = "cmd|Command Prompt|cmd.exe /Q|0|1"
+    }
+    assertEq(host.appAddShell(shSpec), 1)
+    assertEq(host.appSetAppIcon(2, ""), 0)
+    assertEq(host.appGetAppIcon(), 2)
+    assertEq(host.appSetCwd(file.tempDir()), 0)
+    tmpCfg = path.join(file.tempDir(), "upkit_host_cfg_" + str(os.pid()) + ".json")
+    assertEq(host.appSetConfigPath(tmpCfg), 0)
+    assertEq(host.appSetTheme("mono-light"), 0)
+    assertEq(host.appGetTheme(), "mono-light")
+    assertTrue(len(host.appGetDefaultShell()) > 0)
+    assertTrue(host.appGetFontSize() >= 9)
+    assertEq(host.appSmokeTest(), 0)
+    if file.exists(tmpCfg) { file.remove(tmpCfg) }
+
+    # Desktop CSS generators and tray lifecycle + reuse + invalid handle safety
+    assertTrue(deskCssDark().contains("#111113"))
+    assertTrue(deskCssLight().contains("#ffffff"))
+    assertEq(host.traySetTooltip(-1, "bad"), -1)
+    assertEq(host.trayDestroy(-1), -1)
     tray = host.trayCreate("upkit-test-tray", "docs/assets/app_icon.png", "upkit test")
     assertTrue(tray > 0)
     assertEq(host.traySetTooltip(tray, "upkit updated"), 0)
     assertEq(host.trayDestroy(tray), 0)
+    trayReuse = host.trayCreate("", "", "")
+    assertEq(trayReuse, tray)
+    assertEq(host.trayDestroy(trayReuse), 0)
 
     assertEq(host.desktopReset(), 0)
-    assertEq(host.desktopAddItem("notes.md", "docs/  1 KB", "# Notes\nHello\n"), 1)
+    for di in range(32) {
+        assertEq(host.desktopAddItem("doc_" + str(di) + ".md", "meta", "body"), di + 1)
+    }
+    assertEq(host.desktopAddItem("overflow.md", "meta", "body"), -1)
     assertEq(host.desktopReset(), 0)
 }

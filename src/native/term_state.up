@@ -1537,13 +1537,15 @@ func ytReadCachedTitle(vid: str) -> str {
 func ytExtractJsonTitle(body: str) -> str {
     idx = body.indexOf("\"title\"")
     if idx < 0 { return "" }
-    col = body.indexOf(":", idx + 7)
-    if col < 0 { return "" }
-    q0 = body.indexOf("\"", col + 1)
-    if q0 < 0 { return "" }
+    n = len(body)
+    col = idx + 7
+    while col < n && body.byteAt(col) != 58 { col += 1 }
+    if col >= n { return "" }
+    q0 = col + 1
+    while q0 < n && body.byteAt(q0) != 34 { q0 += 1 }
+    if q0 >= n { return "" }
     sb = StrBuf()
     i = q0 + 1
-    n = len(body)
     while i < n && sb.len() < 120 {
         b = body.byteAt(i)
         if b == 34 { break }
@@ -2325,7 +2327,6 @@ func detectCodeRefOnRow(row: List<TermCell>, col: int, vtCwd: str, initialCwd: s
                     line0 = l0
                     if l1 >= l0 { line1 = l1 } else { line1 = l0 }
                     endByte = p
-                    break
                 }
             }
         }

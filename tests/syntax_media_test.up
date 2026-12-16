@@ -1,0 +1,428 @@
+# upkit/tests/syntax_media_test.up - Comprehensive cross-platform tests for syntax highlighting and media preview engine
+
+import file
+import os
+import path
+import platformCurrentOs from src.platform.platform
+import LangDef, CodePreviewCache, buildLangRegistry, plainLangDef, langForPath, tokenizeCodeLine, syntaxColor, expandTabsLine, synPlain, synKeyword, synType, synString, synNumber, synComment, synPreproc, synConst, synFunc, synTag, synPunct from src.native.syntax
+import mediaKindFromPath, mediaBadgeLabel, mediaAccentColor, trimMediaPathToken, formatByteSize, formatDurationSec, readFileHeadBinary, u16Le, u32Le, u32Be, bytesMatchAscii, bytesSliceAscii, buildWaveformBars, parseMp4Duration, inspectAudioFile, inspectVideoFile, inspectPdfFile, inspectArchiveFile, inspectDocFile, inspectMediaFile, MediaPreviewCache, NativeAudioPlayer from src.native.media_preview
+
+test "syntax highlighter: all languages, token kinds, comments, strings, numbers, colors, and tab expansion" {
+    assertEq(synPlain(), 0)
+    assertEq(synKeyword(), 1)
+    assertEq(synType(), 2)
+    assertEq(synString(), 3)
+    assertEq(synNumber(), 4)
+    assertEq(synComment(), 5)
+    assertEq(synPreproc(), 6)
+    assertEq(synConst(), 7)
+    assertEq(synFunc(), 8)
+    assertEq(synTag(), 9)
+    assertEq(synPunct(), 10)
+
+    langs = buildLangRegistry()
+    assertTrue(len(langs) >= 25)
+    assertEq(langForPath(langs, "").id, "text")
+    assertEq(langForPath(langs, "Makefile").id, "makefile")
+    assertEq(langForPath(langs, "GNUmakefile").id, "makefile")
+    assertEq(langForPath(langs, "Dockerfile").id, "dockerfile")
+    assertEq(langForPath(langs, "LICENSE").id, "text")
+    assertEq(langForPath(langs, "unknown.zzz").id, "text")
+
+    cLang = langForPath(langs, "main.c")
+    mdLang = langForPath(langs, "README.md")
+    jsonLang = langForPath(langs, "pkg.json")
+    htmlLang = langForPath(langs, "index.html")
+    pyLang = langForPath(langs, "app.py")
+    tsLang = langForPath(langs, "app.ts")
+    yamlLang = langForPath(langs, "ci.yaml")
+    tomlLang = langForPath(langs, "upkg.toml")
+    sqlLang = langForPath(langs, "query.sql")
+    cssLang = langForPath(langs, "style.css")
+
+    # Empty line
+    rEmpty = tokenizeCodeLine(cLang, "", false)
+    assertEq(len(rEmpty.spans), 0)
+    assertFalse(rEmpty.inBlock)
+
+    # Markdown heading & C preprocessor + MACRO constant + hex/float/exp numbers + single/double strings
+    rMd = tokenizeCodeLine(mdLang, "  # Heading", false)
+    assertEq(len(rMd.spans), 1)
+    assertEq(rMd.spans[0].kind, synPreproc())
+
+    rInc = tokenizeCodeLine(cLang, "  #include <stdio.h>", false)
+    assertTrue(len(rInc.spans) >= 2)
+    assertEq(rInc.spans[1].kind, synPreproc())
+
+    rDef = tokenizeCodeLine(cLang, "#define MAX_BUF 0xFF_0A + 1.5e-3f + .25uL + 0b1010", false)
+    hasConst = false
+    hasNum = false
+    for i in range(len(rDef.spans)) {
+        if rDef.spans[i].kind == synConst() { hasConst = true }
+        if rDef.spans[i].kind == synNumber() { hasNum = true }
+    }
+    assertTrue(hasConst)
+    assertTrue(hasNum)
+
+    # Mixed-case identifier is not a MACRO constant
+    rMix = tokenizeCodeLine(cLang, "MyVar = 'a' + \"hi\\\"\\\\x\";", false)
+    hasStr = false
+    for i in range(len(rMix.spans)) {
+        if rMix.spans[i].kind == synString() { hasStr = true }
+    }
+    assertTrue(hasStr)
+
+    # Multi-line block comments: open, continue, close, and blockClose=="" fallback
+    rBlk1 = tokenizeCodeLine(cLang, "int x = 1; /* open comment", false)
+    assertTrue(rBlk1.inBlock)
+    rBlk2 = tokenizeCodeLine(cLang, "still inside block comment", true)
+    assertTrue(rBlk2.inBlock)
+    rBlk3 = tokenizeCodeLine(cLang, "closed */ int y = foo(2);", true)
+    assertFalse(rBlk3.inBlock)
+    rBlkInline = tokenizeCodeLine(cLang, "/* inline */ return 0;", false)
+    assertFalse(rBlkInline.inBlock)
+
+    noCloseLang = LangDef("custom", "Custom", "|cust|", "", "/*", "", 0, "|", "|", "|")
+    rNoClose = tokenizeCodeLine(noCloseLang, "unclosed block", true)
+    assertFalse(rNoClose.inBlock)
+    assertEq(rNoClose.spans[0].kind, synComment())
+
+    # JSON keys vs string values
+    rJson = tokenizeCodeLine(jsonLang, "{\"name\" : \"upkit\", \"ok\": true}", false)
+    hasTag = false
+    hasValStr = false
+    for i in range(len(rJson.spans)) {
+        if rJson.spans[i].kind == synTag() { hasTag = true }
+        if rJson.spans[i].kind == synString() { hasValStr = true }
+    }
+    assertTrue(hasTag)
+    assertTrue(hasValStr)
+
+    # Decorators, backtick template strings, XML/HTML tags, YAML/TOML keys, case-insensitive SQL, CSS dashed
+    rPy = tokenizeCodeLine(pyLang, "@app.route('/home')", false)
+    assertEq(rPy.spans[0].kind, synPreproc())
+    rTs = tokenizeCodeLine(tsLang, "const s = `hello ${x}`", false)
+    assertTrue(len(rTs.spans) >= 4)
+    rHtml = tokenizeCodeLine(htmlLang, "<!DOCTYPE html><div class=\"a\"></div>", false)
+    assertEq(rHtml.spans[0].kind, synTag())
+    rYaml = tokenizeCodeLine(yamlLang, "build-step: true", false)
+    assertEq(rYaml.spans[0].kind, synTag())
+    rToml = tokenizeCodeLine(tomlLang, "version = \"1.0\"", false)
+    assertEq(rToml.spans[0].kind, synTag())
+    rSql = tokenizeCodeLine(sqlLang, "SELECT id FROM users -- note", false)
+    assertEq(rSql.spans[0].kind, synKeyword())
+    rCss = tokenizeCodeLine(cssLang, "z-index: auto;", false)
+    assertEq(rCss.spans[0].kind, synType())
+
+    # All dark and light syntax colors (0..11)
+    for k in range(12) {
+        assertTrue(syntaxColor(k, true) > 0)
+        assertTrue(syntaxColor(k, false) > 0)
+    }
+
+    # Tab expansion with CR/LF and maxChars clipping
+    assertEq(expandTabsLine("\ta\tbc\r\n", 40), "    a   bc")
+    assertEq(expandTabsLine("\t\tabcdef", 6), "      ")
+    assertEq(expandTabsLine("abcdef", 3), "abc")
+}
+
+test "CodePreviewCache: single-line context, block-comment pre-scan, binary/empty rejection, and 8-slot LRU" {
+    cc = CodePreviewCache()
+    assertTrue(isNil(cc.loadSnippet("", 1, 1)))
+    assertTrue(isNil(cc.loadSnippet("missing_file_xyz.c", 1, 1)))
+    assertTrue(isNil(cc.loadSnippet("missing_file_xyz.c", 0, 1)))
+
+    # Empty file & binary file rejection
+    tmpEmpty = path.join(file.tempDir(), "upkit_syn_empty_" + str(os.pid()) + ".c")
+    file.writeAll(tmpEmpty, "")
+    assertTrue(isNil(cc.loadSnippet(tmpEmpty, 1, 1)))
+    file.remove(tmpEmpty)
+
+    tmpBin = path.join(file.tempDir(), "upkit_syn_bin_" + str(os.pid()) + ".c")
+    file.writeByteList(tmpBin, [65, 66, 0, 67, 68])
+    assertTrue(isNil(cc.loadSnippet(tmpBin, 1, 1)))
+    file.remove(tmpBin)
+
+    # Multi-line C file with block comment before line 12
+    tmpC = path.join(file.tempDir(), "upkit_syn_blk_" + str(os.pid()) + ".c")
+    sb = StrBuf()
+    sb.append("/* block header\n")
+    for i in range(2, 16) {
+        sb.append(" * comment line " + str(i) + "\n")
+    }
+    sb.append(" */\n")
+    for i in range(17, 30) {
+        sb.append("int v" + str(i) + " = " + str(i) + ";\n")
+    }
+    file.writeAll(tmpC, sb.str())
+
+    # Single-line request inside block comment triggers startInBlock pre-scan
+    sn1 = expect(cc.loadSnippet(tmpC, 10, 10), "single snippet")
+    assertTrue(sn1.startInBlock)
+    assertEq(sn1.highlightSingle, 10)
+    # Cache hit for identical request
+    sn1Hit = expect(cc.loadSnippet(tmpC, 10, 10), "cached hit")
+    assertEq(sn1Hit.showStart, sn1.showStart)
+
+    # Invalid startLine > totalLines and reversed endLine < startLine / endLine > totalLines
+    assertTrue(isNil(cc.loadSnippet(tmpC, 999, 999)))
+    snRev = expect(cc.loadSnippet(tmpC, 20, 15), "reversed range")
+    assertEq(snRev.reqEnd, 20)
+    snClamp = expect(cc.loadSnippet(tmpC, 25, 200), "clamped range")
+    assertTrue(snClamp.showEnd <= 35)
+
+    # Fill and overflow 8-slot LRU cache
+    for r in range(1, 10) {
+        s = cc.loadSnippet(tmpC, r, r + 2)
+        assertFalse(isNil(s))
+    }
+    assertEq(len(cc.entries), 8)
+    file.remove(tmpC)
+}
+
+test "media preview: kind/badge/accent/format helpers and binary readers across audio, video, PDF, archive, and doc" {
+    # All kind, badge, and accent combinations
+    assertEq(mediaKindFromPath("photo.png"), "image")
+    assertEq(mediaKindFromPath("clip.flac"), "audio")
+    assertEq(mediaKindFromPath("movie.mkv"), "video")
+    assertEq(mediaKindFromPath("book.pdf"), "pdf")
+    assertEq(mediaKindFromPath("pack.tar"), "archive")
+    assertEq(mediaKindFromPath("report.docx"), "doc")
+    assertEq(mediaKindFromPath("plain.xyz"), "")
+
+    assertEq(mediaBadgeLabel("pdf", "a.pdf"), "PDF")
+    assertEq(mediaBadgeLabel("audio", "a.mp3"), "MP3")
+    assertEq(mediaBadgeLabel("audio", "a.wav"), "WAV")
+    assertEq(mediaBadgeLabel("audio", "a.flac"), "FLAC")
+    assertEq(mediaBadgeLabel("audio", "a.ogg"), "OGG")
+    assertEq(mediaBadgeLabel("audio", "a.m4a"), "M4A")
+    assertEq(mediaBadgeLabel("audio", "a.opus"), "OPUS")
+    assertEq(mediaBadgeLabel("audio", "a.aac"), "AUD")
+    assertEq(mediaBadgeLabel("video", "a.mp4"), "MP4")
+    assertEq(mediaBadgeLabel("video", "a.webm"), "WEBM")
+    assertEq(mediaBadgeLabel("video", "a.mov"), "MOV")
+    assertEq(mediaBadgeLabel("video", "a.mkv"), "MKV")
+    assertEq(mediaBadgeLabel("video", "a.avi"), "VID")
+    assertEq(mediaBadgeLabel("archive", "a.zip"), "ZIP")
+    assertEq(mediaBadgeLabel("archive", "a.tgz"), "TAR")
+    assertEq(mediaBadgeLabel("archive", "a.gz"), "GZ")
+    assertEq(mediaBadgeLabel("archive", "a.7z"), "7Z")
+    assertEq(mediaBadgeLabel("archive", "a.rar"), "ARC")
+    assertEq(mediaBadgeLabel("doc", "a.md"), "MD")
+    assertEq(mediaBadgeLabel("doc", "a.json"), "JSON")
+    assertEq(mediaBadgeLabel("doc", "a.yml"), "YAML")
+    assertEq(mediaBadgeLabel("doc", "a.toml"), "TOML")
+    assertEq(mediaBadgeLabel("doc", "a.csv"), "CSV")
+    assertEq(mediaBadgeLabel("doc", "a.tsv"), "TSV")
+    assertEq(mediaBadgeLabel("doc", "a.htm"), "HTML")
+    assertEq(mediaBadgeLabel("doc", "a.xml"), "XML")
+    assertEq(mediaBadgeLabel("doc", "a.svg"), "SVG")
+    assertEq(mediaBadgeLabel("doc", "a.sql"), "SQL")
+    assertEq(mediaBadgeLabel("doc", "a.docx"), "DOCX")
+    assertEq(mediaBadgeLabel("doc", "a.xlsx"), "XLSX")
+    assertEq(mediaBadgeLabel("doc", "a.pptx"), "PPTX")
+    assertEq(mediaBadgeLabel("doc", "a.txt"), "DOC")
+    assertEq(mediaBadgeLabel("youtube", "x"), "YT")
+    assertEq(mediaBadgeLabel("url", "x"), "WEB")
+    assertEq(mediaBadgeLabel("image", "x.png"), "IMG")
+
+    kinds = ["youtube", "audio", "video", "pdf", "archive", "doc", "url", "image"]
+    for i in range(len(kinds)) { assertTrue(mediaAccentColor(kinds[i]) > 0) }
+
+    assertEq(trimMediaPathToken("  \"/tmp/a.png\",  "), "/tmp/a.png")
+    assertEq(formatByteSize(-5), "0 B")
+    assertEq(formatByteSize(512), "512 B")
+    assertEq(formatByteSize(1536), "1.5 KB")
+    assertEq(formatByteSize(2 * 1048576), "2.0 MB")
+    assertEq(formatByteSize(3 * 1073741824), "3.0 GB")
+    assertEq(formatDurationSec(0), "")
+    assertEq(formatDurationSec(9), "0:09")
+    assertEq(formatDurationSec(3665), "1:01:05")
+
+    # Binary helpers & edge guards
+    assertEq(len(readFileHeadBinary("", 64).bytes), 0)
+    assertEq(len(readFileHeadBinary("nonexistent_bin_xyz", 64).bytes), 0)
+    bs = [1, 2, 3, 4, 0xEC, 0x95, 0x88]
+    assertEq(u16Le(bs, -1), 0)
+    assertEq(u32Le(bs, 99), 0)
+    assertEq(u32Be(bs, 0), 0x01020304)
+    assertEq(u32Be(bs, 99), 0)
+    assertFalse(bytesMatchAscii(bs, -1, "a"))
+    assertEq(bytesSliceAscii([65, 66, 0xEC, 0x95, 0x88], 0, 5), "AB안")
+
+    # Waveform short fallback + 16-bit negative PCM + 8-bit non-PCM
+    assertEq(len(buildWaveformBars([1, 2, 3], 0, true, 8)), 8)
+    pcmNeg = List<int>()
+    for i in range(128) { pcmNeg.push(200); pcmNeg.push(250) }
+    assertEq(len(buildWaveformBars(pcmNeg, 0, true, 8)), 8)
+    raw8 = List<int>()
+    for i in range(128) { raw8.push((i * 19) & 255) }
+    assertEq(len(buildWaveformBars(raw8, 0, false, 8)), 8)
+
+    # Audio formats: FLAC (6ch), OGG Opus, OGG Vorbis, M4A with mvhd, MP3 with ID3v2 + bitrate, MP3 with kbps=0
+    tmpFlac = path.join(file.tempDir(), "upkit_aud_" + str(os.pid()) + ".flac")
+    flacBs = List<int>()
+    for i in range(96) { flacBs.push(0) }
+    flacBs[0] = 102; flacBs[1] = 76; flacBs[2] = 97; flacBs[3] = 67
+    # sr = 48000 (0x0BB80): b10=0x0B, b11=0xB8, b12=(0<<4)|((5)<<1)|0 = 10 (6ch), b13=0xF0 (16-bit)
+    flacBs[18] = 0x0B; flacBs[19] = 0xB8; flacBs[20] = 0x0A; flacBs[21] = 0xF0
+    flacBs[22] = 0; flacBs[23] = 0x02; flacBs[24] = 0xEE; flacBs[25] = 0x00
+    file.writeByteList(tmpFlac, flacBs)
+    infFlac = inspectAudioFile(tmpFlac)
+    assertTrue(infFlac.metaLine.contains("FLAC"))
+    assertTrue(infFlac.metaLine.contains("6ch"))
+    file.remove(tmpFlac)
+
+    tmpOpus = path.join(file.tempDir(), "upkit_aud_" + str(os.pid()) + ".opus")
+    opusBs = List<int>()
+    for i in range(96) { opusBs.push(0) }
+    opusBs[0] = 79; opusBs[1] = 103; opusBs[2] = 103; opusBs[3] = 83
+    opusTag = "OpusHead"
+    for i in range(len(opusTag)) { opusBs[28 + i] = opusTag.byteAt(i) }
+    opusBs[37] = 2
+    file.writeByteList(tmpOpus, opusBs)
+    infOpus = inspectAudioFile(tmpOpus)
+    assertTrue(infOpus.metaLine.contains("Opus"))
+    assertTrue(infOpus.metaLine.contains("Stereo"))
+    file.remove(tmpOpus)
+
+    tmpOgg = path.join(file.tempDir(), "upkit_aud_" + str(os.pid()) + ".ogg")
+    oggBs = List<int>()
+    for i in range(96) { oggBs.push(0) }
+    oggBs[0] = 79; oggBs[1] = 103; oggBs[2] = 103; oggBs[3] = 83
+    vorbTag = "vorbis"
+    for i in range(len(vorbTag)) { oggBs[29 + i] = vorbTag.byteAt(i) }
+    oggBs[39] = 2; oggBs[40] = 68; oggBs[41] = 172
+    file.writeByteList(tmpOgg, oggBs)
+    infOgg = inspectAudioFile(tmpOgg)
+    assertTrue(infOgg.metaLine.contains("Vorbis"))
+    file.remove(tmpOgg)
+
+    tmpM4a = path.join(file.tempDir(), "upkit_aud_" + str(os.pid()) + ".m4a")
+    m4aBs = List<int>()
+    for i in range(96) { m4aBs.push(0) }
+    ftypTag = "ftyp"
+    for i in range(4) { m4aBs[4 + i] = ftypTag.byteAt(i) }
+    mvhdTag = "mvhd"
+    for i in range(4) { m4aBs[20 + i] = mvhdTag.byteAt(i) }
+    # version 0 at 24, timescale=1000 at 36..39, duration=5000 at 40..43
+    m4aBs[38] = 3; m4aBs[39] = 232
+    m4aBs[42] = 19; m4aBs[43] = 136
+    file.writeByteList(tmpM4a, m4aBs)
+    infM4a = inspectAudioFile(tmpM4a)
+    assertTrue(infM4a.metaLine.contains("M4A / AAC"))
+    assertEq(infM4a.durationSec, 5)
+    file.remove(tmpM4a)
+
+    tmpMp3 = path.join(file.tempDir(), "upkit_aud_" + str(os.pid()) + ".mp3")
+    mp3Bs = List<int>()
+    for i in range(96) { mp3Bs.push(0) }
+    mp3Bs[0] = 73; mp3Bs[1] = 68; mp3Bs[2] = 51
+    mp3Bs[9] = 4
+    # Frame sync at offset 14: 0xFF 0xFB 0x90 (128kbps, 44100Hz) 0xC0 (Mono)
+    mp3Bs[14] = 255; mp3Bs[15] = 251; mp3Bs[16] = 144; mp3Bs[17] = 192
+    file.writeByteList(tmpMp3, mp3Bs)
+    infMp3 = inspectAudioFile(tmpMp3)
+    assertTrue(infMp3.metaLine.contains("MP3 128 kbps"))
+    assertTrue(infMp3.metaLine.contains("Mono"))
+    # Also kbps=0 branch
+    mp3Bs[16] = 0
+    file.writeByteList(tmpMp3, mp3Bs)
+    infMp3Zero = inspectAudioFile(tmpMp3)
+    assertTrue(infMp3Zero.metaLine.contains("MP3"))
+    file.remove(tmpMp3)
+
+    # WAV with extra JUNK chunk + zero-size chunk guard
+    tmpWav2 = path.join(file.tempDir(), "upkit_aud_junk_" + str(os.pid()) + ".wav")
+    w2 = [82, 73, 70, 70, 44, 0, 0, 0, 87, 65, 86, 69, 74, 85, 78, 75, 0, 0, 0, 0]
+    for i in range(30) { w2.push(0) }
+    file.writeByteList(tmpWav2, w2)
+    infW2 = inspectAudioFile(tmpWav2)
+    assertTrue(infW2.metaLine.contains("WAV PCM"))
+    file.remove(tmpWav2)
+
+    # Video inspector with MP4 mvhd box
+    tmpMp4 = path.join(file.tempDir(), "upkit_vid_" + str(os.pid()) + ".mp4")
+    file.writeByteList(tmpMp4, m4aBs)
+    assertEq(parseMp4Duration(m4aBs), 5)
+    assertEq(parseMp4Duration([1, 2, 3]), 0)
+    infVid = inspectVideoFile(tmpMp4)
+    assertEq(infVid.badge, "MP4")
+    assertEq(infVid.durationSec, 5)
+    assertTrue(infVid.metaLine.contains("MP4 Video"))
+    file.remove(tmpMp4)
+
+    # PDF single-page + escaped title + missing field
+    tmpPdf1 = path.join(file.tempDir(), "upkit_one_" + str(os.pid()) + ".pdf")
+    file.writeAll(tmpPdf1, "%PDF-1.5\n1 0 obj << /Type /Page /Title (Spec \\(v1\\)) >> endobj\n")
+    infPdf1 = inspectPdfFile(tmpPdf1)
+    assertEq(infPdf1.pageCount, 1)
+    assertTrue(infPdf1.metaLine.contains("1 page"))
+    file.remove(tmpPdf1)
+
+    # Multi-entry ZIP (dir with uncompSz=0 + file) & non-ZIP tar fallback & DOCX office doc
+    tmpZip2 = path.join(file.tempDir(), "upkit_arc2_" + str(os.pid()) + ".zip")
+    z2 = [
+        80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 100, 105, 114, 47,
+        80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 5, 0, 0, 0, 97, 46, 116, 120, 116, 111, 107
+    ]
+    file.writeByteList(tmpZip2, z2)
+    infZip2 = inspectArchiveFile(tmpZip2, 10)
+    assertEq(infZip2.totalItems, 2)
+    assertEq(infZip2.lines[0], "dir/")
+    file.remove(tmpZip2)
+
+    tmpTar = path.join(file.tempDir(), "upkit_arc_" + str(os.pid()) + ".tar")
+    file.writeAll(tmpTar, "not-a-zip-header")
+    infTar = inspectArchiveFile(tmpTar, 10)
+    assertEq(infTar.totalItems, 0)
+    assertTrue(len(infTar.lines) == 1)
+    file.remove(tmpTar)
+
+    tmpDocx = path.join(file.tempDir(), "upkit_off_" + str(os.pid()) + ".docx")
+    file.writeByteList(tmpDocx, z2)
+    infDocx = inspectDocFile(tmpDocx, 10)
+    assertEq(infDocx.badge, "DOCX")
+    assertTrue(infDocx.metaLine.contains("Office Document"))
+    file.remove(tmpDocx)
+
+    # Doc with CRLF, tabs, >96-char truncation, trailing line without LF, and fallback inspectMediaFile("image")
+    tmpCsvLong = path.join(file.tempDir(), "upkit_long_" + str(os.pid()) + ".csv")
+    longCol = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    file.writeAll(tmpCsvLong, "a\tb\r\n" + longCol + "\n" + longCol)
+    infLong = inspectDocFile(tmpCsvLong, 10)
+    assertEq(infLong.totalItems, 3)
+    assertTrue(infLong.lines[1].endsWith("..."))
+    assertTrue(infLong.lines[2].endsWith("..."))
+    file.remove(tmpCsvLong)
+
+    infImg = inspectMediaFile("image", "pic.png", 10)
+    assertEq(infImg.metaLine, "pic.png")
+
+    # MediaPreviewCache: TTL expiry refresh + 16-slot LRU eviction
+    mc = MediaPreviewCache()
+    for k in range(18) {
+        inf = mc.get("image", "img_" + str(k) + ".png", 5)
+        assertEq(inf.kind, "image")
+    }
+    assertEq(len(mc.slots), 16)
+    mc.slots[0].fetchedMs = 0
+    oldKey = mc.slots[0].key
+    oldFile = oldKey.slice(oldKey.lastIndexOf("|") + 1, len(oldKey))
+    prevMisses = mc.misses
+    mc.get("image", oldFile, 5)
+    assertEq(mc.misses, prevMisses + 1)
+
+    # NativeAudioPlayer lifecycle
+    ap = NativeAudioPlayer()
+    ap.stop()
+    assertFalse(ap.togglePlay(""))
+    assertFalse(ap.isPlaying("none.wav"))
+    if platformCurrentOs() != "windows" {
+        dummyAud = path.join(file.tempDir(), "upkit_nonexistent_audio_" + str(os.pid()) + ".wav")
+        assertTrue(ap.togglePlay(dummyAud))
+        assertTrue(ap.isPlaying(dummyAud))
+        assertFalse(ap.togglePlay(dummyAud))
+        assertFalse(ap.isPlaying(dummyAud))
+    }
+}

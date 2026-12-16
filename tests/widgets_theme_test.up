@@ -37,12 +37,22 @@ test "theme registry, JSON import, and design-style static compliance audit" {
     parsedIniId = reg.loadColorThemeContent(exported, "bro-copy")
     assertEq(parsedIniId, "brogrammer")
     assertEq(reg.get(parsedIniId).termBg, "#1F1F1F")
-    parsedLightId = reg.loadColorThemeContent("id = paper-day\nname = Paper Day\nmode = light\nbackground = #FAFAFA\nforeground = #111111\nansi0 = #222222\n", "paper-day")
+    parsedLightId = reg.loadColorThemeContent("id = \"paper-day\"\nname = \"Paper Day\"\nmode = light\nbackground = #FAFAFA\nforeground = #111111\nansi0 = #222222\n", "paper-day")
     assertEq(parsedLightId, "paper-day")
     assertEq(reg.get(parsedLightId).mode, ThemeMode.Light)
+    parsedJsonCt = reg.loadColorThemeContent("{\"id\":\"json-ct\",\"name\":\"JSON CT\",\"mode\":\"dark\",\"bgCanvas\":\"#0E0E10\"}", "fb")
+    assertEq(parsedJsonCt, "json-ct")
+    assertEq(reg.loadColorThemeContent("{malformed", "fb"), "")
     assertEq(reg.loadColorThemeContent("", "empty"), "")
     assertEq(reg.loadColorThemeContent("# comment only", "none"), "")
     assertEq(reg.loadColorThemeFile(path.join(file.tempDir(), "not_a_colortheme.txt")), "")
+
+    ctFile = path.join(file.tempDir(), "upkit_custom_test.colortheme")
+    file.writeAll(ctFile, "name = \"File Theme\"\nmode = dark\nbgCanvas = #101012\ntermFg = #EEEEEE\n")
+    loadedFileId = reg.loadColorThemeFile(ctFile)
+    assertEq(loadedFileId, "upkit_custom_test")
+    assertTrue(reg.has("upkit_custom_test"))
+    file.remove(ctFile)
 
     light = reg.get("mono-light")
     assertEq(light.mode, ThemeMode.Light)
@@ -70,9 +80,9 @@ test "theme registry, JSON import, and design-style static compliance audit" {
     assertFalse(designHasEmoji("clean monochrome ui"))
     assertTrue(designIsValidRemixIcon("ri-terminal-box-line"))
     assertFalse(designIsValidRemixIcon("fa-home"))
-    badCss = "box-shadow: 0 4px 12px rgba(0,0,0,0.2); filter: drop-shadow(0 2px 4px #000); text-shadow: 1px 1px #000;"
+    badCss = "box-shadow: 0 4px 12px rgba(0,0,0,0.2); filter: drop-shadow(0 2px 4px #000); text-shadow: 1px 1px #000; /* 🚀 */"
     issues = designAuditCss(badCss)
-    assertEq(len(issues), 3)
+    assertEq(len(issues), 4)
 }
 
 test "declarative widgets, form validation, fuzzy palette, media, and Canvas2D" {

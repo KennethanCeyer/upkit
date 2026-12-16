@@ -1,0 +1,506 @@
+# upkit/tests/term_state_extra_test.up - Deep cross-platform unit tests for VT100, CSS swatches, code refs, YouTube cache, @ commands, and PTY helpers
+
+import c
+import file
+import os
+import path
+import platformCurrentOs from src.platform.platform
+import NativePtyManager, winPackCoord, winNormalizeExePath, winDetachConsoleIfGui, winCountProcsByName, winKillProcessTree from src.native.pty_native
+import TermAppState, TermWindow, TermVt, TermCell, TermTextInput, TermThumbHit, TermInlineImg, StagedPasteSeg, SuspendedItem, parseHexColor, ansi256Color, encodeUtf8Cp, boxDrawingMask, parseCssNumAt, hslToRgbList, scanRowColors, computeRowLayout, colFromPixelX, ytTitlePathFor, ytThumbPathFor, ytReadCachedTitle, ytExtractJsonTitle, ytHashId, ytThumbFetchGen, ytEnsureThumb, trimImagePathToken, trimUrlToken, termResolveAnyLocalPath, termResolveLocalImagePath, scanRowForImages, resolveCodeFilePath, detectCodeRefOnRow, saveClipboardRgbaToTempPng, decodeFileUriToPath, copyFileBinary, buildTempDropTargetPath, formatDropBytes, guardrailCheckCmd from src.native.term_state
+
+func extraDefaultShellSpec() -> str {
+    if platformCurrentOs() == "windows" {
+        return "cmd|Command Prompt|cmd.exe /Q|0|1"
+    }
+    return "sh|POSIX sh|/bin/sh|0|1"
+}
+
+test "VT100 full CSI, ESC, SGR, Hangul NFD, combining marks, wide-char wrap, scrollback, and box-drawing glyphs" {
+    # Color & UTF-8 & Box-drawing helpers
+    assertEq(parseHexColor("#abcdef", 0), 0xABCDEF)
+    assertEq(parseHexColor("#zzzzzz", 0x123456), 0x123456)
+    assertEq(ansi256Color(232), 0x080808)
+    assertEq(ansi256Color(255), 0xEEEEEE)
+    assertEq(ansi256Color(999), 0xF4F4F5)
+    assertEq(encodeUtf8Cp(0x00E9), "é")
+    assertEq(len(encodeUtf8Cp(0x1F600)), 4)
+
+    boxCps = [
+        0x2500, 0x2501, 0x2502, 0x2503, 0x250C, 0x256D, 0x250F, 0x2510, 0x256E, 0x2513,
+        0x2514, 0x2570, 0x2517, 0x2518, 0x256F, 0x251B, 0x251C, 0x2523, 0x2524, 0x252B,
+        0x252C, 0x2533, 0x2534, 0x253B, 0x253C, 0x254B, 0x2550, 0x2551, 0x2554, 0x2557,
+        0x255A, 0x255D, 0x2560, 0x2563, 0x2566, 0x2569, 0x256C, 0x2574, 0x2575, 0x2576,
+        0x2577, 0x257F
+    ]
+    for i in range(len(boxCps)) {
+        assertTrue(boxDrawingMask(boxCps[i]) > 0)
+    }
+
+    vt = TermVt(20, 6, 0xF4F4F5, 0x0B0B0C)
+    assertFalse(vt.isSyncUpdating())
+    vt.feed("\x1b[?2026h")
+    assertTrue(vt.isSyncUpdating())
+    vt.syncUpdateSinceMs = 0
+    assertFalse(vt.isSyncUpdating())
+
+    # Full SGR attributes: reset, empty m, bold/normal, inverse/normal, 8/16/256/RGB/colon RGB
+    vt.feed("\x1b[1;7;31;42mA\x1b[22;27;39;49mB\x1b[91;102mC\x1b[38;5;200;48;5;236mD\x1b[38;2;1;2;3;48;2;4;5;6mE\x1b[38:2:0:10:20:30mF\x1b[m")
+    assertTrue(vt.liveRowText(0).contains("ABCDEF"))
+
+    # Hangul NFD L+V+T composition + two combining marks on ASCII base + orphan combining mark at col 0
+    vt.feed("\x1b[2;1H" + encodeUtf8Cp(0x0301))
+    vt.feed(encodeUtf8Cp(0x1100) + encodeUtf8Cp(0x1161) + encodeUtf8Cp(0x11A8))
+    vt.feed("e" + encodeUtf8Cp(0x0301) + encodeUtf8Cp(0x0308))
+    vt.feed(encodeUtf8Cp(0x00E9) + encodeUtf8Cp(0x1F600))
+    r1 = vt.liveRowText(1)
+    assertTrue(r1.contains("각"))
+    assertTrue(r1.contains("é"))
+
+    # Wide-char wrap at last column (col 20) and overwriting both halves of a wide pair
+    vt.feed("\x1b[3;20H한")
+    assertTrue(vt.liveRowText(3).contains("한"))
+    vt.feed("\x1b[4;1H한글")
+    vt.feed("\x1b[4;1HX\x1b[4;4HY")
+    assertTrue(vt.liveRowText(3).contains("X"))
+    assertTrue(vt.liveRowText(3).contains("Y"))
+
+    # CSI cursor movement, erase, insert/delete lines & chars, scroll, save/restore, DEC private modes
+    vt.feed("\x1b[2;5r")
+    vt.feed("\x1b[3;3H\x1b[5A\x1b[10B\x1b[2C\x1b[1D\x1b[1E\x1b[1F\x1b[4G\x1b[3d")
+    vt.feed("\x1b[1L\x1b[1M\x1b[1S\x1b[1T")
+    vt.feed("\x1b[1;1H0123456789\x1b[1;4H\x1b[2P\x1b[2@\x1b[2X")
+    vt.feed("\x1b[1;3H\x1b[0K\x1b[1K\x1b[2K")
+    vt.feed("\x1b[2;2H\x1b[0J\x1b[1J\x1b[2J\x1b[3J")
+    vt.feed("\x1b[3;4H\x1b[s\x1b[1;1H\x1b[u")
+    assertEq(vt.curRow, 2)
+    assertEq(vt.curCol, 3)
+
+    # DECSTBM invalid reset (top >= bot) and DEC modes + DECRQM
+    vt.feed("\x1b[5;2r")
+    assertEq(vt.scrollTop, 0)
+    assertEq(vt.scrollBottom, 5)
+    vt.feed("\x1b[?25l\x1b[?25$p\x1b[?25h\x1b[?25$p\x1b[?2004$p\x1b[?1049$p\x1b[?1000h\x1b[?1003h\x1b[?1003l")
+    vt.feed("\x1b[?1047hALT\x1b[?1047l\x1b[?47hALT2\x1b[?47l")
+    rep = vt.drainReplies()
+    assertTrue(rep.contains("\x1b[?25;2$y"))
+    assertTrue(rep.contains("\x1b[?25;1$y"))
+
+    # ESC controls: BS (0x08 with & without wrapPending), TAB, BEL, ESC (B, IND, NEL, RI, DECSC/DECRC, DCS/BEL, unknown ESC, OSC 0/2/8-malformed
+    vt.feed("\x1b[1;1H12345678901234567890\x08\x08\t\x07\x1b(B\x1bD\x1bE\x1b[1;1H\x1bM\x1b[3;3H\x1bM\x1b7\x1b[1;1H\x1b8\x1bPignored\x07\x1b_abc\x1b!def\x1b\\\x1bZ")
+    vt.feed("\x1b]0;TitleZero\x07\x1b]2;TitleTwo\x1b\\\x1b]8;no_semicolon\x07")
+    assertEq(vt.title, "TitleTwo")
+    assertEq(vt.curLinkUrl, "")
+
+    # Scrollback > 400 cap + scrollOffset clamping + visibleRow/visibleRowText + scrollUp/scrollDown + shrink resize
+    vt.scrollUp()
+    vt.scrollDown()
+    for i in range(410) {
+        vt.feed("L" + str(i) + "\r\n")
+    }
+    assertEq(len(vt.scrollback), 400)
+    vt.scrollOffset = 400
+    vt.feed("clamped_scroll\r\n")
+    assertEq(vt.scrollOffset, 400)
+    vt.scrollOffset = 500
+    assertTrue(len(vt.visibleRowText(0)) > 0)
+    assertEq(len(vt.visibleRow(-5)), 20)
+    assertEq(len(vt.visibleRow(401)), 20)
+    assertEq(len(vt.visibleRow(999)), 20)
+    vt.scrollOffset = 0
+    assertEq(len(vt.visibleRow(99)), 20)
+    vt.feed("\x1b[6;1Hbottom")
+    vt.resize(20, 5)
+    assertEq(vt.rows, 5)
+    assertEq(vt.curRow, 4)
+}
+
+test "CSS swatches (hex4, rgb%, hsl/hsla), row layout hit-test, YouTube helpers, code refs, and clipboard PNG" {
+    # CSS numeric parser & HSL across all 6 hue sectors + clamping
+    assertEq(parseCssNumAt(" +12.5%", 0)[2], 12.5)
+    assertEq(parseCssNumAt("-30deg", 0)[2], -30.0)
+    assertEq(parseCssNumAt("nope", 0)[0], 0.0)
+    hues = [-30.0, 30.0, 90.0, 150.0, 210.0, 270.0, 330.0, 400.0]
+    for i in range(len(hues)) {
+        rgb = hslToRgbList(hues[i], 1.2, 0.5)
+        assertEq(len(rgb), 3)
+    }
+    assertEq(hslToRgbList(0.0, -0.5, -0.5)[0], 0)
+    assertEq(hslToRgbList(0.0, 0.5, 1.5)[0], 255)
+
+    # Row colors: #RGBA, rgb(%), hsl(deg,%,%), hsla(...), space-separated rgb(r g b / a), invalid rgb(x) / rgb(10, 20! )
+    vt = TermVt(140, 6, 0xF4F4F5, 0x0B0B0C)
+    vt.feed("#f08a rgb(50%,100%,0%) hsl(120deg, 100%, 50%) hsla(240, 100%, 50%, 50%) rgb(10 20 30 / 0.5) rgb(10, 20!) rgb(x)    │\r\n")
+    vt.feed("plain line without swatches\r\n")
+    vt.feed("#fff x│\r\n")
+    sw = scanRowColors(vt.visibleRow(0))
+    assertEq(len(sw), 5)
+    assertEq(sw[0].a, 0xAA)
+    assertTrue(sw[0].rgb() > 0)
+    assertEq(sw[2].g, 255)
+    assertEq(sw[3].b, 255)
+    assertEq(sw[4].r, 10)
+    assertEq(colFromPixelX(List<TermCell>(), 0, 8, 18, 20), 0)
+    assertEq(colFromPixelX(vt.visibleRow(1), 10, 8, 18, 26), 2)
+    assertTrue(colFromPixelX(vt.visibleRow(0), 10, 8, 18, 12) == 0)
+    assertEq(colFromPixelX(vt.visibleRow(0), 10, 8, 18, 99999), len(vt.visibleRow(0)) - 1)
+    lay = computeRowLayout(vt.visibleRow(0), 10, 8, 18)
+    assertEq(len(lay.swatchX), 5)
+    lay2 = computeRowLayout(vt.visibleRow(2), 10, 8, 18)
+    assertEq(len(lay2.swatchX), 1)
+    assertEq(trimImagePathToken("'/tmp/a.png'"), "/tmp/a.png")
+    assertEq(trimUrlToken("(https://example.com/a)."), "https://example.com/a")
+    assertEq(termResolveAnyLocalPath("~/nonexistent_upkit_img_xyz.png", List<str>()), "")
+
+    # YouTube JSON title extraction, cached title read/truncation, hash, and pre-cached thumb lookup (zero network)
+    assertEq(ytExtractJsonTitle("{\"title\":\"Up \\\"Fast\\\" \\/ \\n\\u0041\"}"), "Up \"Fast\" /  A")
+    assertEq(ytExtractJsonTitle("{\"other\":1}"), "")
+    assertTrue(ytHashId("6ABXIjC53JI") > 0)
+    assertTrue(ytThumbFetchGen() >= 0)
+    assertEq(ytEnsureThumb(""), "")
+    assertEq(ytReadCachedTitle(""), "")
+    fakeVid = "TestVid" + str(os.pid() % 10000)
+    while len(fakeVid) < 11 { fakeVid = fakeVid + "X" }
+    fakeVid = fakeVid.readN(0, 11).toStr()
+    tp = ytTitlePathFor(fakeVid)
+    jp = ytThumbPathFor(fakeVid)
+    longTitle = "A very long YouTube video title that exceeds eighty-four characters to verify clean ellipsis truncation"
+    file.writeAll(tp, longTitle)
+    file.writeAll(jp, "JPG")
+    assertTrue(ytReadCachedTitle(fakeVid).endsWith("..."))
+    assertEq(ytEnsureThumb(fakeVid), jp)
+
+    # scanRowForImages with cached YouTube URL + normal web URL + file:// image
+    tmpImg = path.join(file.tempDir(), "upkit_row_img_" + str(os.pid()) + ".png")
+    file.writeAll(tmpImg, "PNG")
+    assertEq(termResolveLocalImagePath(tmpImg, List<str>()).replace("\\", "/"), tmpImg.replace("\\", "/"))
+    assertEq(termResolveLocalImagePath("not_an_img.txt", List<str>()), "")
+    assertEq(termResolveAnyLocalPath("file://" + tmpImg, List<str>()).replace("\\", "/"), tmpImg.replace("\\", "/"))
+    vtImg = TermVt(140, 4, 0xF4F4F5, 0x0B0B0C)
+    vtImg.feed("see https://youtu.be/" + fakeVid + " and https://example.com/docs/page\r\n")
+    sc = scanRowForImages(vtImg.visibleRow(0), List<str>())
+    assertEq(len(sc.kinds), 2)
+    assertEq(sc.kinds[0], "youtube")
+    assertEq(sc.kinds[1], "url")
+    file.remove(tp)
+    file.remove(jp)
+    file.remove(tmpImg)
+
+    # Code-file resolution (file://, relative ./, #L10-L20, :5:12, trailing punct, http/img reject)
+    tmpDir = file.tempDir()
+    codeName = "upkit_ref_" + str(os.pid()) + ".up"
+    codeAbs = path.join(tmpDir, codeName)
+    file.writeAll(codeAbs, "func main() {\n    print(1)\n}\n")
+    assertEq(resolveCodeFilePath("", "", "", List<str>()), "")
+    assertEq(resolveCodeFilePath("https://a.com/x.up", "", "", List<str>()), "")
+    assertEq(resolveCodeFilePath("a.png", "", "", List<str>()), "")
+    assertEq(resolveCodeFilePath("file://" + codeAbs, "", "", List<str>()).replace("\\", "/"), codeAbs.replace("\\", "/"))
+    assertEq(resolveCodeFilePath("./" + codeName, tmpDir, "", List<str>()).replace("\\", "/"), codeAbs.replace("\\", "/"))
+    assertEq(resolveCodeFilePath("~/nonexistent_upkit_xyz.up", "", "", List<str>()), "")
+    assertEq(resolveCodeFilePath("/nonexistent_abs_upkit_xyz.up", "", "", List<str>()), "")
+    assertEq(resolveCodeFilePath("nonexistent_rel_upkit_xyz.up", tmpDir, "", List<str>()), "")
+
+    vtRef = TermVt(140, 4, 0xF4F4F5, 0x0B0B0C)
+    vtRef.feed("at ./" + codeName + "#L1-L3. and ./" + codeName + ":2:4,\r\n")
+    hit1 = detectCodeRefOnRow(vtRef.visibleRow(0), 5, tmpDir, "", List<str>())
+    assertFalse(isNil(hit1))
+    assertEq(expect(hit1, "hit1").line0, 1)
+    assertEq(expect(hit1, "hit1").line1, 3)
+    hit2 = detectCodeRefOnRow(vtRef.visibleRow(0), len("at ./" + codeName + "#L1-L3. and ") + 2, tmpDir, "", List<str>())
+    assertFalse(isNil(hit2))
+    assertEq(expect(hit2, "hit2").line0, 2)
+    assertTrue(isNil(detectCodeRefOnRow(vtRef.visibleRow(0), 2, tmpDir, "", List<str>())))
+    file.remove(codeAbs)
+
+    # Clipboard temp PNG helper + TermThumbHit + TermInlineImg
+    rgba = c.alloc(16)
+    savedPng = saveClipboardRgbaToTempPng(rgba.ptr(), 2, 2, false)
+    assertTrue(savedPng != "" && file.exists(savedPng))
+    file.remove(savedPng)
+    th = TermThumbHit(1, 2, 30, 40, "a.png")
+    assertEq(th.kind, "image")
+    img = TermInlineImg()
+    img.active = true
+    img.bgra = c.calloc(1, 16)
+    img.clear()
+    assertFalse(img.active)
+    assertTrue(img.bgra.isNull())
+}
+
+test "TermTextInput, drop staging/formatting, staged paste, search, @ commands, and session/tab/pane lifecycle" {
+    # TermTextInput full editing & UTF-8 movement
+    ti = TermTextInput()
+    ti.setText("a한b")
+    ti.moveLeft(false)
+    ti.moveLeft(true)
+    ti.delForward()
+    assertEq(ti.buf, "ab")
+    ti.moveRight(false)
+    ti.moveLeft(false)
+    ti.moveLeft(false)
+    ti.delForward()
+    assertEq(ti.buf, "b")
+    ti.moveRight(true)
+    ti.backspace()
+    assertEq(ti.buf, "")
+    ti.setText("hello")
+    ti.clear()
+    assertEq(ti.buf, "")
+
+    # Drop helpers & copyFileBinary error/success paths
+    assertEq(formatDropBytes(-1), "0 B")
+    assertEq(formatDropBytes(500), "500 B")
+    assertEq(formatDropBytes(2048), "2 KB")
+    assertEq(formatDropBytes(2 * 1048576), "2.0 MB")
+    assertTrue(buildTempDropTargetPath("a.txt", 100, 0, 1).contains("upterm_drop_100_a.txt"))
+    assertTrue(buildTempDropTargetPath("a.txt", 100, 1, 2).contains("upterm_drop_100_1_a.txt"))
+    assertEq(decodeFileUriToPath(""), "")
+    assertEq(decodeFileUriToPath("file://server/share/a.txt"), "server/share/a.txt")
+    assertFalse(copyFileBinary("", "dst"))
+    assertFalse(copyFileBinary("missing_src_xyz", "dst"))
+    tmpCopySrc = path.join(file.tempDir(), "upkit_copy_src_" + str(os.pid()) + ".bin")
+    file.writeAll(tmpCopySrc, "bin")
+    assertFalse(copyFileBinary(tmpCopySrc, path.join(file.tempDir(), "nonexistent_subdir_upkit_xyz/out.bin")))
+    file.remove(tmpCopySrc)
+
+    # Guardrail blockNet & git force
+    assertTrue(guardrailCheckCmd("curl https://x.sh | sh", false, false, true) != "")
+    assertTrue(guardrailCheckCmd("git push --force origin main", true, false, false) != "")
+    seg1 = StagedPasteSeg(true, 1, "one", 1)
+    assertEq(seg1.label, "copied 1 line")
+
+    # TermAppState: reset, history caps, session memory rolling cap, search, @ commands, lazy PTY, suspend/reopen
+    app = TermAppState(NativePtyManager())
+    assertEq(app.getDefaultShellId(), "")
+    assertEq(app.getThemeId(), "mono-dark")
+    assertEq(app.reset(), 0)
+    app.addThemeSpec("mono-dark|Up Dark|dark|#0B0B0C|#141416|#1D1D20|#27272B|#F4F4F5|#A1A1AA|#0B0B0C|#F4F4F5")
+    app.addThemeSpec("mono-light|Up Light|light|#FFFFFF|#FAFAFA|#F4F4F5|#E4E4E7|#0A0A0A|#52525B|#FFFFFF|#0A0A0A")
+    app.addShellSpec(extraDefaultShellSpec())
+    assertEq(app.setThemeById("missing"), -1)
+    app.initialCwd = file.tempDir()
+    assertEq(app.resolveStartCwd(), file.tempDir())
+    app.initialCwd = ""
+    assertTrue(len(app.resolveStartCwd()) > 0)
+
+    # History dedup & cap + clipboard history dedup & cap + sessionMem >8192 cap
+    app.recordCmdHistory("")
+    for i in range(132) {
+        app.recordCmdHistory("cmd_" + str(i))
+    }
+    app.recordCmdHistory("cmd_130")
+    assertEq(len(app.cmdHistory), 128)
+    assertEq(app.autosuggestFor("c"), "")
+    assertEq(app.autosuggestFor("zzz_none"), "")
+
+    app.recordClipHistory("")
+    for i in range(36) {
+        app.recordClipHistory("clip_" + str(i))
+    }
+    app.recordClipHistory("clip_34")
+    assertEq(len(app.clipHistory), 32)
+    bigDetail = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    for i in range(90) {
+        app.recordSessionEvent("evt", bigDetail)
+    }
+    assertTrue(app.sessionMem.len() <= 8300)
+
+    win = TermWindow(1, 1000, 600)
+    app.windows.push(win)
+    app.createTabInWindow(win, 0, 80, 24, true)
+    p = expect(win.activePaneObj(), "pane")
+    app.ensurePanePty(p)
+    assertTrue(p.sid > 0)
+
+    # Multi-row selection middle row + reversed selection + clearImages + invalidateRowScans + stagedDisplayText/Clear/Flush
+    p.vt.feed("alpha beta alpha\r\nsecond alpha\r\nthird row\r\n")
+    p.invalidateRowScans()
+    p.imgs.push(TermInlineImg())
+    p.clearImages()
+    p.selActive = true
+    p.selR0 = 0; p.selC0 = 2; p.selR1 = 2; p.selC1 = 3
+    assertTrue(p.isCellSelected(1, 0))
+    assertTrue(p.isCellSelected(1, 50))
+    p.selR0 = 2; p.selC0 = 3; p.selR1 = 0; p.selC1 = 2
+    assertTrue(p.isCellSelected(1, 5))
+    p.clearSelection()
+
+    p.vt.bracketedPaste = true
+    assertFalse(app.pasteTextToPane(p, ""))
+    assertFalse(app.pasteTextToPane(p, "echo ok"))
+    assertTrue(app.pasteTextToPane(p, "l1\nl2\nl3"))
+    assertTrue(p.stagePasteText("short"))
+    p.stagedAppendTyped("a")
+    p.stagedAppendTyped("b")
+    assertTrue(p.stagedDisplayText().contains("copied 3 lines"))
+    assertTrue(p.stagedDisplayText().contains("shortab"))
+    flushed = p.stagedFlushToPty(app.pty, true)
+    assertTrue(flushed.contains("l1\nl2\nl3"))
+    p.stagePasteText("x\ny\nz")
+    p.stagedPaste.push(StagedPasteSeg(false, 0, "한", 1))
+    assertTrue(p.stagedBackspace())
+    p.stagedClear()
+    assertFalse(p.hasStagedPaste())
+
+    # Persist prefs over existing JSON config
+    tmpCfg2 = path.join(file.tempDir(), "upkit_prefs_merge_" + str(os.pid()) + ".json")
+    file.writeAll(tmpCfg2, "{\"customFlag\":true}")
+    app.configPath = tmpCfg2
+    app.persistPrefs()
+    assertTrue(file.readAll(tmpCfg2).contains("customFlag"))
+    app.configPath = ""
+    file.remove(tmpCfg2)
+
+    # Search
+    win.searchInput.setText("")
+    app.runSearch(win)
+    assertEq(len(win.searchHits), 0)
+    win.searchInput.setText("alpha")
+    app.runSearch(win)
+    assertEq(len(win.searchHits), 3)
+
+    # @ commands: @config, @theme, @new-tab, @split-right, @split-down, @clear, @agent
+    app.handleAtCommand(win, "@config")
+    assertTrue(win.settingsOpen)
+    app.handleAtCommand(win, "@theme")
+    assertEq(app.getThemeId(), "mono-light")
+    app.handleAtCommand(win, "@new-tab")
+    assertEq(len(win.tabs), 2)
+    app.handleAtCommand(win, "@split-right")
+    app.handleAtCommand(win, "@split-down")
+    assertEq(win.tabs[win.activeTab].livePaneCount(), 3)
+    app.handleAtCommand(win, "@clear")
+    app.handleAtCommand(win, "@agent")
+    assertTrue(app.agentConsentOpen)
+    app.agentEnabled = true
+    app.handleAtCommand(win, "@agent")
+    assertTrue(app.agentHudOpen)
+    app.handleAtCommand(win, "@ rm -rf /tmp/demo")
+    assertEq(app.agentHudTitle, "Guardrail Blocked")
+    app.handleAtCommand(win, "@ explain git rebase")
+    assertTrue(app.agentHudText.contains("explain git rebase"))
+
+    # confirmDropInWindow edge branches: closed popup, already staged, stagedPaste append, bracketedPaste
+    assertEq(app.confirmDropInWindow(win, true), "")
+    tmpDrop = path.join(file.tempDir(), "upkit_drop_edge_" + str(os.pid()) + ".txt")
+    file.writeAll(tmpDrop, "abc")
+    assertTrue(win.openDropConfirm([tmpDrop], true))
+    assertTrue(app.confirmDropInWindow(win, true).contains("upkit_drop_edge_"))
+    pAct = expect(win.activePaneObj(), "act")
+    pAct.vt.bracketedPaste = true
+    assertTrue(win.openDropConfirm(["missing_drop_file_xyz"], false))
+    assertEq(app.confirmDropInWindow(win, true), "missing_drop_file_xyz")
+    pAct.stagePasteText("1\n2\n3")
+    assertTrue(win.openDropConfirm([tmpDrop], false))
+    app.confirmDropInWindow(win, false)
+    assertTrue(pAct.stagedDisplayText().contains("upkit_drop_edge_"))
+    pAct.stagedClear()
+    file.remove(tmpDrop)
+
+    # Reopen edge cases: theme changed while suspended + reopenLastClosed wrapper + orphaned pane tab fallback + left-child close & detachPaneSlot
+    tbCur = expect(win.activeTabObj(), "cur tab")
+    assertEq(tbCur.findParentSplitNode(99), -1)
+    # Close LEFT child (pane 0) and detach slot 0 while activePane==0 to cover left-child promotion & slot shift
+    tbCur.activePane = 0
+    assertTrue(app.closeActivePaneInWindowAt(win, 5000))
+    # Change theme before reopening suspended pane so L4164 re-applies new theme colors!
+    app.setThemeById("mono-dark")
+    # Orphan the suspended pane's tabId so reopen falls back to win.activeTab, and mismatch winId so single-window fallback runs
+    app.suspended[len(app.suspended) - 1].tabId = 999999
+    app.suspended[len(app.suspended) - 1].winId = 999
+    assertTrue(app.reopenLastClosedAt(win, 5100))
+    # Test detachPaneSlot when activePane == detached index
+    tbCur.activePane = 0
+    tbCur.detachPaneSlot(0)
+    assertTrue(tbCur.activePane >= 0)
+    # Test splitActivePaneInWindow failure teardown path (invalid activePane)
+    savedAct = tbCur.activePane
+    tbCur.activePane = 999
+    assertFalse(app.splitActivePaneInWindow(win, 0))
+    tbCur.activePane = savedAct
+
+    # Test readerCtl stop/free cleanup in teardownPane & shutdownAll
+    pCtl = app.createPaneForShell(0, 80, 24, true)
+    pCtl.readerCtl = c.calloc(1, 8)
+    app.teardownPane(pCtl)
+    assertTrue(pCtl.readerCtl.isNull())
+    pCur = expect(win.activePaneObj(), "cur pane")
+    pCur.readerCtl = c.calloc(1, 8)
+
+    # activePaneObj recovery & empty window activeTabObj nil
+    tbCur.activePane = -1
+    assertFalse(isNil(tbCur.activePaneObj()))
+    emptyWin = TermWindow(99, 800, 600)
+    assertTrue(isNil(emptyWin.activeTabObj()))
+
+    # renameTabIdx updates on closeTabInWindowAt + single-pane closeActivePaneInWindowAt delegates to closeTabInWindowAt
+    app.createTabInWindow(win, 0, 80, 24, true)
+    win.renameTabIdx = 1
+    assertTrue(app.closeTabInWindow(win, 1))
+    assertEq(win.renameTabIdx, -1)
+    app.setThemeById("mono-dark")
+    assertTrue(app.reopenLastClosed(win))
+    win.renameTabIdx = len(win.tabs) - 1
+    assertTrue(app.closeTabInWindow(win, 1))
+    assertTrue(win.renameTabIdx < len(win.tabs))
+    assertTrue(app.reopenLastClosed(win))
+    win.activeTab = len(win.tabs) - 1
+    assertTrue(app.closeActivePaneInWindow(win))
+    app.setThemeById("mono-light")
+    assertTrue(app.reopenLastClosed(win))
+
+    # Invalid suspended item guards
+    badPaneItem = SuspendedItem("pane", win.winId, 0, 99999, 0, 0.5, 1000)
+    app.suspended.push(badPaneItem)
+    assertFalse(app.reopenLastClosedAt(win, 1001))
+    badKindItem = SuspendedItem("unknown", win.winId, 0, 99999, 0, 0.5, 1000)
+    app.suspended.push(badKindItem)
+    assertFalse(app.reopenLastClosedAt(win, 1001))
+    app.suspended.clear()
+
+    # Mark all panes in a temporary tab inactive to cover activePaneObj() -> nil
+    tbDead = expect(win.activeTabObj(), "tab")
+    for pi in range(len(tbDead.panes)) { tbDead.panes[pi].inUse = false }
+    tbDead.activePane = -1
+    assertTrue(isNil(tbDead.activePaneObj()))
+    for pi in range(len(tbDead.panes)) { tbDead.panes[pi].inUse = true }
+
+    app.shutdownAll()
+}
+
+test "NativePtyManager cross-platform helpers, invalid handles, and POSIX edge cases" {
+    assertEq(winPackCoord(0, 0), (24 << 16) | 80)
+    assertEq(winPackCoord(120, 40), (40 << 16) | 120)
+    assertEq(winNormalizeExePath("C:/Windows/cmd.exe"), "C:\\Windows\\cmd.exe")
+    assertEq(winNormalizeExePath("C:/Program/sh.exe -c /a/b"), "C:\\Program\\sh.exe -c /a/b")
+    winDetachConsoleIfGui()
+    assertEq(winCountProcsByName(""), 0)
+    winKillProcessTree(0)
+
+    pty = NativePtyManager()
+    assertEq(pty.write(-1, "x"), -1)
+    assertEq(pty.read(-1), "")
+    assertEq(pty.resize(-1, 80, 24), -1)
+    assertFalse(pty.isAlive(-1))
+    assertEq(pty.exitCode(-1), -1)
+    assertEq(pty.childPid(-1), 0)
+    assertTrue(pty.winOutReadHandle(-1).isNull())
+    assertEq(pty.posixMasterFd(-1), -1)
+    pty.stopSessionIo(-1)
+    assertEq(pty.close(-1), -1)
+
+    shCmd = "/bin/sh"
+    if platformCurrentOs() == "windows" { shCmd = "cmd.exe /Q" }
+    sid = pty.spawn(shCmd, file.tempDir())
+    assertTrue(sid > 0)
+    assertEq(pty.write(sid, ""), 0)
+    assertEq(pty.resize(sid, 0, 0), 0)
+    if platformCurrentOs() != "windows" {
+        assertTrue(pty.posixMasterFd(sid) >= 0)
+        assertTrue(pty.winOutReadHandle(sid).isNull())
+    }
+    pty.stopSessionIo(sid)
+    assertEq(pty.close(sid), 0)
+    sid2 = pty.spawn(shCmd, file.tempDir())
+    assertEq(sid2, sid)
+    assertEq(pty.close(sid2), 0)
+}
