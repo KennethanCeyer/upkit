@@ -248,7 +248,7 @@ test "media preview: kind/badge/accent/format helpers and binary readers across 
     assertEq(u32Be(bs, 0), 0x01020304)
     assertEq(u32Be(bs, 99), 0)
     assertFalse(bytesMatchAscii(bs, -1, "a"))
-    assertEq(bytesSliceAscii([65, 66, 0xEC, 0x95, 0x88], 0, 5), "AB안")
+    assertEq(bytesSliceAscii([65, 66, 0xE2, 0x98, 0x85], 0, 5), "AB★")
 
     # Waveform short fallback + 16-bit negative PCM + 8-bit non-PCM
     assertEq(len(buildWaveformBars([1, 2, 3], 0, true, 8)), 8)

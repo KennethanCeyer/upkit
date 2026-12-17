@@ -3683,10 +3683,10 @@ func win32SmokeTest(app: TermAppState) -> int {
     if p.vt.scrollOffset < 7 { return -6 }
     p.vt.scrollOffset = 0
 
-    # 3. Verify Korean postposition trimming & WSL image resolution + GDI+ decode if present
+    # 3. Verify non-ASCII suffix trimming & WSL image resolution + GDI+ decode if present
     reqWsl = os.env("UPKIT_REQUIRE_WSL_IMG") == "1"
     testWslPath = "/tmp/upkit_wsl_test.bmp"
-    scanMixed = scanLineForImages("파일은 " + testWslPath + "에서 확인", app.wslDistros)
+    scanMixed = scanLineForImages("File at " + testWslPath + "—check", app.wslDistros)
     if reqWsl {
         if len(scanMixed.paths) == 0 || scanMixed.isPurePathLine { return -7 }
         ent = ctx.loadCachedBitmap(scanMixed.paths[0])

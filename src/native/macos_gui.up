@@ -1507,7 +1507,7 @@ func macDrawSettingsWindow(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, 
         macSetHexStroke(cg, bcol, 1.0)
         macCgSetLineWidth(cg, 1.0)
         macStrokeRoundRectTd(cg, fh, float(cx), float(py), float(cw), 72.0, 6.0)
-        macDrawTextTd(ctx, cg, fh, ctx.fontMono, "╭─ ~/upterm  main  ✔  한글 IME", float(cx + 12), float(py + 12), ctx.monoAscent, t.termFg)
+        macDrawTextTd(ctx, cg, fh, ctx.fontMono, "╭─ ~/upterm  main  ✔  UTF-8 IME", float(cx + 12), float(py + 12), ctx.monoAscent, t.termFg)
         macDrawTextTd(ctx, cg, fh, ctx.fontMono, "╰─ ❯ upterm font size " + str(ctx.app.fontSize), float(cx + 12), float(py + 38), ctx.monoAscent, t.textSecondary)
 
         if win.settingsDropdownOpen == 2 {
@@ -3580,7 +3580,7 @@ func macCaptureE2e(app: TermAppState, outDir: str) -> int {
     if !isNil(po) {
         p = expect(po, "pane")
         p.vt.feed("upterm pure-up macOS Cocoa+CoreText native GUI (Retina 2x)\r\n")
-        p.vt.feed("\x1b[32mPASS\x1b[0m  zero C runtime | Menlo Mono | 한글 테스트 | ▀▄█░▒▓\r\n")
+        p.vt.feed("\x1b[32mPASS\x1b[0m  zero C runtime | Menlo Mono | Unicode IME | ▀▄█░▒▓\r\n")
         p.vt.feed("┌────────────────────────┐\r\n")
         p.vt.feed("│ Box Drawing Parity OK! │\r\n")
         p.vt.feed("└────────────────────────┘\r\n")

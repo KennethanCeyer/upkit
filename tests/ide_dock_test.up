@@ -344,7 +344,7 @@ test "multi-dock IDE scene, breakpoints, split views, agent dock, command palett
     # Design compliance negative assertions (emoji, shadow, bad icon, wrong canvas, strokeRect)
     assertTrue(ideContainsEmoji("bad \xf0\x9f\x9a\x80 rocket"))
     assertTrue(ideContainsEmoji("star \xe2\x9c\xa8"))
-    assertFalse(ideContainsEmoji("Pure Monochrome 한글 123"))
+    assertFalse(ideContainsEmoji("Pure Monochrome café Ω 123"))
     badSc = IdeDockScene(800, 600, true)
     assertEq(len(ideAuditDesignCompliance(badSc)), 1)
     badSc.rect(0.0, 0.0, 800.0, 600.0, 0x123456, 1.0)

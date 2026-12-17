@@ -1379,7 +1379,7 @@ func trimImagePathToken(raw: str) -> str {
                     bestEnd = endPos
                 } else {
                     nxt = s.byteAt(endPos)
-                    # Punctuation or non-ASCII UTF-8 lead byte (>= 128, e.g. Korean postposition 에서/의/를/은/는)
+                    # Punctuation or non-ASCII UTF-8 lead byte (>= 128, e.g. multibyte suffixes)
                     if nxt >= 128 || nxt == 44 || nxt == 46 || nxt == 59 || nxt == 58 || nxt == 41 || nxt == 93 || nxt == 62 || nxt == 34 || nxt == 39 || nxt == 96 || nxt == 63 || nxt == 33 {
                         bestEnd = endPos
                     }
@@ -1519,7 +1519,7 @@ func trimUrlToken(raw: str) -> str {
             s = s.readN(1, len(s) - 1).toStr()
         } else { break }
     }
-    # Cut at first non-ASCII byte (e.g. Korean postposition glued after URL: "...JI에서") or trailing punctuation
+    # Cut at first non-ASCII byte (e.g. multibyte suffix glued after URL) or trailing punctuation
     cut = len(s)
     for i in range(len(s)) {
         b = s.byteAt(i)
@@ -4788,21 +4788,21 @@ class TermAppState {
         }
 
         # Instant terminal window actions
-        if ql == "split" || ql == "split right" || ql == "분할" || ql == "오른쪽 분할" {
+        if ql == "split" || ql == "split right" {
             this.splitActivePaneInWindow(win, 0)
             win.agentMessages.push("agent: Split active pane right.")
             this.telemetry.pulseAgent(70, "READY")
             this.recordSessionEvent("agent", q)
             return
         }
-        if ql == "split down" || ql == "수직 분할" || ql == "아래 분할" {
+        if ql == "split down" {
             this.splitActivePaneInWindow(win, 1)
             win.agentMessages.push("agent: Split active pane down.")
             this.telemetry.pulseAgent(70, "READY")
             this.recordSessionEvent("agent", q)
             return
         }
-        if ql == "new tab" || ql == "새 탭" {
+        if ql == "new tab" {
             this.createTabInWindow(win, this.defaultShell, 100, 30, false)
             win.agentMessages.push("agent: Opened a new terminal tab.")
             this.telemetry.pulseAgent(70, "READY")
@@ -4869,9 +4869,9 @@ class TermAppState {
             } else {
                 out = process.capture("cd " + termShellQuoteSingle(workDir) + " && " + sub + " 2>&1").trim()
             }
-        } else if ql == "pwd" || ql.contains("현재 경로") {
+        } else if ql == "pwd" || ql.contains("current directory") {
             out = workDir
-        } else if ql == "ls" || ql.contains("list files") || ql.contains("파일 목록") {
+        } else if ql == "ls" || ql.contains("list files") {
             if platformCurrentOs() == "windows" {
                 out = process.capture("dir /b \"" + workDir + "\" 2>&1").trim()
             } else {

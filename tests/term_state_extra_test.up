@@ -53,13 +53,13 @@ test "VT100 full CSI, ESC, SGR, Hangul NFD, combining marks, wide-char wrap, scr
     vt.feed("e" + encodeUtf8Cp(0x0301) + encodeUtf8Cp(0x0308))
     vt.feed(encodeUtf8Cp(0x00E9) + encodeUtf8Cp(0x1F600))
     r1 = vt.liveRowText(1)
-    assertTrue(r1.contains("각"))
+    assertTrue(r1.contains(encodeUtf8Cp(0xAC01)))
     assertTrue(r1.contains("é"))
 
     # Wide-char wrap at last column (col 20) and overwriting both halves of a wide pair
-    vt.feed("\x1b[3;20H한")
-    assertTrue(vt.liveRowText(3).contains("한"))
-    vt.feed("\x1b[4;1H한글")
+    vt.feed("\x1b[3;20HＡ")
+    assertTrue(vt.liveRowText(3).contains("Ａ"))
+    vt.feed("\x1b[4;1HＡＢ")
     vt.feed("\x1b[4;1HX\x1b[4;4HY")
     assertTrue(vt.liveRowText(3).contains("X"))
     assertTrue(vt.liveRowText(3).contains("Y"))
@@ -229,7 +229,7 @@ test "CSS swatches (hex4, rgb%, hsl/hsla), row layout hit-test, YouTube helpers,
 test "TermTextInput, drop staging/formatting, staged paste, search, @ commands, and session/tab/pane lifecycle" {
     # TermTextInput full editing & UTF-8 movement
     ti = TermTextInput()
-    ti.setText("a한b")
+    ti.setText("a★b")
     ti.moveLeft(false)
     ti.moveLeft(true)
     ti.delForward()
@@ -336,7 +336,7 @@ test "TermTextInput, drop staging/formatting, staged paste, search, @ commands, 
     flushed = p.stagedFlushToPty(app.pty, true)
     assertTrue(flushed.contains("l1\nl2\nl3"))
     p.stagePasteText("x\ny\nz")
-    p.stagedPaste.push(StagedPasteSeg(false, 0, "한", 1))
+    p.stagedPaste.push(StagedPasteSeg(false, 0, "★", 1))
     assertTrue(p.stagedBackspace())
     p.stagedClear()
     assertFalse(p.hasStagedPaste())

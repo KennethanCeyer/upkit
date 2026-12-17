@@ -254,12 +254,12 @@ test "shortcuts, router, focus manager, i18n, and animation curves" {
     assertEq(fm.focusedId, "a")
 
     # I18n
-    cat = I18nCatalog("ko", "en")
+    cat = I18nCatalog("fr", "en")
     cat.define("en", "tabs.count", "{n} tabs open")
-    cat.define("ko", "tabs.count", "탭 {n}개 열림")
+    cat.define("fr", "tabs.count", "{n} onglets ouverts")
     cat.define("en", "only.en", "Fallback {v}")
     params = {"n": "4", "v": "ok"}
-    assertEq(cat.translate("tabs.count", params), "탭 4개 열림")
+    assertEq(cat.translate("tabs.count", params), "4 onglets ouverts")
     assertEq(cat.translate("only.en", params), "Fallback ok")
     cat.setLocale("en")
     assertEq(cat.translate("tabs.count", params), "4 tabs open")
