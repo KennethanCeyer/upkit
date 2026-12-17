@@ -123,6 +123,102 @@ func themeUpLight() -> ThemeSpec {
     return t
 }
 
+func themeUplightDark() -> ThemeSpec {
+    t = ThemeSpec("uplight-dark", "UpLight Dark", ThemeMode.Dark)
+    t.bgCanvas = "#111318"
+    t.bgSubtle = "#151820"
+    t.bgElevated = "#1C202B"
+    t.bgActive = "#252B39"
+    t.textPrimary = "#ECEFF4"
+    t.textSecondary = "#9BA4B5"
+    t.textTertiary = "#5D677A"
+    t.borderSubtle = "#1F2430"
+    t.borderFocus = "#3B4760"
+    t.accent = "#60A5FA"
+    t.accentSoft = "#1D2C44"
+    t.accentContrast = "#111318"
+    t.statusSuccess = "#34D399"
+    t.statusWarning = "#FBBF24"
+    t.statusDanger = "#F87171"
+    t.termBg = "#111318"
+    t.termFg = "#ECEFF4"
+    t.termCursor = "#60A5FA"
+    t.termSelection = "#26344E"
+    t.ansiPalette = [
+        "#1C202B", "#F87171", "#4ADE80", "#FBBF24",
+        "#60A5FA", "#C084FC", "#38BDF8", "#D8DEE9",
+        "#4C566A", "#FCA5A5", "#86EFAC", "#FDE047",
+        "#93C5FD", "#D8B4FE", "#7DD3FC", "#F8FAFC"
+    ]
+    return t
+}
+
+func themeUplightLight() -> ThemeSpec {
+    t = themeMonoLight()
+    t.id = "uplight-light"
+    t.name = "UpLight Light"
+    t.bgCanvas = "#FFFFFF"
+    t.bgSubtle = "#F7F8FA"
+    t.bgElevated = "#ECEFF4"
+    t.bgActive = "#E2E6EE"
+    t.textPrimary = "#12161F"
+    t.textSecondary = "#525C6E"
+    t.textTertiary = "#8A94A6"
+    t.borderSubtle = "#E5E8EF"
+    t.borderFocus = "#94A3B8"
+    t.accent = "#2563EB"
+    t.accentSoft = "#E8F0FE"
+    t.accentContrast = "#FFFFFF"
+    t.statusSuccess = "#059669"
+    t.statusWarning = "#B45309"
+    t.statusDanger = "#DC2626"
+    t.termBg = "#FFFFFF"
+    t.termFg = "#12161F"
+    t.termCursor = "#2563EB"
+    t.termSelection = "#D6E4FF"
+    t.ansiPalette = [
+        "#1E2430", "#DC2626", "#15803D", "#B45309",
+        "#1D4ED8", "#7C3AED", "#0369A1", "#E2E8F0",
+        "#64748B", "#EF4444", "#16A34A", "#D97706",
+        "#2563EB", "#9333EA", "#0284C7", "#0F172A"
+    ]
+    return t
+}
+
+func themeUplightDusk() -> ThemeSpec {
+    t = themeUplightDark()
+    t.id = "uplight-dusk"
+    t.name = "UpLight Dusk"
+    t.bgCanvas = "#161925"
+    t.bgSubtle = "#1B1F2E"
+    t.bgElevated = "#23283B"
+    t.bgActive = "#2D344C"
+    t.borderSubtle = "#262C40"
+    t.borderFocus = "#4B587C"
+    t.termBg = "#161925"
+    t.termSelection = "#314166"
+    return t
+}
+
+func themeUplightPaper() -> ThemeSpec {
+    t = themeUplightLight()
+    t.id = "uplight-paper"
+    t.name = "UpLight Paper"
+    t.bgCanvas = "#FAF8F5"
+    t.bgSubtle = "#F6F3EE"
+    t.bgElevated = "#ECE7DF"
+    t.bgActive = "#E2DCD2"
+    t.textPrimary = "#1C1917"
+    t.textSecondary = "#57534E"
+    t.textTertiary = "#8A8279"
+    t.borderSubtle = "#E6E0D6"
+    t.borderFocus = "#A89F91"
+    t.termBg = "#FAF8F5"
+    t.termFg = "#1C1917"
+    t.termSelection = "#DCE7F9"
+    return t
+}
+
 func themeMonochromeInk() -> ThemeSpec {
     t = ThemeSpec("monochrome-ink", "Monochrome Ink", ThemeMode.Dark)
     t.ansiPalette = [
@@ -379,6 +475,10 @@ class ThemeRegistry {
         this.register(themeMonoLight())
         this.register(themeUpDark())
         this.register(themeUpLight())
+        this.register(themeUplightDark())
+        this.register(themeUplightLight())
+        this.register(themeUplightDusk())
+        this.register(themeUplightPaper())
         this.register(themeMonochromeInk())
         this.register(themeNordSlate())
         this.register(themeBrogrammer())

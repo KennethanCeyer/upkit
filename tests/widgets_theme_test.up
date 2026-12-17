@@ -13,6 +13,10 @@ test "theme registry, JSON import, and design-style static compliance audit" {
     assertTrue(reg.has("mono-light"))
     assertTrue(reg.has("up-dark"))
     assertTrue(reg.has("up-light"))
+    assertTrue(reg.has("uplight-dark"))
+    assertTrue(reg.has("uplight-light"))
+    assertTrue(reg.has("uplight-dusk"))
+    assertTrue(reg.has("uplight-paper"))
     assertTrue(reg.has("monochrome-ink"))
     assertTrue(reg.has("nord-slate"))
     assertTrue(reg.has("brogrammer"))
@@ -83,6 +87,128 @@ test "theme registry, JSON import, and design-style static compliance audit" {
     badCss = "box-shadow: 0 4px 12px rgba(0,0,0,0.2); filter: drop-shadow(0 2px 4px #000); text-shadow: 1px 1px #000; /* 🚀 */"
     issues = designAuditCss(badCss)
     assertEq(len(issues), 4)
+}
+
+test "UpLight built-in themes exact hex parity and .colortheme roundtrip" {
+    reg = ThemeRegistry()
+
+    darkAnsi = [
+        "#1C202B", "#F87171", "#4ADE80", "#FBBF24",
+        "#60A5FA", "#C084FC", "#38BDF8", "#D8DEE9",
+        "#4C566A", "#FCA5A5", "#86EFAC", "#FDE047",
+        "#93C5FD", "#D8B4FE", "#7DD3FC", "#F8FAFC"
+    ]
+    lightAnsi = [
+        "#1E2430", "#DC2626", "#15803D", "#B45309",
+        "#1D4ED8", "#7C3AED", "#0369A1", "#E2E8F0",
+        "#64748B", "#EF4444", "#16A34A", "#D97706",
+        "#2563EB", "#9333EA", "#0284C7", "#0F172A"
+    ]
+
+    # uplight-dark exact hex parity
+    ud = reg.get("uplight-dark")
+    assertEq(ud.id, "uplight-dark")
+    assertEq(ud.name, "UpLight Dark")
+    assertEq(ud.mode, ThemeMode.Dark)
+    assertEq(ud.bgCanvas, "#111318")
+    assertEq(ud.bgSubtle, "#151820")
+    assertEq(ud.bgElevated, "#1C202B")
+    assertEq(ud.bgActive, "#252B39")
+    assertEq(ud.textPrimary, "#ECEFF4")
+    assertEq(ud.textSecondary, "#9BA4B5")
+    assertEq(ud.termBg, "#111318")
+    assertEq(ud.termFg, "#ECEFF4")
+    assertEq(ud.termCursor, "#60A5FA")
+    assertEq(len(ud.ansiPalette), 16)
+    for i in range(16) {
+        assertEq(ud.ansiPalette[i], darkAnsi[i])
+    }
+
+    # uplight-light exact hex parity
+    ul = reg.get("uplight-light")
+    assertEq(ul.id, "uplight-light")
+    assertEq(ul.name, "UpLight Light")
+    assertEq(ul.mode, ThemeMode.Light)
+    assertEq(ul.bgCanvas, "#FFFFFF")
+    assertEq(ul.bgSubtle, "#F7F8FA")
+    assertEq(ul.bgElevated, "#ECEFF4")
+    assertEq(ul.bgActive, "#E2E6EE")
+    assertEq(ul.textPrimary, "#12161F")
+    assertEq(ul.textSecondary, "#525C6E")
+    assertEq(ul.termBg, "#FFFFFF")
+    assertEq(ul.termFg, "#12161F")
+    assertEq(ul.termCursor, "#2563EB")
+    assertEq(len(ul.ansiPalette), 16)
+    for i in range(16) {
+        assertEq(ul.ansiPalette[i], lightAnsi[i])
+    }
+
+    # uplight-dusk exact hex parity
+    udk = reg.get("uplight-dusk")
+    assertEq(udk.id, "uplight-dusk")
+    assertEq(udk.name, "UpLight Dusk")
+    assertEq(udk.mode, ThemeMode.Dark)
+    assertEq(udk.bgCanvas, "#161925")
+    assertEq(udk.bgSubtle, "#1B1F2E")
+    assertEq(udk.bgElevated, "#23283B")
+    assertEq(udk.bgActive, "#2D344C")
+    assertEq(udk.textPrimary, "#ECEFF4")
+    assertEq(udk.textSecondary, "#9BA4B5")
+    assertEq(udk.termBg, "#161925")
+    assertEq(udk.termFg, "#ECEFF4")
+    assertEq(udk.termCursor, "#60A5FA")
+    assertEq(len(udk.ansiPalette), 16)
+    for i in range(16) {
+        assertEq(udk.ansiPalette[i], darkAnsi[i])
+    }
+
+    # uplight-paper exact hex parity
+    upPaper = reg.get("uplight-paper")
+    assertEq(upPaper.id, "uplight-paper")
+    assertEq(upPaper.name, "UpLight Paper")
+    assertEq(upPaper.mode, ThemeMode.Light)
+    assertEq(upPaper.bgCanvas, "#FAF8F5")
+    assertEq(upPaper.bgSubtle, "#F6F3EE")
+    assertEq(upPaper.bgElevated, "#ECE7DF")
+    assertEq(upPaper.bgActive, "#E2DCD2")
+    assertEq(upPaper.textPrimary, "#1C1917")
+    assertEq(upPaper.textSecondary, "#57534E")
+    assertEq(upPaper.termBg, "#FAF8F5")
+    assertEq(upPaper.termFg, "#1C1917")
+    assertEq(upPaper.termCursor, "#2563EB")
+    assertEq(len(upPaper.ansiPalette), 16)
+    for i in range(16) {
+        assertEq(upPaper.ansiPalette[i], lightAnsi[i])
+    }
+
+    # Export/re-import roundtrip & flat monochrome CSS audit for all 4 UpLight themes
+    uplightIds = ["uplight-dark", "uplight-light", "uplight-dusk", "uplight-paper"]
+    for i in range(len(uplightIds)) {
+        tid = uplightIds[i]
+        orig = reg.get(tid)
+        exported = reg.exportColorTheme(tid)
+        assertTrue(exported.contains("id = " + tid))
+        assertTrue(exported.contains("bgCanvas = " + orig.bgCanvas))
+        assertTrue(exported.contains("cursor = " + orig.termCursor))
+        assertEq(len(designAuditCss(themeEmitCssVariables(orig))), 0)
+
+        fresh = ThemeRegistry()
+        reloadedId = fresh.loadColorThemeContent(exported, tid)
+        assertEq(reloadedId, tid)
+        reloaded = fresh.get(reloadedId)
+        assertEq(reloaded.bgCanvas, orig.bgCanvas)
+        assertEq(reloaded.bgSubtle, orig.bgSubtle)
+        assertEq(reloaded.bgElevated, orig.bgElevated)
+        assertEq(reloaded.bgActive, orig.bgActive)
+        assertEq(reloaded.textPrimary, orig.textPrimary)
+        assertEq(reloaded.textSecondary, orig.textSecondary)
+        assertEq(reloaded.termBg, orig.termBg)
+        assertEq(reloaded.termFg, orig.termFg)
+        assertEq(reloaded.termCursor, orig.termCursor)
+        for ai in range(16) {
+            assertEq(reloaded.ansiPalette[ai], orig.ansiPalette[ai])
+        }
+    }
 }
 
 test "declarative widgets, form validation, fuzzy palette, media, and Canvas2D" {
