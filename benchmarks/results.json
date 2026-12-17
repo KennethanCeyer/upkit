@@ -1,8 +1,25 @@
 {
+  "environment": {
+  "machineType": "n2-standard-8",
+  "cpuPlatform": "Intel Ice Lake",
+  "zone": "us-central1-a",
+  "cpu": "Intel(R) Xeon(R) CPU @ 2.60GHz",
+  "vcpus": 8,
+  "memoryGb": 31.3,
+  "kernel": "7.0.0-1021-gcp",
+  "os": "Ubuntu 24.04.5 LTS (x86_64)",
+  "upVersion": "up 0.2.0",
+  "upCommit": "7a0611e",
+  "runId": "49937171199",
+  "runUrl": "https://github.com/KennethanCeyer/up/actions/runs/49937171199",
+  "timestampUtc": "2026-12-17T00:12:41Z",
+  "methodology": "Isolated ephemeral GCP n2-standard-8 (Intel Ice Lake) VM, OS page caches dropped before timing, auto-deleted upon completion."
+},
   "meta": {
-    "os": "Linux-5.15.167.4-microsoft-standard-WSL2-x86_64-with-glibc2.31",
+    "os": "Linux 7.0.0-1021-gcp x86_64",
     "cpu": "x86_64",
-    "python": "3.13.5",
+    "driver": "pure-up",
+    "statistic": "median-of-5-after-warmup",
     "frames": 60,
     "viewport": "800x520"
   },
@@ -10,57 +27,57 @@
     "upkit": {
       "label": "upkit",
       "arch": "up (-O3) single native binary (GTK3/Cairo)",
-      "cold_start_ms": 355.8,
-      "redraw_60f_ms": 310.0,
-      "peak_rss_mb": 42.0,
-      "footprint_mb": 0.4
+      "cold_start_ms": 86.3,
+      "redraw_60f_ms": 116.2,
+      "peak_rss_mb": 88.5,
+      "footprint_mb": 1.37
     },
     "gtk3_c": {
       "label": "GTK3 (C)",
       "arch": "gcc (-O3) native GTK3/Cairo baseline",
-      "cold_start_ms": 329.8,
-      "redraw_60f_ms": 309.6,
-      "peak_rss_mb": 39.4,
+      "cold_start_ms": 95.0,
+      "redraw_60f_ms": 122.8,
+      "peak_rss_mb": 84.5,
       "footprint_mb": 0.01
     },
     "tkinter_py": {
       "label": "Tkinter",
       "arch": "Python 3.13 + Tk/Tcl",
-      "cold_start_ms": 314.1,
-      "redraw_60f_ms": 406.1,
-      "peak_rss_mb": 20.9,
-      "footprint_mb": 35.71
+      "cold_start_ms": 73.6,
+      "redraw_60f_ms": 78.1,
+      "peak_rss_mb": 22.2,
+      "footprint_mb": 12.15
     },
     "pyqt6_py": {
       "label": "PyQt6",
       "arch": "Python 3.13 + Qt 6.4 (XCB)",
-      "cold_start_ms": 282.1,
-      "redraw_60f_ms": 314.9,
-      "peak_rss_mb": 49.0,
-      "footprint_mb": 223.29
+      "cold_start_ms": 83.1,
+      "redraw_60f_ms": 93.3,
+      "peak_rss_mb": 47.8,
+      "footprint_mb": 23.74
     },
     "avalonia_cs": {
       "label": "Avalonia",
       "arch": ".NET 8 + Avalonia 11 (WPF/XAML family)",
-      "cold_start_ms": 2026.3,
-      "redraw_60f_ms": 1886.2,
-      "peak_rss_mb": 197.4,
+      "cold_start_ms": 1057.9,
+      "redraw_60f_ms": 1042.8,
+      "peak_rss_mb": 159.7,
       "footprint_mb": 105.06
     },
     "webkit2gtk_c": {
       "label": "WebKit2GTK",
       "arch": "Tauri/Wails-class WebView (C)",
-      "cold_start_ms": 999.5,
-      "redraw_60f_ms": 1236.8,
-      "peak_rss_mb": 220.8,
-      "footprint_mb": 63.09
+      "cold_start_ms": 201.0,
+      "redraw_60f_ms": 221.1,
+      "peak_rss_mb": 316.7,
+      "footprint_mb": 90.52
     },
     "electron": {
       "label": "Electron",
       "arch": "Electron 32.3 (Chromium + Node.js)",
-      "cold_start_ms": 1341.8,
-      "redraw_60f_ms": 2364.6,
-      "peak_rss_mb": 481.2,
+      "cold_start_ms": 322.6,
+      "redraw_60f_ms": 1295.8,
+      "peak_rss_mb": 609.4,
       "footprint_mb": 265.04
     }
   }

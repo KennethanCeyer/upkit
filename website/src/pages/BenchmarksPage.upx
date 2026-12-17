@@ -8,7 +8,7 @@ export func BenchmarksPage() {
             <p className="section-eyebrow">Performance</p>
             <h1 className="section-title">Desktop GUI Framework Benchmarks</h1>
             <p className="section-lead">
-                Auditable measurements across 7 desktop GUI frameworks opening an identical 800x520 split-pane window on native Linux ext4 with full process-tree memory accounting.
+                Auditable measurements on an isolated ephemeral GCP n2-standard-8 (Intel Ice Lake) VM across 7 desktop GUI frameworks opening an identical 800x520 split-pane window under Xvfb with full process-tree memory accounting.
             </p>
 
             <BenchmarkChart compact={false} />
@@ -45,14 +45,19 @@ export func BenchmarksPage() {
             </div>
 
             <div style={{ marginTop: "48px" }}>
-                <h2 className="section-title" style={{ fontSize: "22px" }}>Reproduce Locally</h2>
+                <h2 className="section-title" style={{ fontSize: "22px" }}>Reproduce on GCP n2-standard-8</h2>
                 <p className="section-lead" style={{ marginBottom: "16px" }}>
-                    Every framework's complete source code, build flags, and ext4-staged runner live in the repository under <code>benchmarks/</code>.
+                    Every framework's complete source code, build flags, and runner live in the repository under <code>benchmarks/</code>.
                 </p>
                 <CodeBlock
                     title="shell"
                     lang="bash"
-                    code={`git clone https://github.com/KennethanCeyer/upkit.git
+                    code={`# Dispatch on isolated ephemeral GCP n2-standard-8 (Xvfb)
+gh workflow run bench-n2-gcp.yml -R KennethanCeyer/up --ref main \\
+  -f suite=repo -f target_repo=upkit -f bench_profile=gui-xvfb
+
+# Or run locally
+git clone https://github.com/KennethanCeyer/upkit.git
 cd upkit
 up run benchmarks/run_benchmarks.up`}
                 />

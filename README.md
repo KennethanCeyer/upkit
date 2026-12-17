@@ -79,10 +79,25 @@ up build -O3 -o dist/notes-app main.up
 
 ## Benchmarks
 
-Measured across 7 desktop GUI frameworks opening an identical `800x520` split-pane window on Linux (median of 5 cold starts and full process-tree Peak RSS; sources and methodology in [benchmarks/](./benchmarks/README.md)):
+Measured on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04.5 LTS under Xvfb, OS page caches dropped; [run 49937171199](https://github.com/KennethanCeyer/up/actions/runs/49937171199))** across 7 desktop GUI frameworks opening an identical `800x520` split-pane window (1 warmup + median of 5 cold starts, median of 5 x 60-frame redraws, and full process-tree Peak RSS; sources and methodology in [benchmarks/](./benchmarks/README.md)):
 
 ![GUI Toolkit Benchmarks](./docs/assets/bench_gui_dark.svg#gh-dark-mode-only)
 ![GUI Toolkit Benchmarks](./docs/assets/bench_gui_light.svg#gh-light-mode-only)
+
+<details>
+<summary>Full measured results table on GCP n2-standard-8 (lower is better)</summary>
+
+| Framework | Cold Start (1f) | 60-Frame Render | Peak Tree RSS | App + Runtime Size |
+| --- | ---: | ---: | ---: | ---: |
+| **`upkit` (`-O3`)** | **86.3 ms** | **116.2 ms** | **88.5 MB** | **1.37 MB** |
+| GTK3 (C `-O3`) | 95.0 ms | 122.8 ms | 84.5 MB | 0.01 MB |
+| Tkinter (Python 3) | 73.6 ms | 78.1 ms | 22.2 MB | 12.15 MB |
+| PyQt6 (Python 3) | 83.1 ms | 93.3 ms | 47.8 MB | 23.74 MB |
+| WebKit2GTK (C) | 201.0 ms | 221.1 ms | 316.7 MB | 90.52 MB |
+| Avalonia (.NET 8) | 1,057.9 ms | 1,042.8 ms | 159.7 MB | 105.06 MB |
+| Electron 32 | 322.6 ms | 1,295.8 ms | 609.4 MB | 265.04 MB |
+
+</details>
 
 ## Showcase (`upterm`)
 
