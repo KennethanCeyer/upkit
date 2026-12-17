@@ -21,7 +21,7 @@
   <img src="./docs/assets/sample_app_light.png#gh-light-mode-only" width="800" alt="Native GTK3 window capture of examples/notes_app.up in light mode" />
 </p>
 
-`upkit` renders directly through native OS desktop frameworks (GTK3 + Cairo on Linux, Win32 + DWM on Windows, AppKit on macOS) through `up` C bindings, with no C wrapper build step, no bundled browser engine, and no garbage-collection pauses. Apps compile into a single native binary (~405 KB on Linux) with window and tray icons, declarative widgets, 88 Light/Dark themes, and optional PTY and embedded JS modules.
+`upkit` renders directly through native OS desktop frameworks (X11/Cairo with GTK3 fallback on Linux, Win32 + DWM on Windows, AppKit on macOS) through `up` C bindings, with no C wrapper build step, no bundled browser engine, and no garbage-collection pauses. Apps compile into a single native binary (from `82 KB` stripped for desktop apps up to `~405 KB` with full optional modules) with window and tray icons, declarative widgets, 88 Light/Dark themes, and optional PTY and embedded JS modules.
 
 ## Install
 
@@ -88,7 +88,7 @@ up build -O3 -o dist/notes-app main.up
 
 ## Benchmarks
 
-Measured on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04.5 LTS under Xvfb, OS page caches dropped; [run 49937171199](https://github.com/KennethanCeyer/up/actions/runs/49937171199))** across 7 desktop GUI frameworks opening an identical `800x520` split-pane window (1 warmup + median of 5 cold starts, median of 5 x 60-frame redraws, and full process-tree Peak RSS; sources and methodology in [benchmarks/](./benchmarks/README.md)):
+Measured on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04.5 LTS under Xvfb, OS page caches dropped; [run 50098335964](https://github.com/KennethanCeyer/up/actions/runs/50098335964))** across 7 desktop GUI frameworks opening an identical `800x520` split-pane window (1 warmup + median of 5 cold starts, median of 5 x 60-frame redraws, and full process-tree Peak RSS; sources and methodology in [benchmarks/](./benchmarks/README.md)):
 
 ![GUI Toolkit Benchmarks](./docs/assets/bench_gui_dark.svg#gh-dark-mode-only)
 ![GUI Toolkit Benchmarks](./docs/assets/bench_gui_light.svg#gh-light-mode-only)
@@ -98,13 +98,13 @@ Measured on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2
 
 | Framework | Cold Start (1f) | 60-Frame Render | Peak Tree RSS | App + Runtime Size |
 | --- | ---: | ---: | ---: | ---: |
-| **`upkit` (`-O3`)** | **86.3 ms** | **116.2 ms** | **88.5 MB** | **1.37 MB** |
-| GTK3 (C `-O3`) | 95.0 ms | 122.8 ms | 84.5 MB | 0.01 MB |
-| Tkinter (Python 3) | 73.6 ms | 78.1 ms | 22.2 MB | 12.15 MB |
-| PyQt6 (Python 3) | 83.1 ms | 93.3 ms | 47.8 MB | 23.74 MB |
-| WebKit2GTK (C) | 201.0 ms | 221.1 ms | 316.7 MB | 90.52 MB |
-| Avalonia (.NET 8) | 1,057.9 ms | 1,042.8 ms | 159.7 MB | 105.06 MB |
-| Electron 32 | 322.6 ms | 1,295.8 ms | 609.4 MB | 265.04 MB |
+| **`upkit` (`-O3`)** | **29.8 ms** | **43.5 ms** | **7.2 MB** | **0.08 MB** |
+| Tkinter (Python 3) | 75.5 ms | 79.8 ms | 22.2 MB | 12.14 MB |
+| PyQt6 (Python 3) | 87.7 ms | 98.8 ms | 47.9 MB | 23.73 MB |
+| GTK3 (C `-O3`) | 101.0 ms | 130.5 ms | 84.6 MB | 0.01 MB |
+| WebKit2GTK (C) | 221.0 ms | 232.3 ms | 316.7 MB | 90.52 MB |
+| Avalonia (.NET 8) | 1,084.5 ms | 1,096.2 ms | 160.0 MB | 105.06 MB |
+| Electron 32 | 332.1 ms | 1,325.3 ms | 608.2 MB | 265.04 MB |
 
 </details>
 
