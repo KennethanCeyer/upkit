@@ -3404,6 +3404,258 @@ class TermTab {
     }
 }
 
+# === Real-Time System & Agent Telemetry (CPU / MEM / BAT / Agent Spark & Range Data) ===
+
+func parseProcStatCpu(raw: str) -> List<int> {
+    out = List<int>()
+    if raw == "" { return out }
+    nl = raw.indexOf("\n")
+    line = raw
+    if nl > 0 { line = raw.readN(0, nl).toStr() }
+    if !line.startsWith("cpu ") { return out }
+    toks = line.split(" ")
+    nums = List<int>()
+    for i in range(len(toks)) {
+        tk = toks[i].trim()
+        if tk != "" && tk != "cpu" {
+            nums.push(tk.toInt())
+        }
+    }
+    if len(nums) < 4 { return out }
+    idle = nums[3]
+    if len(nums) >= 5 { idle += nums[4] }
+    tot = 0
+    for i in range(len(nums)) { tot += nums[i] }
+    act = tot - idle
+    if act < 0 { act = 0 }
+    if tot > 0 {
+        out.push(act)
+        out.push(tot)
+    }
+    return out
+}
+
+func parseProcMeminfoPct(raw: str) -> int {
+    if raw == "" { return -1 }
+    lines = raw.split("\n")
+    totKb = 0
+    availKb = 0
+    freeKb = 0
+    bufKb = 0
+    cacheKb = 0
+    for i in range(len(lines)) {
+        ln = lines[i].trim()
+        if ln.startsWith("MemTotal:") {
+            totKb = extractFirstInt(ln)
+        } else if ln.startsWith("MemAvailable:") {
+            availKb = extractFirstInt(ln)
+        } else if ln.startsWith("MemFree:") {
+            freeKb = extractFirstInt(ln)
+        } else if ln.startsWith("Buffers:") {
+            bufKb = extractFirstInt(ln)
+        } else if ln.startsWith("Cached:") {
+            cacheKb = extractFirstInt(ln)
+        }
+    }
+    if totKb <= 0 { return -1 }
+    if availKb <= 0 { availKb = freeKb + bufKb + cacheKb }
+    usedKb = totKb - availKb
+    if usedKb < 0 { usedKb = 0 }
+    return clamp((usedKb * 100) / totKb, 0, 100)
+}
+
+func extractFirstInt(s: str) -> int {
+    val = 0
+    found = false
+    for i in range(len(s)) {
+        b = s.byteAt(i)
+        if b >= 48 && b <= 57 {
+            val = val * 10 + (b - 48)
+            found = true
+        } else if found {
+            break
+        }
+    }
+    return val
+}
+
+# Parses `pmset -g batt` output -> [present(0/1), pct(0..100), charging(0/1)]
+func parsePmsetBatt(raw: str) -> List<int> {
+    if raw == "" { return [0, 100, 1] }
+    low = raw.toLower()
+    pctIdx = low.indexOf("%")
+    if pctIdx <= 0 { return [0, 100, 1] }
+    p0 = pctIdx - 1
+    while p0 >= 0 && low.byteAt(p0) >= 48 && low.byteAt(p0) <= 57 { p0 -= 1 }
+    p0 += 1
+    if p0 >= pctIdx { return [0, 100, 1] }
+    pct = clamp(low.readN(p0, pctIdx - p0).toStr().toInt(), 0, 100)
+    chg = 0
+    if low.contains("ac power") || (low.contains("charging") && !low.contains("discharging")) || low.contains("charged") {
+        chg = 1
+    }
+    return [1, pct, chg]
+}
+
+func computeTabDropIndex(tabCount: int, startX: int, tw: int, stride: int, mouseX: int) -> int {
+    if tabCount <= 1 || stride <= 0 { return 0 }
+    rel = mouseX - startX
+    idx = (rel + tw / 2) / stride
+    return clamp(idx, 0, tabCount - 1)
+}
+
+class SysTelemetry {
+    cpuPct: int
+    cpuHistory: List<int>
+    memPct: int
+    memMinPct: int
+    memMaxPct: int
+    memHistory: List<int>
+    batPresent: bool
+    batPct: int
+    batCharging: bool
+    agentStatus: str
+    agentActivity: List<int>
+    lastSampleMs: int
+    lastBatSampleMs: int
+    prevCpuActive: int
+    prevCpuTotal: int
+
+    func init() {
+        this.cpuPct = 0
+        this.cpuHistory = List<int>()
+        this.memPct = 0
+        this.memMinPct = 100
+        this.memMaxPct = 0
+        this.memHistory = List<int>()
+        this.batPresent = false
+        this.batPct = 100
+        this.batCharging = true
+        this.agentStatus = "READY"
+        this.agentActivity = [12, 18, 14, 22, 16, 20, 14, 18]
+        this.lastSampleMs = 0
+        this.lastBatSampleMs = 0
+        this.prevCpuActive = 0
+        this.prevCpuTotal = 0
+        for i in range(18) {
+            this.cpuHistory.push(0)
+            this.memHistory.push(0)
+        }
+    }
+
+    func pushCpuSample(pct: int) -> nil {
+        v = clamp(pct, 0, 100)
+        this.cpuPct = v
+        this.cpuHistory.push(v)
+        while len(this.cpuHistory) > 18 { this.cpuHistory.remove(0) }
+    }
+
+    func updateCpuFromTicks(active: int, total: int) -> nil {
+        if total <= 0 { return }
+        if this.prevCpuTotal > 0 && total > this.prevCpuTotal {
+            dAct = active - this.prevCpuActive
+            dTot = total - this.prevCpuTotal
+            if dAct < 0 { dAct = 0 }
+            if dTot > 0 {
+                this.pushCpuSample(clamp((dAct * 100) / dTot, 0, 100))
+            }
+        }
+        this.prevCpuActive = active
+        this.prevCpuTotal = total
+    }
+
+    func pushMemSample(pct: int) -> nil {
+        v = clamp(pct, 0, 100)
+        this.memPct = v
+        if v < this.memMinPct { this.memMinPct = v }
+        if v > this.memMaxPct { this.memMaxPct = v }
+        this.memHistory.push(v)
+        while len(this.memHistory) > 18 { this.memHistory.remove(0) }
+    }
+
+    func setBattery(present: bool, pct: int, charging: bool) -> nil {
+        this.batPresent = present
+        this.batPct = clamp(pct, 0, 100)
+        this.batCharging = charging
+    }
+
+    func pulseAgent(level: int, status: str) -> nil {
+        if status != "" { this.agentStatus = status }
+        this.agentActivity.push(clamp(level, 6, 100))
+        while len(this.agentActivity) > 8 { this.agentActivity.remove(0) }
+    }
+
+    func syncAgentState(splitOpen: bool, streaming: bool, blocked: bool) -> nil {
+        if blocked {
+            this.pulseAgent(94, "GUARD")
+        } else if streaming {
+            this.pulseAgent(82, "BUSY")
+        } else if splitOpen {
+            nxt = 36 + ((len(this.cpuHistory) + this.cpuPct) % 30)
+            this.pulseAgent(nxt, "ACTIVE")
+        } else {
+            nxt = 12 + (this.cpuPct / 6)
+            this.pulseAgent(clamp(nxt, 10, 32), "READY")
+        }
+    }
+
+    func shouldSample(nowMs: int) -> bool {
+        return this.lastSampleMs == 0 || (nowMs - this.lastSampleMs) >= 1200
+    }
+
+    func sampleLinux(nowMs: int) -> bool {
+        if !this.shouldSample(nowMs) { return false }
+        this.lastSampleMs = nowMs
+        if file.exists("/proc/stat") {
+            ticks = parseProcStatCpu(file.readAll("/proc/stat"))
+            if len(ticks) == 2 {
+                this.updateCpuFromTicks(ticks[0], ticks[1])
+            }
+        }
+        if file.exists("/proc/meminfo") {
+            mp = parseProcMeminfoPct(file.readAll("/proc/meminfo"))
+            if mp >= 0 { this.pushMemSample(mp) }
+        }
+        if this.lastBatSampleMs == 0 || (nowMs - this.lastBatSampleMs) >= 10000 {
+            this.lastBatSampleMs = nowMs
+            foundBat = false
+            batDirs = ["/sys/class/power_supply/BAT0", "/sys/class/power_supply/BAT1", "/sys/class/power_supply/macsmc-battery"]
+            for bi in range(len(batDirs)) {
+                capP = batDirs[bi] + "/capacity"
+                if file.exists(capP) {
+                    pct = file.readAll(capP).trim().toInt()
+                    stP = batDirs[bi] + "/status"
+                    st = ""
+                    if file.exists(stP) { st = file.readAll(stP).trim().toLower() }
+                    chg = st == "charging" || st == "full" || st == "not charging"
+                    this.setBattery(true, pct, chg)
+                    foundBat = true
+                    break
+                }
+            }
+            if !foundBat {
+                this.setBattery(false, 100, true)
+            }
+        }
+        return true
+    }
+
+    func sampleMacBattery(nowMs: int) -> nil {
+        if this.lastBatSampleMs != 0 && (nowMs - this.lastBatSampleMs) < 15000 { return }
+        this.lastBatSampleMs = nowMs
+        fp = cPopen("pmset -g batt 2>/dev/null", "r")
+        if fp.isNull() { return }
+        buf = c.alloc(512)
+        n = cFread(buf.ptr(), 1, 500, fp)
+        cPclose(fp)
+        if n > 0 {
+            buf.writeU8(int(n), 0)
+            parsed = parsePmsetBatt(buf.ptr().readStr())
+            this.setBattery(parsed[0] == 1, parsed[1], parsed[2] == 1)
+        }
+    }
+}
+
 class TermWindow {
     inUse: bool
     winId: int
@@ -3421,6 +3673,11 @@ class TermWindow {
     tabScroll: int
     hoverZone: int
     pressedZone: int
+    dragTabIdx: int
+    dragTabStartX: int
+    dragTabCurX: int
+    dragTabActive: bool
+    nativeChromeDrag: bool
     shellMenuOpen: bool
     shellMenuX: int
     shellMenuHover: int
@@ -3503,6 +3760,11 @@ class TermWindow {
         this.tabScroll = 0
         this.hoverZone = 0
         this.pressedZone = 0
+        this.dragTabIdx = -1
+        this.dragTabStartX = 0
+        this.dragTabCurX = 0
+        this.dragTabActive = false
+        this.nativeChromeDrag = false
         this.shellMenuOpen = false
         this.shellMenuX = 0
         this.shellMenuHover = -1
@@ -3675,12 +3937,14 @@ class TermAppState {
     lineHeightPct: int
     opacityPct: int
     paddingPx: int
+    showStatusBar: bool
     cursorStyle: int
     cursorBlink: bool
     scrollbackMax: int
     customTermBg: int
     customTermFg: int
     fontDirty: bool
+    telemetry: SysTelemetry
     windows: List<TermWindow>
     nextTabId: int
     nextPaneId: int
@@ -3725,12 +3989,14 @@ class TermAppState {
         this.lineHeightPct = 140
         this.opacityPct = 100
         this.paddingPx = 10
+        this.showStatusBar = true
         this.cursorStyle = 0
         this.cursorBlink = true
         this.scrollbackMax = 10000
         this.customTermBg = -1
         this.customTermFg = -1
         this.fontDirty = false
+        this.telemetry = SysTelemetry()
         this.windows = List<TermWindow>()
         this.nextTabId = 1
         this.nextPaneId = 1
@@ -3776,12 +4042,14 @@ class TermAppState {
         this.lineHeightPct = 140
         this.opacityPct = 100
         this.paddingPx = 10
+        this.showStatusBar = true
         this.cursorStyle = 0
         this.cursorBlink = true
         this.scrollbackMax = 10000
         this.customTermBg = -1
         this.customTermFg = -1
         this.fontDirty = false
+        this.telemetry = SysTelemetry()
         this.nextTabId = 1
         this.nextPaneId = 1
         this.cursorBlinkOn = true
@@ -3971,6 +4239,7 @@ class TermAppState {
         obj.setFloat("lineHeight", float(clamp(this.lineHeightPct, 110, 220)) / 100.0)
         obj.setFloat("opacity", float(clamp(this.opacityPct, 40, 100)) / 100.0)
         obj.setInt("paddingPx", clamp(this.paddingPx, 4, 32))
+        obj.setBool("showStatusBar", this.showStatusBar)
         cStyle = "bar"
         if this.cursorStyle == 1 { cStyle = "block" }
         else if this.cursorStyle == 2 { cStyle = "underline" }
@@ -4343,6 +4612,29 @@ class TermAppState {
         return this.reopenLastClosedAt(win, time.nowMs())
     }
 
+    func moveTabInWindow(win: TermWindow, fromIdx: int, toIdx: int) -> bool {
+        n = len(win.tabs)
+        if fromIdx < 0 || fromIdx >= n || toIdx < 0 || toIdx >= n || fromIdx == toIdx {
+            return false
+        }
+        tb = win.tabs[fromIdx]
+        win.tabs.remove(fromIdx)
+        if toIdx >= len(win.tabs) {
+            win.tabs.push(tb)
+            toIdx = len(win.tabs) - 1
+        } else {
+            win.tabs.insert(toIdx, tb)
+        }
+        if win.activeTab == fromIdx {
+            win.activeTab = toIdx
+        } else if fromIdx < win.activeTab && toIdx >= win.activeTab {
+            win.activeTab -= 1
+        } else if fromIdx > win.activeTab && toIdx <= win.activeTab {
+            win.activeTab += 1
+        }
+        return true
+    }
+
     func runSearch(win: TermWindow) -> nil {
         win.searchHits.clear()
         win.searchCur = 0
@@ -4385,11 +4677,13 @@ class TermAppState {
             this.agentHudTitle = "Guardrail Blocked"
             this.agentHudText = block
             win.agentMessages.push("guardrail: [BLOCKED] " + block)
+            this.telemetry.pulseAgent(96, "GUARD")
             this.recordSessionEvent("agent-blocked", q)
         } else {
             this.agentHudTitle = "Agent (" + this.agentModelId + ")"
             this.agentHudText = "Analyzing with local model " + this.agentModelId + ":\n> " + q
             win.agentMessages.push("agent: [" + this.agentModelId + "] Planned safe action for: " + q)
+            this.telemetry.pulseAgent(78, "ACTIVE")
             this.recordSessionEvent("agent", q)
         }
         while len(win.agentMessages) > 24 {
@@ -4508,6 +4802,14 @@ class TermAppState {
             }
             if act == "padding" {
                 this.paddingPx = clamp(val.toInt(), 4, 32)
+                this.persistPrefs()
+                return true
+            }
+            if act == "statusbar" || act == "status-bar" {
+                vl = val.toLower()
+                if vl == "on" || vl == "true" || vl == "1" || vl == "show" { this.showStatusBar = true }
+                else if vl == "off" || vl == "false" || vl == "0" || vl == "hide" { this.showStatusBar = false }
+                else { this.showStatusBar = !this.showStatusBar }
                 this.persistPrefs()
                 return true
             }

@@ -5,7 +5,8 @@ import path
 import os
 import c
 import NativePtyManager from src.native.pty_native
-import TermAppState, TermWindow, TermVt, TermCell, TermTextInput, parseHexColor, ansi256Color, isCombiningCp, classifyProceduralGlyph, p10kFallbackIconName, boxDrawingMask, trimImagePathToken, extractYouTubeVideoId, scanLineForImages, scanRowForImages, scanRowColors, computeRowLayout, detectCodeRefOnRow, writeRgbaPng, buildAtCompletions, guardrailCheckCmd, encodeUtf8Cp, countPasteLines, shouldStageLargePaste, decodeFileUriToPath, sanitizeDropFilename, formatShellPathForPane, copyFileBinary from src.native.term_state
+import TermAppState, TermWindow, TermVt, TermCell, TermTextInput, SysTelemetry, parseProcStatCpu, parseProcMeminfoPct, parsePmsetBatt, computeTabDropIndex, parseHexColor, ansi256Color, isCombiningCp, classifyProceduralGlyph, p10kFallbackIconName, boxDrawingMask, trimImagePathToken, extractYouTubeVideoId, scanLineForImages, scanRowForImages, scanRowColors, computeRowLayout, detectCodeRefOnRow, writeRgbaPng, buildAtCompletions, guardrailCheckCmd, encodeUtf8Cp, countPasteLines, shouldStageLargePaste, decodeFileUriToPath, sanitizeDropFilename, formatShellPathForPane, copyFileBinary from src.native.term_state
+import hasRemixIcon, decodeRemixIcon, remixIconNames from src.native.remix_icons
 import CodePreviewCache, tokenizeCodeLine, synKeyword, synComment from src.native.syntax
 import mediaKindFromPath, inspectMediaFile, MediaPreviewCache, formatByteSize, formatDurationSec from src.native.media_preview
 import platformCurrentOs from src.platform.platform
@@ -874,6 +875,118 @@ test "Powerlevel10k Unicode glyphs, live OSC 7773 shell control, tabbed settings
     assertEq(p10kFallbackIconName(0xF120), "terminal")
     assertEq(p10kFallbackIconName(0xF09B), "code")
     assertEq(p10kFallbackIconName(0x1234), "")
+
+    app.shutdownAll()
+}
+
+test "tab drag reorder, remix icons v4.6 alignment, and realtime telemetry status bar" {
+    # 1. Official Remix Icon v4.6.0 UI + Status Bar glyph verification
+    requiredIcons = ["close", "add", "subtract", "checkbox-blank", "chevron-up", "chevron-down", "settings", "sparkling", "search", "terminal", "cpu", "ram", "battery", "battery-charge"]
+    for i in range(len(requiredIcons)) {
+        nm = requiredIcons[i]
+        assertTrue(hasRemixIcon(nm))
+        subs = decodeRemixIcon(nm)
+        assertTrue(len(subs) >= 1)
+    }
+    assertTrue(len(remixIconNames()) >= 50)
+
+    # 2. Tab drag-to-reorder math & window tab list ordering (never moves window)
+    assertEq(computeTabDropIndex(3, 76, 168, 172, 90), 0)
+    assertEq(computeTabDropIndex(3, 76, 168, 172, 260), 1)
+    assertEq(computeTabDropIndex(3, 76, 168, 172, 520), 2)
+    assertEq(computeTabDropIndex(1, 76, 168, 172, 400), 0)
+
+    pty = NativePtyManager()
+    app = TermAppState(pty)
+    app.addThemeSpec("uplight-dark|UpLight Dark|dark|#0B0B0C|#141416|#1D1D20|#27272B|#F4F4F5|#A1A1AA|#0B0B0C|#F4F4F5")
+    app.addShellSpec(testDefaultShellSpec())
+    win = TermWindow(1, 1024, 640)
+    app.windows.push(win)
+    t0 = app.createTabInWindow(win, 0, 80, 24, false)
+    t1 = app.createTabInWindow(win, 0, 80, 24, false)
+    t2 = app.createTabInWindow(win, 0, 80, 24, false)
+    win.tabs[0].title = "tab-A"
+    win.tabs[1].title = "tab-B"
+    win.tabs[2].title = "tab-C"
+    win.activeTab = 0
+    assertTrue(t0 >= 0 && t1 >= 0 && t2 >= 0)
+    assertTrue(app.moveTabInWindow(win, 0, 2))
+    assertEq(win.activeTab, 2)
+    assertEq(win.tabs[0].title, "tab-B")
+    assertEq(win.tabs[1].title, "tab-C")
+    assertEq(win.tabs[2].title, "tab-A")
+    assertTrue(app.moveTabInWindow(win, 2, 0))
+    assertEq(win.activeTab, 0)
+    assertEq(win.tabs[0].title, "tab-A")
+    assertTrue(app.moveTabInWindow(win, 1, 2))
+    assertEq(win.activeTab, 0)
+    win.activeTab = 2
+    assertTrue(app.moveTabInWindow(win, 2, 1))
+    assertEq(win.activeTab, 1)
+    assertFalse(app.moveTabInWindow(win, 0, 0))
+    assertFalse(app.moveTabInWindow(win, -1, 1))
+
+    # 3. Real-time system telemetry parsers & rolling spark/range buffers
+    ticks1 = parseProcStatCpu("cpu  100 10 40 850 0 0 0 0\ncpu0 50 5 20 425\n")
+    assertEq(len(ticks1), 2)
+    assertEq(ticks1[0], 150)
+    assertEq(ticks1[1], 1000)
+    assertEq(len(parseProcStatCpu("")), 0)
+    assertEq(len(parseProcStatCpu("other 1 2 3 4")), 0)
+
+    memPct = parseProcMeminfoPct("MemTotal:       16000000 kB\nMemFree:         2000000 kB\nMemAvailable:    6400000 kB\n")
+    assertEq(memPct, 60)
+    memFallback = parseProcMeminfoPct("MemTotal:       10000 kB\nMemFree:         3000 kB\nBuffers:         1000 kB\nCached:          1000 kB\n")
+    assertEq(memFallback, 50)
+    assertEq(parseProcMeminfoPct(""), -1)
+
+    bat1 = parsePmsetBatt("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=123)\t84%; discharging; 5:12 remaining")
+    assertEq(bat1[0], 1)
+    assertEq(bat1[1], 84)
+    assertEq(bat1[2], 0)
+    bat2 = parsePmsetBatt("Now drawing from 'AC Power'\n -InternalBattery-0\t96%; charging; 0:15 remaining")
+    assertEq(bat2[0], 1)
+    assertEq(bat2[1], 96)
+    assertEq(bat2[2], 1)
+    batNone = parsePmsetBatt("Now drawing from 'AC Power'\n")
+    assertEq(batNone[0], 0)
+
+    tel = app.telemetry
+    tel.updateCpuFromTicks(150, 1000)
+    tel.updateCpuFromTicks(250, 1200)
+    assertEq(tel.cpuPct, 50)
+    tel.pushMemSample(42)
+    tel.pushMemSample(68)
+    assertEq(tel.memPct, 68)
+    assertEq(tel.memMinPct, 42)
+    assertEq(tel.memMaxPct, 68)
+    tel.setBattery(true, 88, true)
+    assertTrue(tel.batPresent)
+    assertEq(tel.batPct, 88)
+    assertTrue(tel.batCharging)
+    tel.syncAgentState(false, false, false)
+    assertEq(tel.agentStatus, "READY")
+    tel.syncAgentState(true, false, false)
+    assertEq(tel.agentStatus, "ACTIVE")
+    tel.syncAgentState(true, true, false)
+    assertEq(tel.agentStatus, "BUSY")
+    tel.syncAgentState(true, false, true)
+    assertEq(tel.agentStatus, "GUARD")
+    if platformCurrentOs() == "linux" {
+        assertTrue(tel.sampleLinux(5000))
+        assertFalse(tel.sampleLinux(5200))
+    }
+
+    # 4. Status bar live shell control (OSC 7773 pref;statusbar)
+    assertTrue(app.showStatusBar)
+    assertTrue(app.applyControlCommand(win, "pref;statusbar;off"))
+    assertFalse(app.showStatusBar)
+    assertTrue(app.applyControlCommand(win, "pref;statusbar;on"))
+    assertTrue(app.showStatusBar)
+    assertTrue(app.applyControlCommand(win, "pref;statusbar;toggle"))
+    assertFalse(app.showStatusBar)
+    assertTrue(app.applyControlCommand(win, "pref;statusbar;toggle"))
+    assertTrue(app.showStatusBar)
 
     app.shutdownAll()
 }

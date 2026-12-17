@@ -5,7 +5,7 @@ import os
 import file
 import path
 import time
-import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, StagedPasteSeg, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, detectCodeRefOnRow, saveClipboardRgbaToTempPng, decodeFileUriToPath, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle, cPopen, cPclose from native.term_state
+import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, StagedPasteSeg, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, computeTabDropIndex, detectCodeRefOnRow, saveClipboardRgbaToTempPng, decodeFileUriToPath, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle, cPopen, cPclose from native.term_state
 import tokenizeCodeLine, syntaxColor from native.syntax
 import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo, mpDrainAsyncThumbs from native.media_preview
 import decodeRemixIcon from native.remix_icons
@@ -166,7 +166,223 @@ func lxDrawLine(cr: Ptr, x1: int, y1: int, x2: int, y2: int, rgb: int, thick: fl
     lxCairoStroke(cr)
 }
 
-# === Cairo Anti-Aliased Vector Icon Primitives (exact sub-pixel symmetry) ===
+# === Cairo Anti-Aliased Vector Icon Primitives (Official Remix Icon v4.6.0 centered) ===
+
+func lxDrawRemixIconCentered(cr: Ptr, name: str, cx: float, cy: float, sz: float, rgb: int) -> nil {
+    subs = decodeRemixIcon(name)
+    if len(subs) == 0 { return }
+    sc = sz / 24.0
+    ox = cx - sz * 0.5
+    oy = cy - sz * 0.5
+    lxCairoSave(cr)
+    lxCairoSetHex(cr, rgb, 1.0)
+    lxCairoSetFillRule(cr, 1)
+    lxCairoNewPath(cr)
+    for s in range(len(subs)) {
+        sp = subs[s]
+        n = len(sp.xs)
+        if n < 3 { continue }
+        lxCairoMoveTo(cr, ox + sp.xs[0] * sc, oy + sp.ys[0] * sc)
+        for k in range(1, n) {
+            lxCairoLineTo(cr, ox + sp.xs[k] * sc, oy + sp.ys[k] * sc)
+        }
+        lxCairoClosePath(cr)
+    }
+    lxCairoFill(cr)
+    lxCairoRestore(cr)
+}
+
+func lxStatusBarHeight(app: TermAppState) -> int {
+    if app.showStatusBar { return 26 }
+    return 0
+}
+
+func lxDrawStatusBar(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
+    sh = lxStatusBarHeight(ctx.app)
+    if sh <= 0 { return }
+    t = ctx.app.curTheme()
+    w = win.winW
+    sy = win.winH - sh
+    fsy = float(sy)
+    midY = fsy + float(sh) * 0.5
+    bcol = 0x27272A
+    if !t.isDark { bcol = 0xE4E4E7 }
+
+    lxFillBox(cr, 0, sy, w, sh, t.bgSubtle)
+    lxDrawLine(cr, 0, sy, w, sy, bcol, 1.0)
+
+    tel = ctx.app.telemetry
+    okCol = 0x22C55E
+    warnCol = 0xF59E0B
+    critCol = 0xEF4444
+    if !t.isDark {
+        okCol = 0x16A34A
+        warnCol = 0xD97706
+        critCol = 0xDC2626
+    }
+
+    rx = w - 10
+    # 1. AGENT pill + 8-bar mini spark
+    agLbl = tel.agentStatus
+    if agLbl == "" { agLbl = "READY" }
+    agW = 112
+    agX = rx - agW
+    agBg = t.bgSubtle
+    if win.agentSplitOpen || win.hoverZone == 50 { agBg = t.bgElevated }
+    lxFillRoundBox(cr, agX, sy + 3, agW, 20, 4.0, agBg)
+    lxDrawRoundBorder(cr, agX, sy + 3, agW, 20, 4.0, bcol)
+    agCol = t.textPrimary
+    if agLbl == "GUARD" { agCol = critCol }
+    else if agLbl == "ACTIVE" || agLbl == "BUSY" { agCol = okCol }
+    lxDrawRemixIconCentered(cr, "sparkling", float(agX + 12), midY, 12.0, agCol)
+    lxDrawText(ctx, cr, ctx.pangoUiSm, agLbl, agX + 22, sy + 5, agCol)
+    abX = agX + agW - 28
+    nAb = len(tel.agentActivity)
+    for bi in range(min(8, nAb)) {
+        v = clamp(tel.agentActivity[nAb - min(8, nAb) + bi], 8, 100)
+        bh = max(2, int(float(v) * 0.12))
+        barCol = t.textSecondary
+        if win.agentSplitOpen || bi == min(8, nAb) - 1 { barCol = agCol }
+        lxFillBox(cr, abX + bi * 3, sy + 19 - bh, 2, bh, barCol)
+    }
+    rx = agX - 10
+    lxDrawLine(cr, rx, sy + 6, rx, sy + 20, bcol, 1.0)
+    rx -= 10
+
+    # 2. BAT range gauge
+    batLbl = "AC"
+    if tel.batPresent { batLbl = str(tel.batPct) + "%" }
+    batW = 90
+    batX = rx - batW
+    if batX > 220 {
+        batCol = okCol
+        if tel.batPresent && !tel.batCharging {
+            if tel.batPct <= 12 { batCol = critCol }
+            else if tel.batPct <= 25 { batCol = warnCol }
+            else { batCol = t.textPrimary }
+        }
+        batIcon = "battery"
+        if tel.batCharging { batIcon = "battery-charge" }
+        lxDrawRemixIconCentered(cr, batIcon, float(batX + 7), midY, 12.0, batCol)
+        lxDrawText(ctx, cr, ctx.pangoUiSm, batLbl, batX + 17, sy + 5, t.textPrimary)
+        gx = batX + batW - 32
+        gy = sy + 8
+        lxFillRoundBox(cr, gx, gy, 26, 10, 2.0, t.bgCanvas)
+        lxDrawRoundBorder(cr, gx, gy, 26, 10, 2.0, bcol)
+        lxFillBox(cr, gx + 27, gy + 3, 2, 4, t.textSecondary)
+        fw = max(2, (22 * clamp(tel.batPct, 0, 100)) / 100)
+        lxFillBox(cr, gx + 2, gy + 2, fw, 6, batCol)
+        rx = batX - 10
+        lxDrawLine(cr, rx, sy + 6, rx, sy + 20, bcol, 1.0)
+        rx -= 10
+    }
+
+    # 3. MEM range mini-chart
+    memLbl = "MEM " + str(tel.memPct) + "%"
+    memW = 122
+    memX = rx - memW
+    if memX > 180 {
+        memCol = okCol
+        if tel.memPct >= 90 { memCol = critCol }
+        else if tel.memPct >= 75 { memCol = warnCol }
+        lxDrawRemixIconCentered(cr, "ram", float(memX + 7), midY, 12.0, t.textSecondary)
+        lxDrawText(ctx, cr, ctx.pangoUiSm, memLbl, memX + 17, sy + 5, t.textPrimary)
+        rgX = memX + memW - 40
+        rgY = sy + 8
+        lxFillRoundBox(cr, rgX, rgY, 38, 10, 2.0, t.bgCanvas)
+        lxDrawRoundBorder(cr, rgX, rgY, 38, 10, 2.0, bcol)
+        loPct = tel.memMinPct
+        hiPct = tel.memMaxPct
+        if loPct > hiPct { loPct = tel.memPct; hiPct = tel.memPct }
+        rx0 = rgX + 2 + (34 * clamp(loPct, 0, 100)) / 100
+        rx1 = rgX + 2 + (34 * clamp(hiPct, 0, 100)) / 100
+        lxCairoSave(cr)
+        lxCairoSetHex(cr, memCol, 0.25)
+        lxCairoRect(cr, float(rx0), float(rgY + 2), float(max(2, rx1 - rx0)), 6.0)
+        lxCairoFill(cr)
+        lxCairoRestore(cr)
+        curW = max(1, (34 * clamp(tel.memPct, 0, 100)) / 100)
+        lxFillBox(cr, rgX + 2, rgY + 3, curW, 4, memCol)
+        lxDrawLine(cr, rx1, rgY + 1, rx1, rgY + 9, t.textPrimary, 1.0)
+        rx = memX - 10
+        lxDrawLine(cr, rx, sy + 6, rx, sy + 20, bcol, 1.0)
+        rx -= 10
+    }
+
+    # 4. CPU live sparkline
+    cpuLbl = "CPU " + str(tel.cpuPct) + "%"
+    cpuW = 122
+    cpuX = rx - cpuW
+    if cpuX > 140 {
+        cpuCol = okCol
+        if tel.cpuPct >= 90 { cpuCol = critCol }
+        else if tel.cpuPct >= 70 { cpuCol = warnCol }
+        lxDrawRemixIconCentered(cr, "cpu", float(cpuX + 7), midY, 12.0, t.textSecondary)
+        lxDrawText(ctx, cr, ctx.pangoUiSm, cpuLbl, cpuX + 17, sy + 5, t.textPrimary)
+        spX = float(cpuX + cpuW - 42)
+        spY = fsy + 6.0
+        spW = 40.0
+        spH = 14.0
+        lxFillRoundBox(cr, int(spX), int(spY), int(spW), int(spH), 2.0, t.bgCanvas)
+        lxDrawRoundBorder(cr, int(spX), int(spY), int(spW), int(spH), 2.0, bcol)
+        ns = len(tel.cpuHistory)
+        if ns >= 2 {
+            stepX = (spW - 4.0) / float(ns - 1)
+            baseY = spY + spH - 2.0
+            plotH = spH - 4.0
+            lxCairoSave(cr)
+            lxCairoSetHex(cr, cpuCol, 0.18)
+            lxCairoNewPath(cr)
+            lxCairoMoveTo(cr, spX + 2.0, baseY)
+            for si in range(ns) {
+                px = spX + 2.0 + float(si) * stepX
+                py = baseY - (float(clamp(tel.cpuHistory[si], 0, 100)) / 100.0) * plotH
+                lxCairoLineTo(cr, px, py)
+            }
+            lxCairoLineTo(cr, spX + spW - 2.0, baseY)
+            lxCairoClosePath(cr)
+            lxCairoFill(cr)
+
+            lxCairoSetHex(cr, cpuCol, 1.0)
+            lxCairoLineWidth(cr, 1.0)
+            lxCairoNewPath(cr)
+            for si in range(ns) {
+                px = spX + 2.0 + float(si) * stepX
+                py = baseY - (float(clamp(tel.cpuHistory[si], 0, 100)) / 100.0) * plotH
+                if si == 0 { lxCairoMoveTo(cr, px, py) }
+                else { lxCairoLineTo(cr, px, py) }
+            }
+            lxCairoStroke(cr)
+            lxCairoRestore(cr)
+        }
+        rx = cpuX - 12
+    }
+
+    # Left cluster: shell + grid + theme
+    lx = 12
+    if lx + 80 < rx {
+        lxCairoSave(cr)
+        lxCairoRect(cr, 0.0, fsy, float(max(0, rx - 4)), float(sh))
+        lxCairoClip(cr)
+        lxDrawRemixIconCentered(cr, "terminal", float(lx + 6), midY, 12.0, t.textSecondary)
+        lx += 16
+        tabLbl = "shell"
+        gridLbl = ""
+        tOpt = win.activeTabObj()
+        if !isNil(tOpt) {
+            tb = expect(tOpt, "tab")
+            if tb.title != "" { tabLbl = tb.title }
+            po = tb.activePaneObj()
+            if !isNil(po) {
+                p = expect(po, "pane")
+                gridLbl = str(p.vt.cols) + "×" + str(p.vt.rows)
+            }
+        }
+        if len(tabLbl) > 20 { tabLbl = tabLbl.readN(0, 19).toStr() + "…" }
+        lxDrawText(ctx, cr, ctx.pangoUiSm, tabLbl + "  |  " + gridLbl + "  |  " + t.id, lx, sy + 5, t.textSecondary)
+        lxCairoRestore(cr)
+    }
+}
 
 func lxVecCloseX(cr: Ptr, cx: float, cy: float, half: float, rgb: int, thick: float) -> nil {
     lxCairoSave(cr)
@@ -565,10 +781,11 @@ func lxLayoutWindow(ctx: LxGuiCtx, win: TermWindow) -> nil {
     if isNil(tOpt) { return }
     tb = expect(tOpt, "tab")
     topY = 40
-    botH = win.winH - topY
+    statusH = lxStatusBarHeight(ctx.app)
+    botH = win.winH - topY - statusH
     if win.histOpen { botH -= 210 }
     if win.agentSplitOpen || ctx.app.agentHudOpen {
-        botH -= clamp(win.agentSplitHeight, 150, max(160, win.winH - 180))
+        botH -= clamp(win.agentSplitHeight, 150, max(160, win.winH - statusH - 180))
     }
     if botH < 80 { botH = 80 }
     tb.layout(0, topY, win.winW, botH)
@@ -619,42 +836,41 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
         lxCairoClip(cr)
         lxDrawText(ctx, cr, ctx.pangoUi, lbl, tx + 29, 13, fg)
         lxCairoRestore(cr)
-        xCx = float(tx + tw - 14)
+        xCx = float(tx + tw - 15)
         xCy = 23.0
         xFg = t.textSecondary
         if win.hoverZone == 2000 + i {
-            lxVecCircleFill(cr, xCx, xCy, 8.5, t.bgElevated)
+            lxFillRoundBox(cr, tx + tw - 25, 13, 20, 20, 5.0, t.bgElevated)
             xFg = t.textPrimary
         }
-        lxVecCloseX(cr, xCx, xCy, 3.2, xFg, 1.25)
+        lxDrawRemixIconCentered(cr, "close", xCx, xCy, 15.0, xFg)
         tx += tw + 4
     }
 
-    # '+' and shell dropdown button
-    if win.hoverZone == 1 { lxFillBox(cr, tx, 8, 28, 26, t.bgElevated) }
-    lxVecPlus(cr, float(tx) + 14.0, 21.0, 4.5, t.textPrimary, 1.35)
-    if win.hoverZone == 2 || win.shellMenuOpen { lxFillBox(cr, tx + 30, 8, 38, 26, t.bgElevated) }
+    # '+' and shell dropdown button (Remix Icon aligned)
+    if win.hoverZone == 1 { lxFillRoundBox(cr, tx, 8, 28, 26, 5.0, t.bgElevated) }
+    lxDrawRemixIconCentered(cr, "add", float(tx) + 14.0, 21.0, 15.0, t.textPrimary)
+    if win.hoverZone == 2 || win.shellMenuOpen { lxFillRoundBox(cr, tx + 30, 8, 38, 26, 5.0, t.bgElevated) }
     shIk = 0
     if ctx.app.defaultShell >= 0 && ctx.app.defaultShell < len(ctx.app.shells) {
         shIk = ctx.app.shells[ctx.app.defaultShell].iconKind
     }
     lxVecShellIcon(cr, float(tx + 36), 14.0, 14.0, shIk, t.textPrimary)
-    lxVecChevronDown(cr, float(tx + 59), 21.0, t.textSecondary)
+    lxDrawRemixIconCentered(cr, "chevron-down", float(tx + 59), 21.0, 14.0, t.textSecondary)
 
-    # '...' settings and window controls (exact sub-pixel symmetry)
-    if win.hoverZone == 3 || win.settingsOpen { lxFillBox(cr, w - 160, 8, 30, 26, t.bgElevated) }
-    lxVecDots(cr, float(w - 145), 21.0, t.textSecondary)
+    # Settings & window controls (Remix Icon aligned)
+    if win.hoverZone == 3 || win.settingsOpen { lxFillRoundBox(cr, w - 160, 8, 30, 26, 5.0, t.bgElevated) }
+    lxDrawRemixIconCentered(cr, "settings", float(w - 145), 21.0, 15.0, t.textSecondary)
     if win.hoverZone == 7 { lxFillBox(cr, w - 126, 0, 42, 39, t.bgElevated) }
-    lxVecMinimize(cr, float(w - 105), 19.5, t.textPrimary)
+    lxDrawRemixIconCentered(cr, "subtract", float(w - 105), 19.5, 14.0, t.textPrimary)
     if win.hoverZone == 8 { lxFillBox(cr, w - 84, 0, 42, 39, t.bgElevated) }
-    isMaxWin = !win.handle.isNull() && lxGtkWindowIsMaximized(win.handle) != 0
-    lxVecMaximize(cr, float(w - 63), 19.5, isMaxWin, t.textPrimary)
+    lxDrawRemixIconCentered(cr, "checkbox-blank", float(w - 63), 19.5, 13.0, t.textPrimary)
     clsFg = t.textPrimary
     if win.hoverZone == 9 {
         lxFillBox(cr, w - 42, 0, 42, 39, 0xC42B1C)
         clsFg = 0xFFFFFF
     }
-    lxVecCloseX(cr, float(w - 21), 19.5, 4.5, clsFg, 1.35)
+    lxDrawRemixIconCentered(cr, "close", float(w - 21), 19.5, 16.0, clsFg)
 
     # Panes
     tOpt = win.activeTabObj()
@@ -1280,22 +1496,24 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
         lxDrawText(ctx, cr, ctx.pangoUiSm, str(len(win.searchHits)) + " hits", sx + sw - 96, sy + 11, t.textSecondary)
         lxFillRoundBox(cr, sx + sw - 32, sy + 6, 24, 24, 5.0, t.bgElevated)
         lxDrawRoundBorder(cr, sx + sw - 32, sy + 6, 24, 24, 5.0, bcolS)
-        lxVecCloseX(cr, float(sx + sw - 20), float(sy + 18), 4.0, t.textPrimary, 1.0)
+        lxDrawRemixIconCentered(cr, "close", float(sx + sw - 20), float(sy + 18), 15.0, t.textPrimary)
     }
 
-    # Full-width Bottom Split Agent View (replaces bottom-right floating box)
+    # Full-width Bottom Split Agent View (sits cleanly above bottom status bar)
+    statusH = lxStatusBarHeight(ctx.app)
     if win.agentSplitOpen || ctx.app.agentHudOpen {
-        ah = clamp(win.agentSplitHeight, 150, max(160, h - 180))
-        ay = h - ah
+        ah = clamp(win.agentSplitHeight, 150, max(160, h - statusH - 180))
+        ay = h - statusH - ah
         bcolA = 0x3F3F46
         if !t.isDark { bcolA = 0xD4D4D8 }
         lxFillBox(cr, 0, ay, w, ah, t.bgSubtle)
         lxDrawLine(cr, 0, ay, w, ay, bcolA, 1.0)
         lxDrawLine(cr, 0, ay + 34, w, ay + 34, bcolA, 1.0)
-        lxDrawText(ctx, cr, ctx.pangoMonoBold, "Agent · " + ctx.app.agentModelId, 16, ay + 9, t.textPrimary)
-        lxFillRoundBox(cr, w - 34, ay + 6, 24, 22, 5.0, t.bgElevated)
-        lxDrawRoundBorder(cr, w - 34, ay + 6, 24, 22, 5.0, bcolA)
-        lxVecCloseX(cr, float(w - 22), float(ay + 17), 4.0, t.textPrimary, 1.0)
+        lxDrawRemixIconCentered(cr, "sparkling", 20.0, float(ay + 17), 14.0, t.textPrimary)
+        lxDrawText(ctx, cr, ctx.pangoMonoBold, "Agent · " + ctx.app.agentModelId, 34, ay + 9, t.textPrimary)
+        lxFillRoundBox(cr, w - 32, ay + 6, 22, 22, 5.0, t.bgElevated)
+        lxDrawRoundBorder(cr, w - 32, ay + 6, 22, 22, 5.0, bcolA)
+        lxDrawRemixIconCentered(cr, "close", float(w - 21), float(ay + 17), 15.0, t.textPrimary)
         bodyY = ay + 44
         if len(win.agentMessages) == 0 {
             lxDrawText(ctx, cr, ctx.pangoUi, ctx.app.agentHudText, 16, bodyY, t.textSecondary)
@@ -1306,6 +1524,9 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
             }
         }
     }
+
+    # Bottom Real-Time Telemetry Status Bar
+    lxDrawStatusBar(ctx, win, cr)
 
     # Bottom command history drawer
     if win.histOpen {
@@ -1673,6 +1894,29 @@ func lxOnMotion(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
     my = int(ev.y)
     win.hoverMouseX = mx
     win.hoverMouseY = my
+    if win.dragTabIdx >= 0 && win.dragTabIdx < len(win.tabs) && (ev.state & 256) != 0 {
+        win.dragTabCurX = mx
+        if !win.dragTabActive && (mx - win.dragTabStartX > 6 || win.dragTabStartX - mx > 6) {
+            win.dragTabActive = true
+        }
+        if win.dragTabActive {
+            visTabs = len(win.tabs)
+            tw = 168
+            avail = win.winW - 260
+            if visTabs > 0 && visTabs * tw > avail {
+                tw = avail / visTabs
+                if tw < 104 { tw = 104 }
+            }
+            target = computeTabDropIndex(visTabs, 12, tw, tw + 4, mx)
+            if target != win.dragTabIdx {
+                if ctx.app.moveTabInWindow(win, win.dragTabIdx, target) {
+                    win.dragTabIdx = target
+                    lxGtkQueueDraw(widget)
+                }
+            }
+        }
+        return 1
+    }
     oldZ = win.hoverZone
     win.hoverZone = lxHitTitlebarZone(win, mx, my)
     oldPrev = win.hoverPreviewPath
@@ -1772,6 +2016,12 @@ func lxOnButton(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
     ev = c.load<GdkEventButton>(evPtr)
     mx = int(ev.x)
     my = int(ev.y)
+    if win.dragTabIdx >= 0 {
+        win.dragTabIdx = -1
+        win.dragTabActive = false
+        lxGtkQueueDraw(widget)
+        return 1
+    }
     if win.lightboxOpen {
         ctrlClick = (ev.state & 4) != 0
         cx = win.winW / 2
@@ -1843,6 +2093,19 @@ func lxOnButton(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         lxGtkWindowBeginMove(win.handle, 1, mx, my, ev.time)
         return 1
     }
+    shBar = lxStatusBarHeight(ctx.app)
+    if shBar > 0 && my >= win.winH - shBar {
+        if mx >= win.winW - 122 && mx <= win.winW - 10 {
+            win.agentSplitOpen = !win.agentSplitOpen
+            ctx.app.agentHudOpen = win.agentSplitOpen
+            if win.agentSplitOpen && len(win.agentMessages) == 0 {
+                ctx.app.submitAgentPrompt(win, "")
+            }
+            lxLayoutWindow(ctx, win)
+            lxGtkQueueDraw(widget)
+        }
+        return 1
+    }
     if z == 9 { lxGtkWindowClose(win.handle); return 1 }
     if z == 7 { lxGtkWindowIconify(win.handle); return 1 }
     if z == 8 {
@@ -1865,7 +2128,12 @@ func lxOnButton(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         return 1
     }
     if z >= 1000 && z < 1000 + len(win.tabs) {
-        win.activeTab = z - 1000
+        idx = z - 1000
+        win.activeTab = idx
+        win.dragTabIdx = idx
+        win.dragTabStartX = mx
+        win.dragTabCurX = mx
+        win.dragTabActive = false
         lxLayoutWindow(ctx, win)
         lxGtkQueueDraw(widget)
         return 1
@@ -2545,6 +2813,22 @@ func lxOnDragDataReceived(widget: Ptr, dragCtx: Ptr, x: int32, y: int32, selData
 }
 
 @c.callback
+func lxOnTelemetryTimer(userData: Ptr) -> int32 {
+    if userData.isNull() { return 0 }
+    ctx = c.fromHandle<LxGuiCtx>(userData)
+    if len(ctx.app.windows) == 0 { return 0 }
+    win = ctx.app.windows[0]
+    if ctx.app.showStatusBar {
+        if ctx.app.telemetry.sampleLinux(time.nowMs()) {
+            isBlocked = ctx.app.agentHudTitle.contains("Blocked")
+            ctx.app.telemetry.syncAgentState(win.agentSplitOpen || ctx.app.agentHudOpen, ctx.app.agentStreaming, isBlocked)
+            if !win.drawArea.isNull() { lxGtkQueueDraw(win.drawArea) }
+        }
+    }
+    return 1
+}
+
+@c.callback
 func lxOnDestroy(widget: Ptr, userData: Ptr) -> nil {
     if !userData.isNull() {
         ctx = c.fromHandle<LxGuiCtx>(userData)
@@ -2603,6 +2887,8 @@ func linuxRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
     lxGtkDragDestAddUriTargets(da)
     lxGtkDragDestAddImageTargets(da)
     lxGSignalConnect(da, "drag-data-received", c.fnPtr(lxOnDragDataReceived), ud, c.null(), 0)
+    _ = ctx.app.telemetry.sampleLinux(time.nowMs())
+    _ = lxGTimeoutAdd(1500, c.fnPtr(lxOnTelemetryTimer), ud)
     c.setGlobal(201, c.fnPtr(lxOnAsyncWake))
     c.setGlobal(202, ud)
     lxEnsurePaneWatches(ctx, win, ud)

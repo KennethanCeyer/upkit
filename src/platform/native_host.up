@@ -196,6 +196,15 @@ class NativeHost {
         return clamp(this.appState.scrollbackMax, 200, 100000)
     }
 
+    func appSetShowStatusBar(show: bool) -> int {
+        this.appState.showStatusBar = show
+        return 0
+    }
+
+    func appGetShowStatusBar() -> bool {
+        return this.appState.showStatusBar
+    }
+
     func appRun(title: str) -> int {
         plat = platformCurrentOs()
         if plat == "windows" { return win32RunApp(this.appState, title, 1120, 720) }

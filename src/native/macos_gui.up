@@ -5,12 +5,12 @@ import os
 import file
 import path
 import time
-import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, ColorSwatch, RowLayout, classifyProceduralGlyph, p10kFallbackIconName, boxDrawingMask, colFromPixelX, writeRgbaPng, decodeFileUriToPath from native.term_state
+import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, ColorSwatch, RowLayout, classifyProceduralGlyph, p10kFallbackIconName, boxDrawingMask, colFromPixelX, computeTabDropIndex, writeRgbaPng, decodeFileUriToPath from native.term_state
 import decodeRemixIcon from native.remix_icons
 import ideGenerateSamplePng from native.ide_viewers
 import IdeDockState, IdeDockScene, ideHandleClick, ideHandleKey, ideHandleScroll, ideCreateDemoWorkspace, ideAuditDesignCompliance from native.ide_dock
 import buildIdeDockScene from native.ide_scene_render
-import macLoadFrameworks, macCls, macSel, macNsStr, macStrFromNs, macCfStr, macResolveCtAttrKey, macResolveCfCallbacks, macInvokeWindowInit, macInvokeGetRect, macInvokeGetPoint, macInvokeGetF64, macMsgPtr0, macMsgPtr1, macMsgPtr2, macMsgPtrNextEvent, macMsgVoid0, macMsgVoid1, macMsgVoidBool, macMsgVoidI64, macMsgVoidU64, macMsgVoidF64, macMsgBool0, macMsgU64, macMsgU16, macCfRelease, macCfDictCreateMutable, macCfDictSetValue, macCfAttrStrCreate, macCgColorSpaceRgb, macCgColorSpaceRelease, macCgColorCreate, macCgColorRelease, macCgBitmapCreate, macCgBitmapCreateImage, macCgImageRelease, macCgContextRelease, macCgSave, macCgRestore, macCgScale, macCgSetLineWidth, macCgBeginPath, macCgMoveTo, macCgLineTo, macCgAddArc, macCgClosePath, macCgFillPath, macCgEoFillPath, macCgFlush, macCgStrokePath, macCgClip, macCgSetTextPos, macCgSetAntialias, macCgSetAllowsFontSmooth, macCgSetShouldSmoothFonts, macCtFontCreate, macCtFontCreateForStr, macCtTryFontExact, macCtFontHasCodepoint, macCtLineCreate, macCtLineDraw, macCtLineBounds, macSetHexFill, macSetHexStroke, macPathRectTopDown, macFillRectTd, macStrokeRectTd, macFillRoundRectTd, macStrokeRoundRectTd, macClipboardGet, macClipboardGetFileUrl, macClipboardSet, MacBitmapImage, macLoadBitmapImage from native.macos_api
+import macLoadFrameworks, macCls, macSel, macNsStr, macStrFromNs, macCfStr, macResolveCtAttrKey, macResolveCfCallbacks, macInvokeWindowInit, macInvokeGetRect, macInvokeGetPoint, macInvokeGetF64, macMsgPtr0, macMsgPtr1, macMsgPtr2, macMsgPtrNextEvent, macMsgVoid0, macMsgVoid1, macMsgVoidBool, macMsgVoidI64, macMsgVoidU64, macMsgVoidF64, macMsgBool0, macMsgU64, macMsgU16, macCfRelease, macCfDictCreateMutable, macCfDictSetValue, macCfAttrStrCreate, macCgColorSpaceRgb, macCgColorSpaceRelease, macCgColorCreate, macCgColorRelease, macCgBitmapCreate, macCgBitmapCreateImage, macCgImageRelease, macCgContextRelease, macCgSave, macCgRestore, macCgScale, macCgSetLineWidth, macCgBeginPath, macCgMoveTo, macCgLineTo, macCgAddArc, macCgClosePath, macCgFillPath, macCgEoFillPath, macCgFlush, macCgStrokePath, macCgClip, macCgSetTextPos, macCgSetAntialias, macCgSetAllowsFontSmooth, macCgSetShouldSmoothFonts, macCtFontCreate, macCtFontCreateForStr, macCtTryFontExact, macCtFontHasCodepoint, macCtLineCreate, macCtLineDraw, macCtLineBounds, macSetHexFill, macSetHexStroke, macPathRectTopDown, macFillRectTd, macStrokeRectTd, macFillRoundRectTd, macStrokeRoundRectTd, macClipboardGet, macClipboardGetFileUrl, macClipboardSet, MacBitmapImage, macLoadBitmapImage, macSampleCpuTicks, macSampleMemPct from native.macos_api
 
 class MacGuiCtx {
     app: TermAppState
@@ -350,6 +350,278 @@ func macDrawRemixIconTd(cg: Ptr, winH: float, name: str, x: float, y: float, sz:
         macCgClosePath(cg)
     }
     macCgEoFillPath(cg)
+}
+
+func macDrawRemixIconCentered(cg: Ptr, winH: float, name: str, cx: float, cy: float, sz: float, hex: int) -> nil {
+    macDrawRemixIconTd(cg, winH, name, cx - sz * 0.5, cy - sz * 0.5, sz, hex)
+}
+
+func macStatusBarHeight(app: TermAppState) -> int {
+    if app.showStatusBar { return 26 }
+    return 0
+}
+
+func macSampleTelemetry(ctx: MacGuiCtx, win: TermWindow) -> bool {
+    nowMs = time.nowMs()
+    tel = ctx.app.telemetry
+    if !tel.shouldSample(nowMs) { return false }
+    tel.lastSampleMs = nowMs
+    ticks = macSampleCpuTicks()
+    if len(ticks) == 2 {
+        tel.updateCpuFromTicks(ticks[0], ticks[1])
+    }
+    mp = macSampleMemPct()
+    if mp >= 0 { tel.pushMemSample(mp) }
+    tel.sampleMacBattery(nowMs)
+    isBlocked = ctx.app.agentHudTitle.contains("Blocked")
+    tel.syncAgentState(win.agentSplitOpen, ctx.app.agentStreaming, isBlocked)
+    return true
+}
+
+func macDrawStatusBar(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, t: TermTheme, bcol: int) -> nil {
+    sh = macStatusBarHeight(ctx.app)
+    if sh <= 0 { return }
+    w = win.winW
+    sy = win.winH - sh
+    fsy = float(sy)
+    midY = fsy + float(sh) * 0.5
+
+    # Surface + 1px top hairline divider
+    macSetHexFill(cg, t.bgSubtle, 1.0)
+    macFillRectTd(cg, fh, 0.0, fsy, float(w), float(sh))
+    macDrawLineTd(cg, fh, 0.0, fsy + 0.5, float(w), fsy + 0.5, bcol, 1.0)
+
+    tel = ctx.app.telemetry
+    okCol = 0x22C55E
+    warnCol = 0xF59E0B
+    critCol = 0xEF4444
+    if !t.isDark {
+        okCol = 0x16A34A
+        warnCol = 0xD97706
+        critCol = 0xDC2626
+    }
+
+    # --- Right Cluster: AGENT | BAT | MEM | CPU (right-to-left placement for crisp alignment) ---
+    rx = w - 10
+
+    # 1. AGENT status + live 8-bar spark mini-chart (clickable pill -> toggles Bottom Agent Split)
+    agLbl = tel.agentStatus
+    if agLbl == "" { agLbl = "READY" }
+    agW = 112
+    agX = rx - agW
+    agBg = t.bgSubtle
+    if win.agentSplitOpen || win.hoverZone == 50 { agBg = t.bgElevated }
+    macSetHexFill(cg, agBg, 1.0)
+    macFillRoundRectTd(cg, fh, float(agX), fsy + 3.0, float(agW), 20.0, 4.0)
+    agBorder = bcol
+    if win.agentSplitOpen { agBorder = t.textSecondary }
+    macSetHexStroke(cg, agBorder, 1.0)
+    macCgSetLineWidth(cg, 1.0)
+    macStrokeRoundRectTd(cg, fh, float(agX), fsy + 3.0, float(agW), 20.0, 4.0)
+
+    agCol = t.textPrimary
+    if agLbl == "GUARD" { agCol = critCol }
+    else if agLbl == "ACTIVE" || agLbl == "BUSY" { agCol = okCol }
+    macDrawRemixIconCentered(cg, fh, "sparkling", float(agX + 12), midY, 12.0, agCol)
+    macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, agLbl, float(agX + 22), fsy + 6.0, ctx.uiSmAscent, agCol)
+
+    # 8-bar mini spark chart for Agent activity (width 23px, height 12px)
+    abX = agX + agW - 28
+    abBaseY = fsy + 19.0
+    nAb = len(tel.agentActivity)
+    for bi in range(min(8, nAb)) {
+        v = clamp(tel.agentActivity[nAb - min(8, nAb) + bi], 8, 100)
+        bh = max(2.0, float(v) * 0.12)
+        barCol = t.textSecondary
+        if win.agentSplitOpen || bi == min(8, nAb) - 1 { barCol = agCol }
+        macSetHexFill(cg, barCol, 0.85)
+        macFillRectTd(cg, fh, float(abX + bi * 3), abBaseY - bh, 2.0, bh)
+    }
+    rx = agX - 10
+    macDrawLineTd(cg, fh, float(rx) + 0.5, fsy + 6.0, float(rx) + 0.5, fsy + 20.0, bcol, 1.0)
+    rx -= 10
+
+    # 2. BATTERY range gauge mini-chart
+    batLbl = "AC"
+    if tel.batPresent { batLbl = str(tel.batPct) + "%" }
+    batW = 90
+    batX = rx - batW
+    if batX > 220 {
+        batCol = okCol
+        if tel.batPresent && !tel.batCharging {
+            if tel.batPct <= 12 { batCol = critCol }
+            else if tel.batPct <= 25 { batCol = warnCol }
+            else { batCol = t.textPrimary }
+        }
+        batIcon = "battery"
+        if tel.batCharging { batIcon = "battery-charge" }
+        macDrawRemixIconCentered(cg, fh, batIcon, float(batX + 7), midY, 12.0, batCol)
+        macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, batLbl, float(batX + 17), fsy + 6.0, ctx.uiSmAscent, t.textPrimary)
+
+        # Battery range capsule (28x10 + 2x4 nub, 1px hairline border)
+        gx = float(batX + batW - 32)
+        gy = fsy + 8.0
+        gw = 26.0
+        gh = 10.0
+        macSetHexFill(cg, t.bgCanvas, 1.0)
+        macFillRoundRectTd(cg, fh, gx, gy, gw, gh, 2.0)
+        macSetHexStroke(cg, bcol, 1.0)
+        macCgSetLineWidth(cg, 1.0)
+        macStrokeRoundRectTd(cg, fh, gx, gy, gw, gh, 2.0)
+        # Positive battery terminal nub
+        macSetHexFill(cg, t.textSecondary, 0.8)
+        macFillRectTd(cg, fh, gx + gw + 1.0, gy + 3.0, 2.0, 4.0)
+        # Range fill inside battery
+        fillFrac = float(clamp(tel.batPct, 0, 100)) / 100.0
+        fw = max(2.0, (gw - 4.0) * fillFrac)
+        macSetHexFill(cg, batCol, 0.9)
+        macFillRectTd(cg, fh, gx + 2.0, gy + 2.0, fw, gh - 4.0)
+
+        rx = batX - 10
+        macDrawLineTd(cg, fh, float(rx) + 0.5, fsy + 6.0, float(rx) + 0.5, fsy + 20.0, bcol, 1.0)
+        rx -= 10
+    }
+
+    # 3. MEM range mini-chart (shows 0..100% track + session [min..max] range band + current level + peak hairline)
+    memLbl = "MEM " + str(tel.memPct) + "%"
+    memW = 122
+    memX = rx - memW
+    if memX > 180 {
+        memCol = t.textPrimary
+        if tel.memPct >= 90 { memCol = critCol }
+        else if tel.memPct >= 75 { memCol = warnCol }
+        else { memCol = okCol }
+        macDrawRemixIconCentered(cg, fh, "ram", float(memX + 7), midY, 12.0, t.textSecondary)
+        macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, memLbl, float(memX + 17), fsy + 6.0, ctx.uiSmAscent, t.textPrimary)
+
+        # Range mini-chart (38x10, 1px hairline track)
+        rgX = float(memX + memW - 40)
+        rgY = fsy + 8.0
+        rgW = 38.0
+        rgH = 10.0
+        macSetHexFill(cg, t.bgCanvas, 1.0)
+        macFillRoundRectTd(cg, fh, rgX, rgY, rgW, rgH, 2.0)
+        macSetHexStroke(cg, bcol, 1.0)
+        macCgSetLineWidth(cg, 1.0)
+        macStrokeRoundRectTd(cg, fh, rgX, rgY, rgW, rgH, 2.0)
+        innerW = rgW - 4.0
+        # Session [min..max] range band
+        loPct = tel.memMinPct
+        hiPct = tel.memMaxPct
+        if loPct > hiPct { loPct = tel.memPct; hiPct = tel.memPct }
+        rx0 = rgX + 2.0 + innerW * (float(clamp(loPct, 0, 100)) / 100.0)
+        rx1 = rgX + 2.0 + innerW * (float(clamp(hiPct, 0, 100)) / 100.0)
+        macSetHexFill(cg, memCol, 0.25)
+        macFillRectTd(cg, fh, rx0, rgY + 2.0, max(2.0, rx1 - rx0), rgH - 4.0)
+        # Current level fill + crisp 1px current marker
+        curW = max(1.0, innerW * (float(clamp(tel.memPct, 0, 100)) / 100.0))
+        macSetHexFill(cg, memCol, 0.85)
+        macFillRectTd(cg, fh, rgX + 2.0, rgY + 3.0, curW, rgH - 6.0)
+        macDrawLineTd(cg, fh, rx1, rgY + 1.0, rx1, rgY + rgH - 1.0, t.textPrimary, 1.0)
+
+        rx = memX - 10
+        macDrawLineTd(cg, fh, float(rx) + 0.5, fsy + 6.0, float(rx) + 0.5, fsy + 20.0, bcol, 1.0)
+        rx -= 10
+    }
+
+    # 4. CPU live sparkline mini-chart (18 samples polyline + translucent area + endpoint dot)
+    cpuLbl = "CPU " + str(tel.cpuPct) + "%"
+    cpuW = 122
+    cpuX = rx - cpuW
+    if cpuX > 140 {
+        cpuCol = okCol
+        if tel.cpuPct >= 90 { cpuCol = critCol }
+        else if tel.cpuPct >= 70 { cpuCol = warnCol }
+        macDrawRemixIconCentered(cg, fh, "cpu", float(cpuX + 7), midY, 12.0, t.textSecondary)
+        macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, cpuLbl, float(cpuX + 17), fsy + 6.0, ctx.uiSmAscent, t.textPrimary)
+
+        spX = float(cpuX + cpuW - 42)
+        spY = fsy + 6.0
+        spW = 40.0
+        spH = 14.0
+        macSetHexFill(cg, t.bgCanvas, 1.0)
+        macFillRoundRectTd(cg, fh, spX, spY, spW, spH, 2.0)
+        macSetHexStroke(cg, bcol, 1.0)
+        macCgSetLineWidth(cg, 1.0)
+        macStrokeRoundRectTd(cg, fh, spX, spY, spW, spH, 2.0)
+
+        ns = len(tel.cpuHistory)
+        if ns >= 2 {
+            stepX = (spW - 4.0) / float(ns - 1)
+            baseY = spY + spH - 2.0
+            plotH = spH - 4.0
+            # Translucent area fill under sparkline
+            macSetHexFill(cg, cpuCol, 0.18)
+            macCgBeginPath(cg)
+            macCgMoveTo(cg, spX + 2.0, fh - baseY)
+            for si in range(ns) {
+                px = spX + 2.0 + float(si) * stepX
+                py = baseY - (float(clamp(tel.cpuHistory[si], 0, 100)) / 100.0) * plotH
+                macCgLineTo(cg, px, fh - py)
+            }
+            macCgLineTo(cg, spX + spW - 2.0, fh - baseY)
+            macCgClosePath(cg)
+            macCgFillPath(cg)
+
+            # Crisp 1px sparkline stroke
+            macSetHexStroke(cg, cpuCol, 1.0)
+            macCgSetLineWidth(cg, 1.0)
+            macCgBeginPath(cg)
+            lastPx = spX + 2.0
+            lastPy = baseY
+            for si in range(ns) {
+                px = spX + 2.0 + float(si) * stepX
+                py = baseY - (float(clamp(tel.cpuHistory[si], 0, 100)) / 100.0) * plotH
+                if si == 0 { macCgMoveTo(cg, px, fh - py) }
+                else { macCgLineTo(cg, px, fh - py) }
+                lastPx = px
+                lastPy = py
+            }
+            macCgStrokePath(cg)
+            # Crisp 2x2 live endpoint dot
+            macSetHexFill(cg, cpuCol, 1.0)
+            macFillRectTd(cg, fh, lastPx - 1.0, lastPy - 1.0, 2.0, 2.0)
+        }
+        rx = cpuX - 12
+    }
+
+    # --- Left Cluster: Active shell + pane grid size + theme ID (clipped cleanly before right cluster) ---
+    lx = 12
+    if lx + 80 < rx {
+        macCgSave(cg)
+        macPathRectTopDown(cg, fh, 0.0, fsy, float(max(0, rx - 4)), float(sh))
+        macCgClip(cg)
+        macDrawRemixIconCentered(cg, fh, "terminal", float(lx + 6), midY, 12.0, t.textSecondary)
+        lx += 16
+        tabLbl = "shell"
+        gridLbl = ""
+        tOpt = win.activeTabObj()
+        if !isNil(tOpt) {
+            tb = expect(tOpt, "tab")
+            if tb.title != "" { tabLbl = tb.title }
+            po = tb.activePaneObj()
+            if !isNil(po) {
+                p = expect(po, "pane")
+                gridLbl = str(p.vt.cols) + "×" + str(p.vt.rows)
+            }
+        }
+        if len(tabLbl) > 22 { tabLbl = tabLbl.readN(0, 21).toStr() + "…" }
+        macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, tabLbl, float(lx), fsy + 6.0, ctx.uiSmAscent, t.textPrimary)
+        lx += int(macMeasureTextWidth(ctx, ctx.fontUiSm, tabLbl) + 12.0)
+        if gridLbl != "" && lx + 56 < rx {
+            macDrawLineTd(cg, fh, float(lx) + 0.5, fsy + 6.0, float(lx) + 0.5, fsy + 20.0, bcol, 1.0)
+            lx += 10
+            macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, gridLbl, float(lx), fsy + 6.0, ctx.uiSmAscent, t.textSecondary)
+            lx += int(macMeasureTextWidth(ctx, ctx.fontUiSm, gridLbl) + 12.0)
+        }
+        thId = t.id
+        if thId != "" && lx + 72 < rx {
+            macDrawLineTd(cg, fh, float(lx) + 0.5, fsy + 6.0, float(lx) + 0.5, fsy + 20.0, bcol, 1.0)
+            lx += 10
+            macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, thId, float(lx), fsy + 6.0, ctx.uiSmAscent, t.textSecondary)
+        }
+        macCgRestore(cg)
+    }
 }
 
 func macDrawNonAsciiCell(ctx: MacGuiCtx, cg: Ptr, winH: float, primaryFont: Ptr, cl: TermCell, x: int, y: int, cw: int, ch: int) -> nil {
@@ -852,8 +1124,8 @@ func macDrawSearchBar(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, t: Te
     macCgSetLineWidth(cg, 1.0)
     macStrokeRoundRectTd(cg, fh, float(sx), float(sy), float(sw), 36.0, 8.0)
 
-    # Search Remix Icon
-    macDrawRemixIconTd(cg, fh, "search", float(sx + 10), float(sy + 11), 14.0, t.textSecondary)
+    # Search Remix Icon (optically centered)
+    macDrawRemixIconCentered(cg, fh, "search", float(sx + 17), float(sy + 18), 14.0, t.textSecondary)
 
     # Input box area with visible pixel-accurate 1px cursor
     inX = sx + 30
@@ -880,29 +1152,30 @@ func macDrawSearchBar(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, t: Te
     if hitCnt > 0 { cntLbl = str(clamp(win.searchCur, 0, hitCnt - 1) + 1) + "/" + str(hitCnt) }
     macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, cntLbl, float(sx + sw - 128), float(sy + 12), ctx.uiSmAscent, t.textSecondary)
 
-    # Prev (↑), Next (↓), Close (×) buttons — 1px hairline borders
-    bPrevX = sx + sw - 84
-    bNextX = sx + sw - 58
+    # Prev, Next, Close buttons — 1px hairline borders, Remix Icon centered
+    bPrevX = sx + sw - 86
+    bNextX = sx + sw - 59
     bClsX = sx + sw - 32
     macSetHexFill(cg, t.bgElevated, 1.0)
-    macFillRoundRectTd(cg, fh, float(bPrevX), float(sy + 6), 22.0, 24.0, 5.0)
-    macFillRoundRectTd(cg, fh, float(bNextX), float(sy + 6), 22.0, 24.0, 5.0)
+    macFillRoundRectTd(cg, fh, float(bPrevX), float(sy + 6), 24.0, 24.0, 5.0)
+    macFillRoundRectTd(cg, fh, float(bNextX), float(sy + 6), 24.0, 24.0, 5.0)
     macFillRoundRectTd(cg, fh, float(bClsX), float(sy + 6), 24.0, 24.0, 5.0)
     macSetHexStroke(cg, bcol, 1.0)
     macCgSetLineWidth(cg, 1.0)
-    macStrokeRoundRectTd(cg, fh, float(bPrevX), float(sy + 6), 22.0, 24.0, 5.0)
-    macStrokeRoundRectTd(cg, fh, float(bNextX), float(sy + 6), 22.0, 24.0, 5.0)
+    macStrokeRoundRectTd(cg, fh, float(bPrevX), float(sy + 6), 24.0, 24.0, 5.0)
+    macStrokeRoundRectTd(cg, fh, float(bNextX), float(sy + 6), 24.0, 24.0, 5.0)
     macStrokeRoundRectTd(cg, fh, float(bClsX), float(sy + 6), 24.0, 24.0, 5.0)
-    macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, "↑", float(bPrevX + 7), float(sy + 11), ctx.uiSmAscent, t.textPrimary)
-    macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, "↓", float(bNextX + 7), float(sy + 11), ctx.uiSmAscent, t.textPrimary)
-    macDrawRemixIconTd(cg, fh, "close", float(bClsX + 5), float(sy + 11), 14.0, t.textPrimary)
+    macDrawRemixIconCentered(cg, fh, "chevron-up", float(bPrevX) + 12.0, float(sy) + 18.0, 15.0, t.textPrimary)
+    macDrawRemixIconCentered(cg, fh, "chevron-down", float(bNextX) + 12.0, float(sy) + 18.0, 15.0, t.textPrimary)
+    macDrawRemixIconCentered(cg, fh, "close", float(bClsX) + 12.0, float(sy) + 18.0, 15.0, t.textPrimary)
 }
 
 func macDrawAgentSplit(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, t: TermTheme, bcol: int) -> nil {
     ah = macActiveAgentHeight(win, ctx.app)
     if ah <= 0 { return }
     w = win.winW
-    ay = win.winH - ah
+    sh = macStatusBarHeight(ctx.app)
+    ay = win.winH - sh - ah
 
     # Full-width bottom split surface
     macSetHexFill(cg, t.bgSubtle, 1.0)
@@ -914,7 +1187,7 @@ func macDrawAgentSplit(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, t: T
     # Header bar (34px, 1px bottom hairline)
     hdrH = 34
     macDrawLineTd(cg, fh, 0.0, float(ay + hdrH) + 0.5, float(w), float(ay + hdrH) + 0.5, bcol, 1.0)
-    macDrawRemixIconTd(cg, fh, "sparkling", 14.0, float(ay + 10), 14.0, t.textPrimary)
+    macDrawRemixIconCentered(cg, fh, "sparkling", 21.0, float(ay + 17), 14.0, t.textPrimary)
     macDrawTextTd(ctx, cg, fh, ctx.fontUiBold, "Agent", 34.0, float(ay + 11), ctx.uiAscent, t.textPrimary)
 
     # Model badge (1px bordered pill)
@@ -932,17 +1205,17 @@ func macDrawAgentSplit(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, t: T
     gX = 82.0 + mW + 8.0
     macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, "Guardrail Active · Bottom Split", gX, float(ay + 11), ctx.uiSmAscent, t.textSecondary)
 
-    # Right header actions: Clear, Close (×)
+    # Right header actions: Clear, Close (Remix Icon centered in 22x22 square button)
     macSetHexFill(cg, t.bgElevated, 1.0)
-    macFillRoundRectTd(cg, fh, float(w - 92), float(ay + 6), 50.0, 22.0, 5.0)
+    macFillRoundRectTd(cg, fh, float(w - 90), float(ay + 6), 50.0, 22.0, 5.0)
     macSetHexStroke(cg, bcol, 1.0)
     macCgSetLineWidth(cg, 1.0)
-    macStrokeRoundRectTd(cg, fh, float(w - 92), float(ay + 6), 50.0, 22.0, 5.0)
-    macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, "Clear", float(w - 80), float(ay + 11), ctx.uiSmAscent, t.textSecondary)
+    macStrokeRoundRectTd(cg, fh, float(w - 90), float(ay + 6), 50.0, 22.0, 5.0)
+    macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, "Clear", float(w - 78), float(ay + 11), ctx.uiSmAscent, t.textSecondary)
 
-    macFillRoundRectTd(cg, fh, float(w - 34), float(ay + 6), 24.0, 22.0, 5.0)
-    macStrokeRoundRectTd(cg, fh, float(w - 34), float(ay + 6), 24.0, 22.0, 5.0)
-    macDrawRemixIconTd(cg, fh, "close", float(w - 29), float(ay + 10), 14.0, t.textPrimary)
+    macFillRoundRectTd(cg, fh, float(w - 32), float(ay + 6), 22.0, 22.0, 5.0)
+    macStrokeRoundRectTd(cg, fh, float(w - 32), float(ay + 6), 22.0, 22.0, 5.0)
+    macDrawRemixIconCentered(cg, fh, "close", float(w - 21), float(ay + 17), 15.0, t.textPrimary)
 
     # Spacious transcript area
     inBarH = 38
@@ -970,8 +1243,8 @@ func macDrawAgentSplit(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, t: T
     }
     macCgRestore(cg)
 
-    # Full-width prompt input bar (38px, 1px top hairline)
-    inY = win.winH - inBarH
+    # Full-width prompt input bar (38px, 1px top hairline, sits above bottom status bar)
+    inY = ay + ah - inBarH
     macSetHexFill(cg, t.termBg, 1.0)
     macFillRectTd(cg, fh, 0.0, float(inY), float(w), float(inBarH))
     macDrawLineTd(cg, fh, 0.0, float(inY) + 0.5, float(w), float(inY) + 0.5, bcol, 1.0)
@@ -1022,14 +1295,14 @@ func macDrawSettingsWindow(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, 
     macStrokeRoundRectTd(cg, fh, float(mx), float(my), float(mw), float(mh), 10.0)
 
     # Top titlebar (42px, 1px bottom divider)
-    macDrawRemixIconTd(cg, fh, "settings", float(mx + 16), float(my + 14), 14.0, t.textPrimary)
+    macDrawRemixIconCentered(cg, fh, "settings", float(mx + 22), float(my + 21), 15.0, t.textPrimary)
     macDrawTextTd(ctx, cg, fh, ctx.fontUiBold, "Settings", float(mx + 38), float(my + 14), ctx.uiAscent, t.textPrimary)
     macSetHexFill(cg, t.bgElevated, 1.0)
-    macFillRoundRectTd(cg, fh, float(mx + mw - 38), float(my + 9), 26.0, 24.0, 6.0)
+    macFillRoundRectTd(cg, fh, float(mx + mw - 36), float(my + 9), 24.0, 24.0, 6.0)
     macSetHexStroke(cg, bcol, 1.0)
     macCgSetLineWidth(cg, 1.0)
-    macStrokeRoundRectTd(cg, fh, float(mx + mw - 38), float(my + 9), 26.0, 24.0, 6.0)
-    macDrawRemixIconTd(cg, fh, "close", float(mx + mw - 32), float(my + 14), 14.0, t.textPrimary)
+    macStrokeRoundRectTd(cg, fh, float(mx + mw - 36), float(my + 9), 24.0, 24.0, 6.0)
+    macDrawRemixIconCentered(cg, fh, "close", float(mx + mw - 24), float(my + 21), 15.0, t.textPrimary)
     macDrawLineTd(cg, fh, float(mx + 1), float(my + 42) + 0.5, float(mx + mw - 1), float(my + 42) + 0.5, bcol, 1.0)
 
     # Left tab sidebar (148px, 1px right divider)
@@ -1196,25 +1469,26 @@ func macDrawSettingsWindow(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, 
         # Layout Tab
         macDrawTextTd(ctx, cg, fh, ctx.fontUiBold, "Layout & Shell Control", float(cx), float(cy), ctx.uiAscent, t.textPrimary)
         macDrawSliderNumRow(ctx, cg, fh, t, bcol, cx, cy + 28, cw, "Agent Bottom Split Height", win.agentSplitHeight, 150, 420, "px", 6, win)
+        macDrawToggleRow(ctx, cg, fh, t, bcol, cx, cy + 94, cw, "Bottom Telemetry Status Bar (CPU / MEM / BAT / Agent)", ctx.app.showStatusBar)
 
         # Shortcuts & Shell CLI card (1px border)
-        sy = cy + 100
+        sy = cy + 132
         macSetHexFill(cg, t.bgElevated, 1.0)
-        macFillRoundRectTd(cg, fh, float(cx), float(sy), float(cw), 184.0, 6.0)
+        macFillRoundRectTd(cg, fh, float(cx), float(sy), float(cw), 172.0, 6.0)
         macSetHexStroke(cg, bcol, 1.0)
         macCgSetLineWidth(cg, 1.0)
-        macStrokeRoundRectTd(cg, fh, float(cx), float(sy), float(cw), 184.0, 6.0)
+        macStrokeRoundRectTd(cg, fh, float(cx), float(sy), float(cw), 172.0, 6.0)
         lines = [
             "Cmd+D / Cmd+Shift+D     Split Right / Split Down (No toolbar H/V)",
             "Cmd+F                   Search bar with caret & close button",
             "Cmd+Shift+A             Toggle full-width bottom Agent split",
             "Cmd+,                   Open / Close Settings window",
             "upterm color theme <id> Switch live theme from shell",
-            "upterm font size <px>   Change live font size from shell",
+            "upterm pref statusbar   Toggle bottom telemetry status bar",
             "upterm layout split v   Split pane dynamically from shell"
         ]
         for li in range(len(lines)) {
-            macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, lines[li], float(cx + 12), float(sy + 14 + li * 23), ctx.uiSmAscent, t.textSecondary)
+            macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, lines[li], float(cx + 12), float(sy + 12 + li * 22), ctx.uiSmAscent, t.textSecondary)
         }
     } else {
         # Agent Tab
@@ -1278,7 +1552,8 @@ func macLayoutWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
     topY = 40
     paneW = max(240, win.winW)
     agentH = macActiveAgentHeight(win, ctx.app)
-    botH = win.winH - topY - agentH
+    statusH = macStatusBarHeight(ctx.app)
+    botH = win.winH - topY - agentH - statusH
     if botH < 80 { botH = 80 }
     tb.layout(0, topY, paneW, botH)
     pad = clamp(ctx.app.paddingPx, 4, 28)
@@ -1344,28 +1619,39 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
         macFillRoundRectTd(cg, fh, float(tx), 6.0, float(tw), 34.0, 6.0)
         if isAct {
             macFillRectTd(cg, fh, float(tx), 32.0, float(tw), 8.0)
-            macSetHexStroke(cg, bcol, 1.0)
+            topStroke = bcol
+            if win.dragTabActive && i == win.dragTabIdx { topStroke = t.textPrimary }
+            macSetHexStroke(cg, topStroke, 1.0)
             macCgSetLineWidth(cg, 1.0)
-            macDrawLineTd(cg, fh, float(tx) + 0.5, 6.5, float(tx + tw) - 0.5, 6.5, bcol, 1.0)
+            macDrawLineTd(cg, fh, float(tx) + 0.5, 6.5, float(tx + tw) - 0.5, 6.5, topStroke, 1.0)
+            if win.dragTabActive && i == win.dragTabIdx {
+                macStrokeRoundRectTd(cg, fh, float(tx) + 0.5, 6.5, float(tw) - 1.0, 32.5, 6.0)
+            }
         }
         lblCol = t.textSecondary
         if isAct { lblCol = t.textPrimary }
         ttl = tbItem.title
         if len(ttl) > 16 { ttl = ttl.readN(0, 15).toStr() + "…" }
-        macDrawTextTd(ctx, cg, fh, ctx.fontUi, ttl, float(tx + 12), 14.0, ctx.uiAscent, lblCol)
+        macDrawTextTd(ctx, cg, fh, ctx.fontUi, ttl, float(tx + 12), 16.0, ctx.uiAscent, lblCol)
+        # Remix Icon close button optically centered in a 20x20 hover pill (vertical center y=23.0)
+        clsCx = float(tx + tw - 15)
+        clsCy = 23.0
         clsCol = t.textSecondary
-        if win.hoverZone == 2000 + i { clsCol = t.textPrimary }
-        macDrawRemixIconTd(cg, fh, "close", float(tx + tw - 21), 15.0, 12.0, clsCol)
+        if win.hoverZone == 2000 + i {
+            macSetHexFill(cg, t.bgActive, 1.0)
+            macFillRoundRectTd(cg, fh, clsCx - 10.0, clsCy - 10.0, 20.0, 20.0, 5.0)
+            clsCol = t.textPrimary
+        }
+        macDrawRemixIconCentered(cg, fh, "close", clsCx, clsCy, 15.0, clsCol)
         tx += tw + 4
     }
 
-    # New tab (+) button
+    # New tab (+) button — Remix Icon "add" optically centered
     if win.hoverZone == 1 {
         macSetHexFill(cg, t.bgElevated, 1.0)
         macFillRoundRectTd(cg, fh, float(tx), 8.0, 26.0, 24.0, 5.0)
     }
-    macDrawLineTd(cg, fh, float(tx + 8), 20.0, float(tx + 18), 20.0, t.textPrimary, 1.0)
-    macDrawLineTd(cg, fh, float(tx + 13), 15.0, float(tx + 13), 25.0, t.textPrimary, 1.0)
+    macDrawRemixIconCentered(cg, fh, "add", float(tx) + 13.0, 20.0, 15.0, t.textPrimary)
 
     # Right toolbar buttons: Agent Bottom Split toggle + Settings Window (NO H/V split buttons; splits use Cmd+D / Cmd+Shift+D)
     btnXAgent = w - 72
@@ -1379,7 +1665,7 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
     }
     agIcCol = t.textSecondary
     if win.agentSplitOpen || win.hoverZone == 6 { agIcCol = t.textPrimary }
-    macDrawRemixIconTd(cg, fh, "sparkling", float(btnXAgent + 7), 13.0, 14.0, agIcCol)
+    macDrawRemixIconCentered(cg, fh, "sparkling", float(btnXAgent) + 14.0, 20.0, 15.0, agIcCol)
 
     if win.settingsOpen || win.hoverZone == 3 {
         macSetHexFill(cg, t.bgElevated, 1.0)
@@ -1390,7 +1676,7 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
     }
     setIcCol = t.textSecondary
     if win.settingsOpen || win.hoverZone == 3 { setIcCol = t.textPrimary }
-    macDrawRemixIconTd(cg, fh, "settings", float(btnXSet + 7), 13.0, 14.0, setIcCol)
+    macDrawRemixIconCentered(cg, fh, "settings", float(btnXSet) + 14.0, 20.0, 15.0, setIcCol)
 
     # Terminal panes
     tOpt = win.activeTabObj()
@@ -1665,8 +1951,11 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
         }
     }
 
-    # Full-width Bottom Split Agent View
+    # Full-width Bottom Split Agent View (above bottom status bar)
     macDrawAgentSplit(ctx, win, cg, fh, t, bcol)
+
+    # Bottom Real-Time Telemetry Status Bar (CPU sparkline, MEM range, BAT gauge, Agent activity)
+    macDrawStatusBar(ctx, win, cg, fh, t, bcol)
 
     # Floating Search Bar (Cmd+F) with visible 1px cursor & Close button
     if win.searchOpen {
@@ -2249,6 +2538,10 @@ func macHandleMouseDown(ctx: MacGuiCtx, win: TermWindow, nsWin: Ptr, ev: Ptr, mx
             idx = z - 1000
             if idx >= 0 && idx < len(win.tabs) {
                 win.activeTab = idx
+                win.dragTabIdx = idx
+                win.dragTabStartX = mx
+                win.dragTabCurX = mx
+                win.dragTabActive = false
                 macLayoutWindow(ctx, win)
                 win.paintPending = true
             }
@@ -2452,6 +2745,10 @@ func macHandleMouseDown(ctx: MacGuiCtx, win: TermWindow, nsWin: Ptr, ev: Ptr, mx
                     macApplySliderAtX(ctx, win, 6, mx, cx, trackW)
                     macLayoutWindow(ctx, win)
                 }
+            } else if my >= cy + 92 && my <= cy + 122 && mx >= cx && mx <= cx + cw {
+                ctx.app.showStatusBar = !ctx.app.showStatusBar
+                ctx.app.persistPrefs()
+                macLayoutWindow(ctx, win)
             }
         } else {
             if mx >= cx && mx <= cx + cw && my >= cy + 46 && my <= cy + 78 {
@@ -2498,15 +2795,32 @@ func macHandleMouseDown(ctx: MacGuiCtx, win: TermWindow, nsWin: Ptr, ev: Ptr, mx
         }
     }
 
+    # Bottom Status Bar click (AGENT telemetry pill toggles Full-Width Bottom Agent Split)
+    sh = macStatusBarHeight(ctx.app)
+    if sh > 0 && my >= win.winH - sh {
+        agX = win.winW - 10 - 112
+        if mx >= agX && mx <= win.winW - 10 {
+            win.agentSplitOpen = !win.agentSplitOpen
+            ctx.app.agentHudOpen = win.agentSplitOpen
+            win.agentFocused = win.agentSplitOpen
+            if win.agentSplitOpen && len(win.agentMessages) == 0 {
+                ctx.app.submitAgentPrompt(win, "")
+            }
+            macLayoutWindow(ctx, win)
+            win.paintPending = true
+        }
+        return false
+    }
+
     # Full-width Bottom Split Agent View clicks (divider resize, Clear, Close ×, Send, Focus)
     ah = macActiveAgentHeight(win, ctx.app)
     if ah > 0 {
-        ay = win.winH - ah
+        ay = win.winH - sh - ah
         if my >= ay - 4 && my <= ay + 6 {
             win.agentSplitResizing = true
             return false
         }
-        if my >= ay {
+        if my >= ay && my < win.winH - sh {
             if my <= ay + 34 {
                 if mx >= win.winW - 36 && mx <= win.winW - 8 {
                     win.agentSplitOpen = false
@@ -2522,7 +2836,7 @@ func macHandleMouseDown(ctx: MacGuiCtx, win: TermWindow, nsWin: Ptr, ev: Ptr, mx
                     return false
                 }
             }
-            inY = win.winH - 38
+            inY = ay + ah - 38
             if my >= inY && mx >= win.winW - 74 && mx <= win.winW - 12 {
                 q = win.agentInput.buf.trim()
                 win.agentInput.clear()
@@ -2688,21 +3002,57 @@ func macRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
                 }
             } else if evType == 1 {
                 # NSEventTypeLeftMouseDown
+                inNativeChrome = false
                 if macInvokeGetPoint(ev, "locationInWindow", ptBuf.ptr()) {
                     mx = int(ptBuf.readF64(0) + 0.5)
                     my = win.winH - int(ptBuf.readF64(8) + 0.5)
-                    if macHandleMouseDown(ctx, win, nsWin, ev, mx, my) {
-                        running = false
-                        break
+                    # Only traffic lights (left 76px of titlebar) and 5px window resize edges belong to AppKit chrome.
+                    # Never forward tab/toolbar/terminal clicks to NSWindow sendEvent: or AppKit drags the window on tab drag!
+                    inNativeChrome = (my < 40 && mx < 76) || mx <= 5 || mx >= win.winW - 5 || my >= win.winH - 5
+                    win.nativeChromeDrag = inNativeChrome
+                    if !inNativeChrome {
+                        if macMsgBool0(nsWin, macSel("isKeyWindow")) == 0 {
+                            macMsgVoid1(nsWin, macSel("makeKeyAndOrderFront:"), c.null())
+                        }
+                        if macHandleMouseDown(ctx, win, nsWin, ev, mx, my) {
+                            running = false
+                            break
+                        }
                     }
                 }
-                macMsgVoid1(nsApp, macSel("sendEvent:"), ev)
+                if inNativeChrome {
+                    macMsgVoid1(nsApp, macSel("sendEvent:"), ev)
+                }
             } else if evType == 6 {
                 # NSEventTypeLeftMouseDragged
-                if macInvokeGetPoint(ev, "locationInWindow", ptBuf.ptr()) {
+                if win.nativeChromeDrag {
+                    macMsgVoid1(nsApp, macSel("sendEvent:"), ev)
+                } else if macInvokeGetPoint(ev, "locationInWindow", ptBuf.ptr()) {
                     mx = int(ptBuf.readF64(0) + 0.5)
                     my = win.winH - int(ptBuf.readF64(8) + 0.5)
-                    if win.settingsOpen && win.settingsDragSlider > 0 {
+                    if win.dragTabIdx >= 0 && win.dragTabIdx < len(win.tabs) {
+                        win.dragTabCurX = mx
+                        if !win.dragTabActive && (mx - win.dragTabStartX > 6 || win.dragTabStartX - mx > 6) {
+                            win.dragTabActive = true
+                            win.paintPending = true
+                        }
+                        if win.dragTabActive {
+                            visTabs = len(win.tabs)
+                            tw = 168
+                            avail = win.winW - 200
+                            if visTabs > 0 && visTabs * tw > avail {
+                                tw = avail / visTabs
+                                if tw < 96 { tw = 96 }
+                            }
+                            target = computeTabDropIndex(visTabs, 76, tw, tw + 4, mx)
+                            if target != win.dragTabIdx {
+                                if ctx.app.moveTabInWindow(win, win.dragTabIdx, target) {
+                                    win.dragTabIdx = target
+                                    win.paintPending = true
+                                }
+                            }
+                        }
+                    } else if win.settingsOpen && win.settingsDragSlider > 0 {
                         sb = macSettingsBounds(win)
                         cx = sb[0] + 148 + 22
                         cw = sb[2] - 148 - 44
@@ -2711,7 +3061,8 @@ func macRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
                         macLayoutWindow(ctx, win)
                         win.paintPending = true
                     } else if win.agentSplitResizing {
-                        newH = clamp(win.winH - my, 150, max(160, win.winH - 180))
+                        sh = macStatusBarHeight(ctx.app)
+                        newH = clamp(win.winH - sh - my, 150, max(160, win.winH - sh - 180))
                         win.agentSplitHeight = newH
                         macLayoutWindow(ctx, win)
                         win.paintPending = true
@@ -2730,9 +3081,15 @@ func macRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
                         }
                     }
                 }
-                macMsgVoid1(nsApp, macSel("sendEvent:"), ev)
             } else if evType == 2 {
                 # NSEventTypeLeftMouseUp
+                wasNative = win.nativeChromeDrag
+                win.nativeChromeDrag = false
+                if win.dragTabActive {
+                    win.dragTabActive = false
+                    win.paintPending = true
+                }
+                win.dragTabIdx = -1
                 win.settingsDragSlider = 0
                 win.agentSplitResizing = false
                 po = win.activePaneObj()
@@ -2740,13 +3097,19 @@ func macRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
                     p = expect(po, "pane")
                     p.selDragging = false
                 }
-                macMsgVoid1(nsApp, macSel("sendEvent:"), ev)
+                if wasNative {
+                    macMsgVoid1(nsApp, macSel("sendEvent:"), ev)
+                }
             } else if evType == 5 {
                 # NSEventTypeMouseMoved
                 if macInvokeGetPoint(ev, "locationInWindow", ptBuf.ptr()) {
                     mx = int(ptBuf.readF64(0) + 0.5)
                     my = win.winH - int(ptBuf.readF64(8) + 0.5)
                     nz = macHitTitlebarZone(win, mx, my)
+                    sh = macStatusBarHeight(ctx.app)
+                    if sh > 0 && my >= win.winH - sh && mx >= win.winW - 122 && mx <= win.winW - 10 {
+                        nz = 50
+                    }
                     if nz != win.hoverZone {
                         win.hoverZone = nz
                         win.paintPending = true
@@ -2783,9 +3146,12 @@ func macRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
             running = false
         }
 
-        # Drain PTY output
+        # Drain PTY output & sample live system telemetry (CPU/MEM/BAT/Agent)
         ptyDirty = macDrainAllPtys(ctx, win)
         if ptyDirty { win.paintPending = true }
+        if ctx.app.showStatusBar && macSampleTelemetry(ctx, win) {
+            win.paintPending = true
+        }
 
         # Render frame to CoreGraphics bitmap and composite via CALayer
         if running && win.paintPending {
@@ -2903,6 +3269,18 @@ func macSmokeTest(app: TermAppState) -> int {
     app.runSearch(win)
     win.agentSplitOpen = true
     app.submitAgentPrompt(win, "inspect workspace")
+    _ = macSampleTelemetry(ctx, win)
+    app.telemetry.pushCpuSample(24)
+    app.telemetry.pushCpuSample(38)
+    app.telemetry.pushMemSample(58)
+    app.telemetry.setBattery(true, 88, true)
+    # Verify tab drag-to-reorder helper
+    app.createTabInWindow(win, app.defaultShell, 100, 30, false)
+    if len(win.tabs) < 2 || !app.moveTabInWindow(win, 0, 1) {
+        app.shutdownAll()
+        ctx.cleanup()
+        return -10
+    }
     macLayoutWindow(ctx, win)
     macPaintWindow(ctx, win)
     win.settingsOpen = true

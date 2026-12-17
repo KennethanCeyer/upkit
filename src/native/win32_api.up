@@ -510,6 +510,66 @@ func wReadFileSync(h: Ptr, buf: Ptr, toRead: uint32, got: Ptr, ovl: Ptr) -> int3
 @c.extern(lib = "kernel32.dll", sym = "Sleep")
 func wSleepMs(ms: uint32) -> nil
 
+@c.extern(lib = "kernel32.dll", sym = "GetSystemTimes")
+func wGetSystemTimes(idleTime: Ptr, kernelTime: Ptr, userTime: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "GlobalMemoryStatusEx")
+func wGlobalMemoryStatusEx(buf: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "GetSystemPowerStatus")
+func wGetSystemPowerStatus(buf: Ptr) -> int32
+
+# Returns [activeTicks, totalTicks] scaled down to avoid overflow, or empty list on failure
+func wSampleCpuTicks() -> List<int> {
+    out = List<int>()
+    idleB = c.alloc(8)
+    kernB = c.alloc(8)
+    userB = c.alloc(8)
+    if wGetSystemTimes(idleB.ptr(), kernB.ptr(), userB.ptr()) == 0 { return out }
+    idle = int(idleB.readU64(0) / 10000)
+    kern = int(kernB.readU64(0) / 10000)
+    user = int(userB.readU64(0) / 10000)
+    total = kern + user
+    active = total - idle
+    if active < 0 { active = 0 }
+    if total > 0 {
+        out.push(active)
+        out.push(total)
+    }
+    return out
+}
+
+func wSampleMemPct() -> int {
+    # MEMORYSTATUSEX is 64 bytes: dwLength at 0 (u32), dwMemoryLoad at 4 (u32)
+    buf = c.alloc(64)
+    buf.writeU32(0, 64)
+    if wGlobalMemoryStatusEx(buf.ptr()) == 0 { return -1 }
+    pct = int(buf.readU32(4))
+    if pct < 0 { pct = 0 }
+    if pct > 100 { pct = 100 }
+    return pct
+}
+
+# Returns [present(0/1), pct(0..100), charging(0/1)]
+func wSampleBattery() -> List<int> {
+    out = [0, 100, 1]
+    # SYSTEM_POWER_STATUS is 12 bytes: [0]=ACLineStatus, [1]=BatteryFlag, [2]=BatteryLifePercent
+    buf = c.alloc(16)
+    if wGetSystemPowerStatus(buf.ptr()) == 0 { return out }
+    ac = int(buf.readU8(0))
+    flag = int(buf.readU8(1))
+    pct = int(buf.readU8(2))
+    # flag 128 = no system battery, pct 255 = unknown
+    if (flag & 128) != 0 || pct == 255 {
+        return [0, 100, 1]
+    }
+    if pct < 0 { pct = 0 }
+    if pct > 100 { pct = 100 }
+    chg = 0
+    if ac == 1 || (flag & 8) != 0 { chg = 1 }
+    return [1, pct, chg]
+}
+
 func rgbToCref(rgb: int) -> int {
     r = (rgb >> 16) & 255
     g = (rgb >> 8) & 255

@@ -514,3 +514,81 @@ func macLoadBitmapImage(filePath: str) -> MacBitmapImage? {
     out.nsRep = rep
     return out
 }
+
+# === Lightweight Native System Telemetry (Mach + sysctl, zero subprocesses) ===
+
+@c.extern(lib = "/usr/lib/libSystem.B.dylib", sym = "mach_host_self")
+func macHostSelf() -> uint32
+
+@c.extern(lib = "/usr/lib/libSystem.B.dylib", sym = "host_statistics")
+func macHostStatistics(host: uint32, flavor: int32, info: Ptr, count: Ptr) -> int32
+
+@c.extern(lib = "/usr/lib/libSystem.B.dylib", sym = "host_statistics64")
+func macHostStatistics64(host: uint32, flavor: int32, info: Ptr, count: Ptr) -> int32
+
+@c.extern(lib = "/usr/lib/libSystem.B.dylib", sym = "sysctlbyname")
+func macSysctlByName(name: str, oldp: Ptr, oldlenp: Ptr, newp: Ptr, newlen: uint64) -> int32
+
+# Returns [activeTicks, totalTicks] or empty list on failure
+func macSampleCpuTicks() -> List<int> {
+    out = List<int>()
+    host = macHostSelf()
+    info = c.alloc(32)
+    cnt = c.alloc(8)
+    # HOST_CPU_LOAD_INFO = 3, HOST_CPU_LOAD_INFO_COUNT = 4
+    cnt.writeU32(0, 4)
+    rc = macHostStatistics(host, 3, info.ptr(), cnt.ptr())
+    if rc != 0 { return out }
+    userT = int(info.readU32(0))
+    sysT = int(info.readU32(4))
+    idleT = int(info.readU32(8))
+    niceT = int(info.readU32(12))
+    active = userT + sysT + niceT
+    total = active + idleT
+    if total > 0 {
+        out.push(active)
+        out.push(total)
+    }
+    return out
+}
+
+# Returns memory utilization percentage [0..100], or -1 on failure
+func macSampleMemPct() -> int {
+    memSz = c.alloc(8)
+    memLen = c.alloc(8)
+    memLen.writeU64(0, 8)
+    if macSysctlByName("hw.memsize", memSz.ptr(), memLen.ptr(), c.null(), 0) != 0 {
+        return -1
+    }
+    totalBytes = int(memSz.readU64(0))
+    if totalBytes <= 0 { return -1 }
+
+    pgSz = c.alloc(8)
+    pgLen = c.alloc(8)
+    pgLen.writeU64(0, 4)
+    pageSize = 16384
+    if macSysctlByName("hw.pagesize", pgSz.ptr(), pgLen.ptr(), c.null(), 0) == 0 {
+        ps = int(pgSz.readU32(0))
+        if ps >= 4096 && ps <= 65536 { pageSize = ps }
+    }
+
+    host = macHostSelf()
+    # vm_statistics64 is 38 natural_t (152 bytes); allocate 256 bytes for safety
+    vm = c.alloc(256)
+    cnt = c.alloc(8)
+    # HOST_VM_INFO64 = 4, HOST_VM_INFO64_COUNT = 38
+    cnt.writeU32(0, 38)
+    if macHostStatistics64(host, 4, vm.ptr(), cnt.ptr()) != 0 {
+        return -1
+    }
+    # Offsets in vm_statistics64: active=4, wire=12, compressor_page_count=136 (natural_t = uint32)
+    activePg = int(vm.readU32(4))
+    wirePg = int(vm.readU32(12))
+    compPg = int(vm.readU32(136))
+    usedBytes = (activePg + wirePg + compPg) * pageSize
+    pct = (usedBytes * 100) / totalBytes
+    if pct < 0 { pct = 0 }
+    if pct > 100 { pct = 100 }
+    return pct
+}
+

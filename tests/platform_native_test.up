@@ -341,6 +341,11 @@ test "native window icon, system tray lifecycle, app host config, and desktop wo
     assertEq(host.appSetPrefs(100, 10, "bar", true, 10000), 0)
     assertEq(host.appGetCursorStyle(), "bar")
     assertTrue(host.appGetCursorBlink())
+    assertTrue(host.appGetShowStatusBar())
+    assertEq(host.appSetShowStatusBar(false), 0)
+    assertFalse(host.appGetShowStatusBar())
+    assertEq(host.appSetShowStatusBar(true), 0)
+    assertTrue(host.appGetShowStatusBar())
     if platformCurrentOs() != "macos" {
         assertEq(host.appSmokeTest(), 0)
     }

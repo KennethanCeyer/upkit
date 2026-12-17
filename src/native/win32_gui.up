@@ -6,14 +6,14 @@ import file
 import path
 import time
 import winCountErrorDialogs, winCountProcsByName, winDetachConsoleIfGui from native.pty_native
-import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, detectCodeRefOnRow, saveClipboardRgbaToTempPng, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle from native.term_state
+import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, computeTabDropIndex, detectCodeRefOnRow, saveClipboardRgbaToTempPng, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle from native.term_state
 import tokenizeCodeLine, syntaxColor from native.syntax
 import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo from native.media_preview
 import decodeRemixIcon from native.remix_icons
 import ideGenerateSamplePng from native.ide_viewers
 import IdeDockState, IdeDockScene, ideHandleClick, ideHandleKey, ideHandleScroll, ideCreateDemoWorkspace, ideAuditDesignCompliance from native.ide_dock
 import buildIdeDockScene from native.ide_scene_render
-import WinPoint, WinRect, WinSize, WinWndClassExW, WinMsg, WinPaintStruct, WinMargins, WinTextMetricW, WinBitmapInfoHeader, WinTrackMouseEvent, WinGdiplusStartupInput, WinCompositionForm, rgbToCref, rgbToArgb, wGetModuleHandleW, wGlobalAlloc, wGlobalLock, wGlobalUnlock, wGlobalFree, wRegisterClassExW, wCreateWindowExW, wDestroyWindow, wShowWindow, wUpdateWindow, wSetWindowPos, wGetClientRect, wGetWindowRect, wScreenToClient, wInvalidateRect, wBeginPaint, wEndPaint, wGetDC, wReleaseDC, wDefWindowProcW, wGetMessageW, wPeekMessageW, wTranslateMessage, wDispatchMessageW, wPostMessageW, wSendMessageW, wPostQuitMessage, wSetTimer, wKillTimer, wLoadCursorW, wSetCapture, wReleaseCapture, wTrackMouseEvent, wGetKeyState, wIsZoomed, wGetSystemMetrics, wSetWindowLongPtrW, wGetWindowLongPtrW, wFillRect, wDrawTextW, wOpenClipboard, wCloseClipboard, wEmptyClipboard, wGetClipboardData, wSetClipboardData, wIsClipboardFormatAvailable, wSetProcessDpiAware, wCreateCompatibleDC, wDeleteDC, wCreateCompatibleBitmap, wCreateDIBSection, wSelectObject, wDeleteObject, wGetStockObject, wCreateSolidBrush, wCreatePen, wMoveToEx, wLineTo, wRectangle, wRoundRect, wCreateRoundRectRgn, wSelectClipRgn, wSaveDC, wRestoreDC, wIntersectClipRect, wSetPolyFillMode, wPolyPolygon, wBitBlt, wStretchBlt, wSetStretchBltMode, wSetBkMode, wSetTextColor, wTextOutW, wCreateFontW, wGetTextMetricsW, wGetTextExtentPoint32W, wGetDIBits, wDwmExtendFrame, wDwmSetWinAttr, wImmGetContext, wImmReleaseContext, wImmGetCompStrW, wImmSetCompWin, wGdipStartup, wGdipBitmapFromFile, wGdipCreateHBmp, wGdipImageWidth, wGdipImageHeight, wGdipDisposeImage, wGdipCreateFromHDC, wGdipDeleteGraphics, wGdipSetSmoothingMode, wGdipCreatePen1, wGdipSetPenLineCap, wGdipDeletePen, wGdipCreateSolidFill, wGdipDeleteBrush, wGdipDrawLine, wGdipDrawRect, wGdipFillRect, wGdipDrawEllipse, wGdipFillEllipse, wShellExecuteW, wDragAcceptFiles, wDragQueryFileW, wDragFinish, wSetDCBrushColor, wSetDCPenColor, wGetDpiForWindow, wGetForegroundWindow, wIsIconic, wReadFileSync, wSleepMs from native.win32_api
+import WinPoint, WinRect, WinSize, WinWndClassExW, WinMsg, WinPaintStruct, WinMargins, WinTextMetricW, WinBitmapInfoHeader, WinTrackMouseEvent, WinGdiplusStartupInput, WinCompositionForm, rgbToCref, rgbToArgb, wGetModuleHandleW, wGlobalAlloc, wGlobalLock, wGlobalUnlock, wGlobalFree, wRegisterClassExW, wCreateWindowExW, wDestroyWindow, wShowWindow, wUpdateWindow, wSetWindowPos, wGetClientRect, wGetWindowRect, wScreenToClient, wInvalidateRect, wBeginPaint, wEndPaint, wGetDC, wReleaseDC, wDefWindowProcW, wGetMessageW, wPeekMessageW, wTranslateMessage, wDispatchMessageW, wPostMessageW, wSendMessageW, wPostQuitMessage, wSetTimer, wKillTimer, wLoadCursorW, wSetCapture, wReleaseCapture, wTrackMouseEvent, wGetKeyState, wIsZoomed, wGetSystemMetrics, wSetWindowLongPtrW, wGetWindowLongPtrW, wFillRect, wDrawTextW, wOpenClipboard, wCloseClipboard, wEmptyClipboard, wGetClipboardData, wSetClipboardData, wIsClipboardFormatAvailable, wSetProcessDpiAware, wCreateCompatibleDC, wDeleteDC, wCreateCompatibleBitmap, wCreateDIBSection, wSelectObject, wDeleteObject, wGetStockObject, wCreateSolidBrush, wCreatePen, wMoveToEx, wLineTo, wRectangle, wRoundRect, wCreateRoundRectRgn, wSelectClipRgn, wSaveDC, wRestoreDC, wIntersectClipRect, wSetPolyFillMode, wPolyPolygon, wBitBlt, wStretchBlt, wSetStretchBltMode, wSetBkMode, wSetTextColor, wTextOutW, wCreateFontW, wGetTextMetricsW, wGetTextExtentPoint32W, wGetDIBits, wDwmExtendFrame, wDwmSetWinAttr, wImmGetContext, wImmReleaseContext, wImmGetCompStrW, wImmSetCompWin, wGdipStartup, wGdipBitmapFromFile, wGdipCreateHBmp, wGdipImageWidth, wGdipImageHeight, wGdipDisposeImage, wGdipCreateFromHDC, wGdipDeleteGraphics, wGdipSetSmoothingMode, wGdipCreatePen1, wGdipSetPenLineCap, wGdipDeletePen, wGdipCreateSolidFill, wGdipDeleteBrush, wGdipDrawLine, wGdipDrawRect, wGdipFillRect, wGdipDrawEllipse, wGdipFillEllipse, wShellExecuteW, wDragAcceptFiles, wDragQueryFileW, wDragFinish, wSetDCBrushColor, wSetDCPenColor, wGetDpiForWindow, wGetForegroundWindow, wIsIconic, wReadFileSync, wSleepMs, wSampleCpuTicks, wSampleMemPct, wSampleBattery from native.win32_api
 
 # === GDI+ Image LRU Cache (16 slots, theme-aware alpha backdrop) ===
 
@@ -242,6 +242,218 @@ func wGdipBrushMake(rgb: int, alpha: int) -> Ptr {
     bBox.zero()
     if wGdipCreateSolidFill(rgbToArgb(rgb, alpha), bBox.ptr()) != 0 { return c.null() }
     return bBox.ptr().readPtr(0)
+}
+
+func wDrawRemixIconCentered(hdc: Ptr, name: str, cx: float, cy: float, sz: float, rgb: int) -> nil {
+    subs = decodeRemixIcon(name)
+    if len(subs) == 0 { return }
+    totPts = 0
+    for s in range(len(subs)) { totPts += len(subs[s].xs) }
+    if totPts < 3 { return }
+    ox = cx - sz * 0.5
+    oy = cy - sz * 0.5
+    ptsBuf = c.alloc(totPts * 8)
+    cntBuf = c.alloc(len(subs) * 4)
+    pi = 0
+    for s in range(len(subs)) {
+        sp = subs[s]
+        cntBuf.writeI32(s * 4, len(sp.xs))
+        for p in range(len(sp.xs)) {
+            px = int(ox + (sp.xs[p] / 24.0) * sz + 0.5)
+            py = int(oy + (sp.ys[p] / 24.0) * sz + 0.5)
+            ptsBuf.writeI32(pi * 8, px)
+            ptsBuf.writeI32(pi * 8 + 4, py)
+            pi += 1
+        }
+    }
+    dcBrush = wGetStockObject(18)
+    nullPen = wGetStockObject(8)
+    oldB = wSelectObject(hdc, dcBrush)
+    oldP = wSelectObject(hdc, nullPen)
+    wSetDCBrushColor(hdc, rgbToCref(rgb))
+    wSetPolyFillMode(hdc, 1)
+    wPolyPolygon(hdc, ptsBuf.ptr(), cntBuf.ptr(), len(subs))
+    wSelectObject(hdc, oldP)
+    wSelectObject(hdc, oldB)
+}
+
+func wStatusBarHeight(app: TermAppState) -> int {
+    if app.showStatusBar { return 26 }
+    return 0
+}
+
+func wSampleTelemetry(ctx: WinGuiCtx, win: TermWindow) -> bool {
+    nowMs = time.nowMs()
+    tel = ctx.app.telemetry
+    if !tel.shouldSample(nowMs) { return false }
+    tel.lastSampleMs = nowMs
+    ticks = wSampleCpuTicks()
+    if len(ticks) == 2 { tel.updateCpuFromTicks(ticks[0], ticks[1]) }
+    mp = wSampleMemPct()
+    if mp >= 0 { tel.pushMemSample(mp) }
+    bat = wSampleBattery()
+    if len(bat) == 3 { tel.setBattery(bat[0] == 1, bat[1], bat[2] == 1) }
+    isBlocked = ctx.app.agentHudTitle.contains("Blocked")
+    tel.syncAgentState(win.agentSplitOpen || ctx.app.agentHudOpen, ctx.app.agentStreaming, isBlocked)
+    return true
+}
+
+func wDrawStatusBar(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
+    sh = wStatusBarHeight(ctx.app)
+    if sh <= 0 { return }
+    t = ctx.app.curTheme()
+    w = win.winW
+    sy = win.winH - sh
+    midY = float(sy) + float(sh) * 0.5
+    bcol = 0x27272A
+    if !t.isDark { bcol = 0xE4E4E7 }
+
+    wFillBox(hdc, 0, sy, w, sh, t.bgSubtle)
+    wDrawLine(hdc, 0, sy, w, sy, bcol, 1)
+
+    tel = ctx.app.telemetry
+    okCol = 0x22C55E
+    warnCol = 0xF59E0B
+    critCol = 0xEF4444
+    if !t.isDark {
+        okCol = 0x16A34A
+        warnCol = 0xD97706
+        critCol = 0xDC2626
+    }
+
+    rx = w - 10
+    # 1. AGENT pill + 8-bar mini spark
+    agLbl = tel.agentStatus
+    if agLbl == "" { agLbl = "READY" }
+    agW = 112
+    agX = rx - agW
+    agBg = t.bgSubtle
+    if win.agentSplitOpen || win.hoverZone == 50 { agBg = t.bgElevated }
+    wFillRoundBox(hdc, agX, sy + 3, agW, 20, 4, agBg)
+    wDrawRoundBorder(hdc, agX, sy + 3, agW, 20, 4, bcol)
+    agCol = t.textPrimary
+    if agLbl == "GUARD" { agCol = critCol }
+    else if agLbl == "ACTIVE" || agLbl == "BUSY" { agCol = okCol }
+    wDrawRemixIconCentered(hdc, "sparkling", float(agX + 12), midY, 12.0, agCol)
+    wDrawTextClipped(hdc, ctx.fontUiSm, agLbl, agX + 22, sy + 3, 56, 20, agCol, 34852)
+    abX = agX + agW - 28
+    nAb = len(tel.agentActivity)
+    for bi in range(min(8, nAb)) {
+        v = clamp(tel.agentActivity[nAb - min(8, nAb) + bi], 8, 100)
+        bh = max(2, int(float(v) * 0.12))
+        barCol = t.textSecondary
+        if win.agentSplitOpen || bi == min(8, nAb) - 1 { barCol = agCol }
+        wFillBox(hdc, abX + bi * 3, sy + 19 - bh, 2, bh, barCol)
+    }
+    rx = agX - 10
+    wDrawLine(hdc, rx, sy + 6, rx, sy + 20, bcol, 1)
+    rx -= 10
+
+    # 2. BAT range gauge
+    batLbl = "AC"
+    if tel.batPresent { batLbl = str(tel.batPct) + "%" }
+    batW = 90
+    batX = rx - batW
+    if batX > 220 {
+        batCol = okCol
+        if tel.batPresent && !tel.batCharging {
+            if tel.batPct <= 12 { batCol = critCol }
+            else if tel.batPct <= 25 { batCol = warnCol }
+            else { batCol = t.textPrimary }
+        }
+        batIcon = "battery"
+        if tel.batCharging { batIcon = "battery-charge" }
+        wDrawRemixIconCentered(hdc, batIcon, float(batX + 7), midY, 12.0, batCol)
+        wDrawTextClipped(hdc, ctx.fontUiSm, batLbl, batX + 17, sy + 3, 40, 20, t.textPrimary, 34852)
+        gx = batX + batW - 32
+        gy = sy + 8
+        wFillRoundBox(hdc, gx, gy, 26, 10, 2, t.bgCanvas)
+        wDrawRoundBorder(hdc, gx, gy, 26, 10, 2, bcol)
+        wFillBox(hdc, gx + 27, gy + 3, 2, 4, t.textSecondary)
+        fw = max(2, (22 * clamp(tel.batPct, 0, 100)) / 100)
+        wFillBox(hdc, gx + 2, gy + 2, fw, 6, batCol)
+        rx = batX - 10
+        wDrawLine(hdc, rx, sy + 6, rx, sy + 20, bcol, 1)
+        rx -= 10
+    }
+
+    # 3. MEM range mini-chart
+    memLbl = "MEM " + str(tel.memPct) + "%"
+    memW = 122
+    memX = rx - memW
+    if memX > 180 {
+        memCol = okCol
+        if tel.memPct >= 90 { memCol = critCol }
+        else if tel.memPct >= 75 { memCol = warnCol }
+        wDrawRemixIconCentered(hdc, "ram", float(memX + 7), midY, 12.0, t.textSecondary)
+        wDrawTextClipped(hdc, ctx.fontUiSm, memLbl, memX + 17, sy + 3, 62, 20, t.textPrimary, 34852)
+        rgX = memX + memW - 40
+        rgY = sy + 8
+        wFillRoundBox(hdc, rgX, rgY, 38, 10, 2, t.bgCanvas)
+        wDrawRoundBorder(hdc, rgX, rgY, 38, 10, 2, bcol)
+        loPct = tel.memMinPct
+        hiPct = tel.memMaxPct
+        if loPct > hiPct { loPct = tel.memPct; hiPct = tel.memPct }
+        rx1 = rgX + 2 + (34 * clamp(hiPct, 0, 100)) / 100
+        curW = max(1, (34 * clamp(tel.memPct, 0, 100)) / 100)
+        wFillBox(hdc, rgX + 2, rgY + 3, curW, 4, memCol)
+        wDrawLine(hdc, rx1, rgY + 1, rx1, rgY + 9, t.textPrimary, 1)
+        rx = memX - 10
+        wDrawLine(hdc, rx, sy + 6, rx, sy + 20, bcol, 1)
+        rx -= 10
+    }
+
+    # 4. CPU live sparkline
+    cpuLbl = "CPU " + str(tel.cpuPct) + "%"
+    cpuW = 122
+    cpuX = rx - cpuW
+    if cpuX > 140 {
+        cpuCol = okCol
+        if tel.cpuPct >= 90 { cpuCol = critCol }
+        else if tel.cpuPct >= 70 { cpuCol = warnCol }
+        wDrawRemixIconCentered(hdc, "cpu", float(cpuX + 7), midY, 12.0, t.textSecondary)
+        wDrawTextClipped(hdc, ctx.fontUiSm, cpuLbl, cpuX + 17, sy + 3, 60, 20, t.textPrimary, 34852)
+        spX = cpuX + cpuW - 42
+        spY = sy + 6
+        spW = 40
+        spH = 14
+        wFillRoundBox(hdc, spX, spY, spW, spH, 2, t.bgCanvas)
+        wDrawRoundBorder(hdc, spX, spY, spW, spH, 2, bcol)
+        ns = len(tel.cpuHistory)
+        if ns >= 2 {
+            baseY = spY + spH - 2
+            plotH = spH - 4
+            for si in range(1, ns) {
+                x0 = spX + 2 + ((si - 1) * (spW - 4)) / (ns - 1)
+                y0 = baseY - (clamp(tel.cpuHistory[si - 1], 0, 100) * plotH) / 100
+                x1 = spX + 2 + (si * (spW - 4)) / (ns - 1)
+                y1 = baseY - (clamp(tel.cpuHistory[si], 0, 100) * plotH) / 100
+                wDrawLine(hdc, x0, y0, x1, y1, cpuCol, 1)
+            }
+        }
+        rx = cpuX - 12
+    }
+
+    # Left cluster
+    lx = 12
+    if lx + 80 < rx {
+        wDrawRemixIconCentered(hdc, "terminal", float(lx + 6), midY, 12.0, t.textSecondary)
+        lx += 16
+        tabLbl = "shell"
+        gridLbl = ""
+        tOpt = win.activeTabObj()
+        if !isNil(tOpt) {
+            tb = expect(tOpt, "tab")
+            if tb.title != "" { tabLbl = tb.title }
+            po = tb.activePaneObj()
+            if !isNil(po) {
+                p = expect(po, "pane")
+                gridLbl = str(p.vt.cols) + "x" + str(p.vt.rows)
+            }
+        }
+        if len(tabLbl) > 20 { tabLbl = tabLbl.readN(0, 19).toStr() + "..." }
+        wDrawTextClipped(hdc, ctx.fontUiSm, tabLbl + "  |  " + gridLbl + "  |  " + t.id, lx, sy + 3, max(40, rx - lx - 6), 20, t.textSecondary, 34852)
+    }
 }
 
 func wVecCloseX(g: Ptr, cx: float, cy: float, half: float, rgb: int, thick: float) -> nil {
@@ -734,10 +946,11 @@ func winLayoutWindow(ctx: WinGuiCtx, win: TermWindow) -> nil {
     if isNil(t) { return }
     tb = expect(t, "tab")
     topY = 40
-    botH = win.winH - topY
+    statusH = wStatusBarHeight(ctx.app)
+    botH = win.winH - topY - statusH
     if win.histOpen { botH -= 210 }
     if win.agentSplitOpen || ctx.app.agentHudOpen {
-        botH -= clamp(win.agentSplitHeight, 150, max(160, win.winH - 180))
+        botH -= clamp(win.agentSplitHeight, 150, max(160, win.winH - statusH - 180))
     }
     if botH < 80 { botH = 80 }
     tb.layout(0, topY, win.winW, botH)
@@ -792,7 +1005,7 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         bg = t.bgSubtle
         if isAct { bg = t.termBg } else if isHov { bg = t.bgElevated }
         wFillBox(hdc, tx, 6, tw, 34, bg)
-        if isAct { wFillBox(hdc, tx, 6, tw, 2, t.textPrimary) }
+        if isAct { wFillBox(hdc, tx, 6, tw, 1, t.textPrimary) }
         fg = t.textSecondary
         if isAct { fg = t.textPrimary }
         # Crisp vector shell icon inside tab
@@ -801,50 +1014,49 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         if win.altHeld && i < 9 { lbl = "[" + str(i + 1) + "] " + lbl }
         # DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX = 0x8824 = 34852
         wDrawTextClipped(hdc, ctx.fontUi, lbl, tx + 29, 6, tw - 54, 34, fg, 34852)
-        # Perfectly symmetric vector close 'x' button with subtle circular hover pill
-        xCx = float(tx + tw - 14)
+        # Remix Icon close button optically centered in 20x20 hover pill
+        xCx = float(tx + tw - 15)
         xCy = 23.0
         xFg = t.textSecondary
         if win.hoverZone == 2000 + i {
-            wVecCircleFill(gdip, xCx, xCy, 8.5, t.bgElevated, 255)
+            wFillRoundBox(hdc, tx + tw - 25, 13, 20, 20, 5, t.bgElevated)
             xFg = t.textPrimary
         }
-        wVecCloseX(gdip, xCx, xCy, 3.2, xFg, 1.25)
+        wDrawRemixIconCentered(hdc, "close", xCx, xCy, 15.0, xFg)
         tx += tw + 4
     }
 
-    # '+' button and shell icon dropdown button
+    # '+' button and shell icon dropdown button (Remix Icon aligned)
     plusBg = t.bgSubtle
     if win.hoverZone == 1 { plusBg = t.bgElevated }
-    wFillBox(hdc, tx, 8, 28, 26, plusBg)
-    wVecPlus(gdip, float(tx) + 14.0, 21.0, 4.5, t.textPrimary, 1.35)
+    wFillRoundBox(hdc, tx, 8, 28, 26, 5, plusBg)
+    wDrawRemixIconCentered(hdc, "add", float(tx) + 14.0, 21.0, 15.0, t.textPrimary)
 
     shBg = t.bgSubtle
     if win.hoverZone == 2 || win.shellMenuOpen { shBg = t.bgElevated }
-    wFillBox(hdc, tx + 30, 8, 38, 26, shBg)
+    wFillRoundBox(hdc, tx + 30, 8, 38, 26, 5, shBg)
     shIk = 0
     if ctx.app.defaultShell >= 0 && ctx.app.defaultShell < len(ctx.app.shells) {
         shIk = ctx.app.shells[ctx.app.defaultShell].iconKind
     }
     wVecShellIcon(gdip, float(tx + 36), 14.0, 14.0, shIk, t.textPrimary)
-    wVecChevronDown(gdip, float(tx + 59), 21.0, t.textSecondary)
+    wDrawRemixIconCentered(hdc, "chevron-down", float(tx + 59), 21.0, 14.0, t.textSecondary)
 
-    # '...' settings button & min/max/close caption controls (exact sub-pixel symmetry)
+    # Settings button & min/max/close caption controls (Remix Icon aligned)
     dotBg = t.bgSubtle
     if win.hoverZone == 3 || win.settingsOpen { dotBg = t.bgElevated }
-    wFillBox(hdc, w - 172, 8, 30, 26, dotBg)
-    wVecDots(gdip, float(w - 157), 21.0, t.textSecondary)
+    wFillRoundBox(hdc, w - 172, 8, 30, 26, 5, dotBg)
+    wDrawRemixIconCentered(hdc, "settings", float(w - 157), 21.0, 15.0, t.textSecondary)
 
     minBg = t.bgSubtle
     if win.hoverZone == 7 { minBg = t.bgElevated }
     wFillBox(hdc, w - 138, 0, 46, 39, minBg)
-    wVecMinimize(gdip, float(w - 115), 19.0, t.textPrimary)
+    wDrawRemixIconCentered(hdc, "subtract", float(w - 115), 19.0, 14.0, t.textPrimary)
 
     maxBg = t.bgSubtle
     if win.hoverZone == 8 { maxBg = t.bgElevated }
     wFillBox(hdc, w - 92, 0, 46, 39, maxBg)
-    isMaxWin = !win.handle.isNull() && wIsZoomed(win.handle) != 0
-    wVecMaximize(gdip, float(w - 69), 19.0, isMaxWin, t.textPrimary)
+    wDrawRemixIconCentered(hdc, "checkbox-blank", float(w - 69), 19.0, 13.0, t.textPrimary)
 
     clsBg = t.bgSubtle
     clsFg = t.textPrimary
@@ -853,7 +1065,7 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         clsFg = 0xFFFFFF
     }
     wFillBox(hdc, w - 46, 0, 46, 39, clsBg)
-    wVecCloseX(gdip, float(w - 23), 19.0, 4.5, clsFg, 1.3)
+    wDrawRemixIconCentered(hdc, "close", float(w - 23), 19.0, 16.0, clsFg)
     if !gdip.isNull() { wGdipDeleteGraphics(gdip) }
 
     # 3. Render active tab panes
@@ -1556,7 +1768,7 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         wDrawTextClipped(hdc, ctx.fontUiSm, cntLbl, sx + sw - 98, sy + 4, 62, 28, t.textSecondary, 37)
         wFillRoundBox(hdc, sx + sw - 32, sy + 6, 24, 24, 5, t.bgElevated)
         wDrawRoundBorder(hdc, sx + sw - 32, sy + 6, 24, 24, 5, bcolS)
-        wDrawTextClipped(hdc, ctx.fontUiSm, "x", sx + sw - 32, sy + 6, 24, 24, t.textPrimary, 37)
+        wDrawRemixIconCentered(hdc, "close", float(sx + sw - 20), float(sy + 18), 15.0, t.textPrimary)
     }
 
     # 7. Full-width bottom command history search (Ctrl+Shift+F)
@@ -1670,20 +1882,25 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         wDrawLine(hdc, 1, 41, 1, h - 2, 0x3B82F6, 1)
         wDrawLine(hdc, w - 2, 41, w - 2, h - 2, 0x3B82F6, 1)
     }
+    statusH = wStatusBarHeight(ctx.app)
     if win.agentSplitOpen || ctx.app.agentHudOpen {
-        ah = clamp(win.agentSplitHeight, 150, max(160, h - 180))
-        ay = h - ah
+        ah = clamp(win.agentSplitHeight, 150, max(160, h - statusH - 180))
+        ay = h - statusH - ah
         bcolA = 0x3F3F46
         if !t.isDark { bcolA = 0xD4D4D8 }
         wFillBox(hdc, 0, ay, w, ah, t.bgSubtle)
         wDrawLine(hdc, 0, ay, w, ay, bcolA, 1)
         wDrawLine(hdc, 0, ay + 34, w, ay + 34, bcolA, 1)
-        wDrawTextClipped(hdc, ctx.fontUiSm, "Agent · " + ctx.app.agentModelId, 16, ay + 6, w - 64, 22, t.textPrimary, 34852)
-        wFillRoundBox(hdc, w - 34, ay + 6, 24, 22, 5, t.bgElevated)
-        wDrawRoundBorder(hdc, w - 34, ay + 6, 24, 22, 5, bcolA)
-        wDrawTextClipped(hdc, ctx.fontUiSm, "x", w - 34, ay + 6, 24, 22, t.textPrimary, 37)
+        wDrawRemixIconCentered(hdc, "sparkling", 20.0, float(ay + 17), 14.0, t.textPrimary)
+        wDrawTextClipped(hdc, ctx.fontUiSm, "Agent · " + ctx.app.agentModelId, 34, ay + 6, w - 80, 22, t.textPrimary, 34852)
+        wFillRoundBox(hdc, w - 32, ay + 6, 22, 22, 5, t.bgElevated)
+        wDrawRoundBorder(hdc, w - 32, ay + 6, 22, 22, 5, bcolA)
+        wDrawRemixIconCentered(hdc, "close", float(w - 21), float(ay + 17), 15.0, t.textPrimary)
         wDrawTextClipped(hdc, ctx.fontMono, ctx.app.agentHudText, 16, ay + 42, w - 32, ah - 50, t.textPrimary, 16)
     }
+
+    # Bottom Real-Time Telemetry Status Bar
+    wDrawStatusBar(ctx, win, hdc)
     if ctx.app.agentConsentOpen {
         mw = 560
         mh = 360
@@ -2185,6 +2402,14 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             return 0
         }
         if wp == 2 {
+            if ctx.app.showStatusBar && wSampleTelemetry(ctx, win) {
+                sr = WinRect()
+                sr.left = 0
+                sr.top = max(0, win.winH - wStatusBarHeight(ctx.app))
+                sr.right = win.winW
+                sr.bottom = win.winH
+                wInvalidateRect(hwnd, sr.cPtr(), 0)
+            }
             if len(ctx.app.suspended) > 0 {
                 ctx.app.sweepExpiredSuspended(time.nowMs())
                 if len(ctx.app.suspended) == 0 { wKillTimer(hwnd, 4) }
@@ -2222,8 +2447,35 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         my = (lp >> 16) & 65535
         win.hoverMouseX = mx
         win.hoverMouseY = my
+        if win.dragTabIdx >= 0 && win.dragTabIdx < len(win.tabs) && (wp & 1) != 0 {
+            win.dragTabCurX = mx
+            if !win.dragTabActive && (mx - win.dragTabStartX > 6 || win.dragTabStartX - mx > 6) {
+                win.dragTabActive = true
+            }
+            if win.dragTabActive {
+                visTabs = len(win.tabs)
+                tw = 168
+                avail = win.winW - 270
+                if visTabs > 0 && visTabs * tw > avail {
+                    tw = avail / visTabs
+                    if tw < 104 { tw = 104 }
+                }
+                target = computeTabDropIndex(visTabs, 12, tw, tw + 4, mx)
+                if target != win.dragTabIdx {
+                    if ctx.app.moveTabInWindow(win, win.dragTabIdx, target) {
+                        win.dragTabIdx = target
+                        wInvalidateRect(hwnd, c.null(), 0)
+                    }
+                }
+            }
+            return 0
+        }
         oldZ = win.hoverZone
         win.hoverZone = winHitTitlebarZone(win, mx, my)
+        shW = wStatusBarHeight(ctx.app)
+        if shW > 0 && my >= win.winH - shW && mx >= win.winW - 122 && mx <= win.winW - 10 {
+            win.hoverZone = 50
+        }
         oldPrev = win.hoverPreviewPath
         oldYt = win.hoverPreviewYtId
         oldUrl = win.hoverPreviewUrl
@@ -2399,10 +2651,17 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         return 0
     }
 
-    # WM_LBUTTONUP = 514 (Finish drag selection or send SGR mouse release)
+    # WM_LBUTTONUP = 514 (Finish tab drag, drag selection, or send SGR mouse release)
     if msg == 514 {
         mx = lp & 65535
         my = (lp >> 16) & 65535
+        if win.dragTabIdx >= 0 {
+            win.dragTabIdx = -1
+            win.dragTabActive = false
+            wReleaseCapture()
+            wInvalidateRect(hwnd, c.null(), 0)
+            return 0
+        }
         po = win.activePaneObj()
         if !isNil(po) {
             p = expect(po, "pane")
@@ -2527,9 +2786,28 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             return 0
         }
         if z >= 1000 && z < 1000 + len(win.tabs) {
-            win.activeTab = z - 1000
+            idx = z - 1000
+            win.activeTab = idx
+            win.dragTabIdx = idx
+            win.dragTabStartX = mx
+            win.dragTabCurX = mx
+            win.dragTabActive = false
+            wSetCapture(hwnd)
             winLayoutWindow(ctx, win)
             wInvalidateRect(hwnd, c.null(), 0)
+            return 0
+        }
+        shW = wStatusBarHeight(ctx.app)
+        if shW > 0 && my >= win.winH - shW {
+            if mx >= win.winW - 122 && mx <= win.winW - 10 {
+                win.agentSplitOpen = !win.agentSplitOpen
+                ctx.app.agentHudOpen = win.agentSplitOpen
+                if win.agentSplitOpen && len(win.agentMessages) == 0 {
+                    ctx.app.submitAgentPrompt(win, "")
+                }
+                winLayoutWindow(ctx, win)
+                wInvalidateRect(hwnd, c.null(), 0)
+            }
             return 0
         }
         if z >= 2000 && z < 2000 + len(win.tabs) {
