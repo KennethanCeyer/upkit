@@ -6,424 +6,1190 @@ const CHAPTERS = [
     {
         id: "chrome",
         num: "01",
-        tab: "Native Chrome",
-        side: "left",
-        title: "Real OS windows, zero browser engine.",
-        summary: "Compile directly to GTK3/Cairo, Win32/DWM, and AppKit with real OS titlebars, icons, and system tray.",
+        tab: "Native OS Chrome",
+        title: "Real OS chrome & pure-up layout solver.",
+        summary: "HeaderBar morphs natively across GTK3, Win32 DWM, and AppKit while the pure-up Flexbox, Grid, and SplitView constraint solver computes exact integer bounds in real time.",
+        badges: ["GTK3 / Win32 / AppKit", "SplitView Solver", "0.40 MB Binary"],
+        statA: { label: "Solver pass", val: "0.08 ms" },
+        statB: { label: "Peak RSS", val: "42.0 MB" },
         imgDark: "/images/sample_app_dark.png",
         imgLight: "/images/sample_app_light.png",
-        alt: "Native upkit Notes application window with OS HeaderBar",
-        callouts: [
-            {
-                id: "header",
-                wx: 0.56, wy: 0.08,
-                badge: "HeaderBar",
-                title: "Native OS Titlebar",
-                desc: "Uses real GTK3 HeaderBar, Win32 DWM, or AppKit chrome with native window controls."
-            },
-            {
-                id: "sidebar",
-                wx: 0.24, wy: 0.48,
-                badge: "SplitView",
-                title: "Pure-up Layout Solver",
-                desc: "Deterministic Flexbox, Grid, and recursive SplitView geometry written in pure up."
-            },
-            {
-                id: "status",
-                wx: 0.78, wy: 0.86,
-                badge: "0.40 MB",
-                title: "Single Native Binary",
-                desc: "405 KB stripped executable with 42 MB peak RSS and zero garbage collection pauses."
-            }
-        ]
+        alt: "Native upkit Notes application window with OS HeaderBar"
     },
     {
         id: "state",
         num: "02",
         tab: "Reactive State",
-        side: "right",
-        title: "Batched state and instant tree diffing.",
-        summary: "Group updates in StateStore, keep undo/redo snapshots in HistoryStack, and patch only changed nodes.",
+        title: "Batched updates and minimal UiNode diffing.",
+        summary: "Selecting files in the sidebar triggers beginBatch / commitBatch transactions, patching only mutated leaf nodes while recording bounded HistoryStack undo and redo snapshots.",
+        badges: ["StateStore", "uiDiffTrees", "HistoryStack"],
+        statA: { label: "Patched nodes", val: "3 / 10" },
+        statB: { label: "GC pauses", val: "0 ms" },
         imgDark: "/images/guide_sample_selected_dark.png",
         imgLight: "/images/guide_sample_selected_light.png",
-        alt: "upkit Notes application showing selected tray-config.up file",
-        callouts: [
-            {
-                id: "editor",
-                wx: 0.52, wy: 0.24,
-                badge: "HistoryStack",
-                title: "Bounded Undo & Redo",
-                desc: "Built-in snapshot history paired with deterministic lexical-scope memory cleanup."
-            },
-            {
-                id: "selection",
-                wx: 0.22, wy: 0.52,
-                badge: "StateStore",
-                title: "Batched Reactivity",
-                desc: "beginBatch / commitBatch notifies subscribed widgets once per state transaction."
-            },
-            {
-                id: "diff",
-                wx: 0.62, wy: 0.76,
-                badge: "uiDiffTrees",
-                title: "Minimal Node Patching",
-                desc: "Diffs declarative UiNode trees directly on native widgets with zero GC spikes."
-            }
-        ]
+        alt: "upkit reactive state and file selection tree"
     },
     {
-        id: "widgets",
+        id: "workspace",
         num: "03",
-        tab: "Widgets & Palette",
-        side: "left",
-        title: "Validated forms and fuzzy Ctrl+K palette.",
-        summary: "Ship accessible inputs, range sliders, Remix Icons, and keyboard-first quick action menus by default.",
+        tab: "Multi-Window Zoom",
+        title: "Multi-window overview and HeadlessDriver CI.",
+        summary: "Zoom out to inspect concurrent native surfaces side by side: the live Notes window, a validated Settings form window, and HeadlessDriver CI assertions with zero display server.",
+        badges: ["Multi-Window", "HeadlessDriver", "0 Leaks CI"],
+        statA: { label: "Active surfaces", val: "3 windows" },
+        statB: { label: "CI assertions", val: "14 / 14 pass" },
+        imgDark: "/images/sample_app_dark.png",
+        imgLight: "/images/sample_app_light.png",
+        alt: "upkit multi-window workspace and HeadlessDriver CI"
+    },
+    {
+        id: "palette",
+        num: "04",
+        tab: "Widgets & Mod+K",
+        title: "Validated forms and fuzzy Mod+K palette.",
+        summary: "Unfold a monochrome fuzzy command palette over validated native inputs with cross-platform normalized key chords, instant match scoring, and ARIA role queries.",
+        badges: ["Mod+K Palette", "Validators", "ARIA Roles"],
+        statA: { label: "Top match", val: "0.98 score" },
+        statB: { label: "Form state", val: "ok = true" },
         imgDark: "/images/guide_widgets_dark.png",
         imgLight: "/images/guide_widgets_light.png",
-        alt: "upkit validated settings form and Ctrl+K Quick Actions popup",
-        callouts: [
-            {
-                id: "palette",
-                wx: 0.72, wy: 0.28,
-                badge: "Mod+K",
-                title: "Fuzzy Command Palette",
-                desc: "uiCommandPalette ranks actions live with normalized cross-platform shortcuts."
-            },
-            {
-                id: "form",
-                wx: 0.36, wy: 0.46,
-                badge: "Validators",
-                title: "Built-In Form Validation",
-                desc: "validateRequired, validateLength, and validateRange verify inputs before commit."
-            },
-            {
-                id: "headless",
-                wx: 0.68, wy: 0.76,
-                badge: "ARIA + CI",
-                title: "HeadlessDriver Ready",
-                desc: "Query roles and simulate clicks or key chords in CI with no display server."
-            }
-        ]
-    },
-    {
-        id: "themes",
-        num: "04",
-        tab: "88 Themes",
-        side: "right",
-        title: "88 built-in palettes with live switching.",
-        summary: "Switch between Mono Dark, Mono Light, Tokyo Night, Dracula, and Nord or load external .colortheme files.",
-        imgDark: "/images/guide_themes_dark.png",
-        imgLight: "/images/guide_themes_light.png",
-        alt: "6 built-in upkit ThemeRegistry palettes",
-        callouts: [
-            {
-                id: "mono",
-                wx: 0.28, wy: 0.30,
-                badge: "ThemeRegistry",
-                title: "Light & Dark Defaults",
-                desc: "Ships mono-dark, mono-light, and 86 curated developer color palettes."
-            },
-            {
-                id: "colortheme",
-                wx: 0.58, wy: 0.44,
-                badge: ".colortheme",
-                title: "Live Import & Export",
-                desc: "Load plain-text .colortheme or JSON theme files at runtime with zero restart."
-            },
-            {
-                id: "audit",
-                wx: 0.44, wy: 0.74,
-                badge: "designAuditCss",
-                title: "Built-In Style Audit",
-                desc: "Verifies monochrome hierarchy, contrast tokens, and zero emojis automatically."
-            }
-        ]
+        alt: "upkit validated settings form and Mod+K command palette"
     },
     {
         id: "media",
         num: "05",
-        tab: "Inline Media",
-        side: "left",
-        title: "Native image cards, Lightbox, and audio.",
-        summary: "Render inline images with 25% to 400% Lightbox zoom, clipboard image payloads, and native audio controls.",
+        tab: "88 Themes & Media",
+        title: "88 live themes, Lightbox zoom, and audio.",
+        summary: "Sweep across 88 built-in palettes and .colortheme tokens while inspecting real 2x native captures with 25% to 400% Lightbox zoom and native audio waveform controls.",
+        badges: ["88 Themes", "25%-400% Zoom", "uiAudioPlayer"],
+        statA: { label: "Palettes", val: "88 built-in" },
+        statB: { label: "Lightbox", val: "25% - 400%" },
         imgDark: "/images/guide_media_dark.png",
         imgLight: "/images/guide_media_light.png",
-        alt: "upkit inline image card and native audio player controls",
-        callouts: [
-            {
-                id: "imgcard",
-                wx: 0.36, wy: 0.46,
-                badge: "uiImageView",
-                title: "Inline Image & Lightbox",
-                desc: "Pairs crisp inline previews with zoomable uiMediaLightbox (25% to 400%)."
-            },
-            {
-                id: "audio",
-                wx: 0.74, wy: 0.56,
-                badge: "uiAudioPlayer",
-                title: "Native Audio Controls",
-                desc: "Plays local audio assets cleanly inside flat monochrome widget trees."
-            },
-            {
-                id: "clipboard",
-                wx: 0.62, wy: 0.80,
-                badge: "Clipboard",
-                title: "Native Image Paste",
-                desc: "Reads OS clipboard image buffers directly without temporary files."
-            }
+        alt: "upkit 88 themes and inline media lightbox with native audio"
+    }
+]
+
+const CHROME_PLATFORMS = [
+    { id: "gtk3", label: "GTK3", subtitle: "HeaderBar · Cairo" },
+    { id: "win32", label: "Win32", subtitle: "DWM · Direct2D" },
+    { id: "appkit", label: "AppKit", subtitle: "NSWindow · Metal" }
+]
+
+const TREE_FILES = [
+    { name: "main.up", dir: "src/", size: "1.4 KB", lines: "48L", patched: ["TitleText", "FileTree", "CodeView"] },
+    { name: "tray-config.up", dir: "src/", size: "0.9 KB", lines: "31L", patched: ["TitleText", "FileTree", "CodeView"] },
+    { name: "layout.up", dir: "src/", size: "2.1 KB", lines: "74L", patched: ["TitleText", "FileTree", "CodeView"] },
+    { name: "theme-spec.up", dir: "theme/", size: "1.8 KB", lines: "62L", patched: ["TitleText", "FileTree", "CodeView"] }
+]
+
+const PALETTE_SCENARIOS = [
+    {
+        query: "the",
+        items: [
+            { title: "Switch Theme Palette", matchStart: 7, matchLen: 3, chord: "Mod+T", icon: "ri-palette-line", score: 0.98 },
+            { title: "Import .colortheme File", matchStart: 13, matchLen: 3, chord: "Mod+Shift+I", icon: "ri-file-code-line", score: 0.87 },
+            { title: "Audit Theme Contrast Tokens", matchStart: 6, matchLen: 3, chord: "Mod+Shift+A", icon: "ri-contrast-2-line", score: 0.74 }
+        ]
+    },
+    {
+        query: "spl",
+        items: [
+            { title: "Split Pane Vertically", matchStart: 0, matchLen: 3, chord: "Mod+\\", icon: "ri-layout-column-line", score: 0.99 },
+            { title: "Split Pane Horizontally", matchStart: 0, matchLen: 3, chord: "Mod+-", icon: "ri-layout-row-line", score: 0.91 },
+            { title: "Reset SplitView Ratio", matchStart: 6, matchLen: 3, chord: "Mod+0", icon: "ri-aspect-ratio-line", score: 0.78 }
+        ]
+    },
+    {
+        query: "hea",
+        items: [
+            { title: "Run HeadlessDriver CI Suite", matchStart: 4, matchLen: 3, chord: "Mod+Shift+T", icon: "ri-test-tube-line", score: 0.97 },
+            { title: "Toggle Native HeaderBar", matchStart: 14, matchLen: 3, chord: "Mod+H", icon: "ri-window-line", score: 0.85 },
+            { title: "Inspect Headless ARIA Tree", matchStart: 8, matchLen: 3, chord: "Mod+Shift+R", icon: "ri-node-tree", score: 0.72 }
         ]
     }
 ]
 
-const BANDS = [
-    { enterStart: 0.07, dwellStart: 0.15, dwellEnd: 0.24, exitEnd: 0.31, tx: -228, ry: 13.5 },
-    { enterStart: 0.24, dwellStart: 0.32, dwellEnd: 0.41, exitEnd: 0.48, tx: 228,  ry: -13.5 },
-    { enterStart: 0.41, dwellStart: 0.49, dwellEnd: 0.58, exitEnd: 0.65, tx: -228, ry: 13.5 },
-    { enterStart: 0.58, dwellStart: 0.66, dwellEnd: 0.74, exitEnd: 0.80, tx: 228,  ry: -13.5 },
-    { enterStart: 0.74, dwellStart: 0.81, dwellEnd: 0.88, exitEnd: 0.94, tx: -228, ry: 13.5 }
+const THEME_SWATCHES = [
+    { id: "mono-dark", name: "Mono Dark", bg: "#000000", fg: "#ffffff" },
+    { id: "mono-light", name: "Mono Light", bg: "#ffffff", fg: "#101216" },
+    { id: "tokyo-night", name: "Tokyo Night", bg: "#1a1b26", fg: "#c0caf5" },
+    { id: "dracula", name: "Dracula", bg: "#282a36", fg: "#f8f8f2" },
+    { id: "nord", name: "Nord", bg: "#2e3440", fg: "#eceff4" }
 ]
 
-const STAGE_W = 1120
-const STAGE_H = 540
-const WIN_W = 600
-const WIN_H = 380
-const PERSPECTIVE = 1600
+const ZOOM_PRESETS = [25, 100, 175, 250, 400]
 
-func clamp01(v) {
-    if v < 0 { return 0 }
-    if v > 1 { return 1 }
+func clamp(v, lo, hi) {
+    if v < lo { return lo }
+    if v > hi { return hi }
     return v
 }
 
-func smoothstep(a, b, x) {
-    const t = clamp01((x - a) / (b - a))
-    return t * t * (3 - 2 * t)
+func stepDampedProgress(current, target, dt, smoothing, maxSpeed) {
+    const delta = target - current
+    if Math.abs(delta) < 0.0005 {
+        return target
+    }
+    const rawStep = delta * (1 - Math.exp(-smoothing * dt))
+    const maxStep = maxSpeed * dt
+    const clampedStep = clamp(rawStep, -maxStep, maxStep)
+    return current + clampedStep
 }
 
-func easeOutQuart(t) {
-    const u = 1 - clamp01(t)
-    return 1 - u * u * u * u
+func px(v) {
+    return Math.round(v) + 0.5
 }
 
-func lerp(a, b, t) {
-    return a + (b - a) * t
+func drawRoundRect(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w * 0.5, h * 0.5)
+    ctx.beginPath()
+    ctx.moveTo(x + rad, y)
+    ctx.lineTo(x + w - rad, y)
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad)
+    ctx.lineTo(x + w, y + h - rad)
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h)
+    ctx.lineTo(x + rad, y + h)
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad)
+    ctx.lineTo(x, y + rad)
+    ctx.quadraticCurveTo(x, y, x + rad, y)
+    ctx.closePath()
 }
 
-func evaluateStage(p, reducedMotion) {
-    if reducedMotion {
-        const idx = Math.min(CHAPTERS.length - 1, Math.floor(p * CHAPTERS.length * 0.9999))
-        const isFinale = p >= 0.91
-        const weights = CHAPTERS.map((_, i) => (isFinale ? (i === 0 ? 1 : 0) : (i === idx ? 1 : 0)))
+func getCanvasPalette(isDark) {
+    if isDark {
         return {
-            tx: 0, ty: isFinale ? -48 : 0, tz: 0, rx: 0, ry: 0, sc: isFinale ? 0.80 : 1,
-            shadow: 0,
-            introAlpha: p < 0.08 ? 1 : 0,
-            finaleAlpha: isFinale ? 1 : 0,
-            settleRing: 0,
-            activeChapter: idx,
-            panelAlpha: isFinale ? 0 : 1,
-            panelSide: CHAPTERS[idx].side === "left" ? "right" : "left",
-            lineProgress: isFinale ? 0 : 1,
-            viewWeights: weights
+            bg: "#000000",
+            surface: "#0d0d0f",
+            elevated: "#161619",
+            active: "#232329",
+            ink: "#ffffff",
+            inkSoft: "rgba(255, 255, 255, 0.78)",
+            muted: "#a1a1aa",
+            dim: "#686873",
+            line: "#262626",
+            lineStrong: "#3f3f46",
+            gridDot: "rgba(255, 255, 255, 0.09)",
+            fillSoft: "rgba(255, 255, 255, 0.04)",
+            fillMed: "rgba(255, 255, 255, 0.10)",
+            fillHi: "rgba(255, 255, 255, 0.18)",
+            accent: "#ffffff",
+            accentInk: "#000000"
         }
     }
-
-    let tx = 0
-    let ty = 0
-    let tz = 0
-    let rx = 0
-    let ry = 0
-    let sc = 1
-    let shadow = 0
-    const viewWeights = [0, 0, 0, 0, 0]
-
-    if p < BANDS[0].enterStart {
-        viewWeights[0] = 1
-    } else if p < BANDS[0].dwellStart {
-        const t = smoothstep(BANDS[0].enterStart, BANDS[0].dwellStart, p)
-        tx = lerp(0, BANDS[0].tx, t)
-        ty = lerp(0, -4, t)
-        tz = lerp(0, 26, t)
-        rx = lerp(0, 2.8, t)
-        ry = lerp(0, BANDS[0].ry, t)
-        sc = lerp(1.0, 0.89, t)
-        shadow = Math.pow(t, 1.15)
-        viewWeights[0] = 1
-    } else if p < BANDS[4].dwellEnd {
-        let handled = false
-        for (let i = 0; i < BANDS.length; i = i + 1) {
-            const b = BANDS[i]
-            if p >= b.dwellStart && p <= b.dwellEnd {
-                const dt = clamp01((p - b.dwellStart) / (b.dwellEnd - b.dwellStart))
-                const micro = Math.sin(dt * Math.PI)
-                tx = b.tx
-                ty = -4 - micro * 3
-                tz = 26 + micro * 6
-                rx = 2.8 + micro * 0.5
-                ry = b.ry + (b.ry > 0 ? -0.8 : 0.8) * dt
-                sc = 0.89 + micro * 0.008
-                shadow = 1.0 + micro * 0.08
-                viewWeights[i] = 1
-                handled = true
-                break
-            }
-            if i < BANDS.length - 1 {
-                const next = BANDS[i + 1]
-                if p > b.dwellEnd && p < next.dwellStart {
-                    const t = smoothstep(b.dwellEnd, next.dwellStart, p)
-                    const arc = Math.sin(t * Math.PI)
-                    tx = lerp(b.tx, next.tx, t)
-                    ty = -4 - arc * 10
-                    tz = 26 + arc * 30
-                    rx = 2.8 + arc * 2.6
-                    ry = lerp(b.ry, next.ry, t)
-                    sc = 0.89 + arc * 0.025
-                    shadow = 1.0 + arc * 0.25
-                    // Pure cross-dissolve inside the window while gliding across stage
-                    const dissolve = smoothstep(0.14, 0.86, t)
-                    viewWeights[i] = 1 - dissolve
-                    viewWeights[i + 1] = dissolve
-                    handled = true
-                    break
-                }
-            }
-        }
-        if !handled {
-            viewWeights[4] = 1
-        }
-    } else {
-        // Finale: sweep cleanly back to dead-center flat with 0 shadow
-        const landT = clamp01((p - BANDS[4].dwellEnd) / (0.955 - BANDS[4].dwellEnd))
-        const ease = easeOutQuart(landT)
-        const arc = Math.sin(landT * Math.PI)
-        tx = lerp(BANDS[4].tx, 0, ease)
-        ty = lerp(-4, -84, ease) - arc * 10
-        tz = lerp(26, 0, ease) + arc * 18
-        rx = lerp(2.8, 0, ease)
-        ry = lerp(BANDS[4].ry, 0, ease)
-        sc = lerp(0.89, 0.72, ease)
-        shadow = Math.pow(1 - ease, 1.45)
-
-        const backToHero = smoothstep(0.08, 0.72, landT)
-        viewWeights[4] = 1 - backToHero
-        viewWeights[0] = backToHero
-    }
-
-    const introAlpha = 1 - smoothstep(0.035, 0.10, p)
-    const finaleAlpha = smoothstep(0.915, 0.975, p)
-    const settleRing = Math.sin(smoothstep(0.92, 0.985, p) * Math.PI)
-
-    // Determine active chapter and side-panel visibility
-    let activeChapter = 0
-    let panelAlpha = 0
-    let lineProgress = 0
-    for (let i = 0; i < BANDS.length; i = i + 1) {
-        const b = BANDS[i]
-        const winIn = smoothstep(b.enterStart + 0.035, b.dwellStart + 0.018, p)
-        const winOut = 1 - smoothstep(b.dwellEnd - 0.015, b.exitEnd - 0.025, p)
-        const alpha = winIn * winOut
-        if alpha > panelAlpha {
-            panelAlpha = alpha
-            activeChapter = i
-            const lIn = smoothstep(b.dwellStart - 0.015, b.dwellStart + 0.035, p)
-            const lOut = 1 - smoothstep(b.dwellEnd - 0.018, b.dwellEnd + 0.015, p)
-            lineProgress = lIn * lOut
-        }
-    }
-
-    const panelSide = CHAPTERS[activeChapter].side === "left" ? "right" : "left"
-
     return {
-        tx: tx,
-        ty: ty,
-        tz: tz,
-        rx: rx,
-        ry: ry,
-        sc: sc,
-        shadow: shadow,
-        introAlpha: introAlpha,
-        finaleAlpha: finaleAlpha,
-        settleRing: settleRing,
-        activeChapter: activeChapter,
-        panelAlpha: panelAlpha,
-        panelSide: panelSide,
-        lineProgress: lineProgress,
-        viewWeights: viewWeights
+        bg: "#ffffff",
+        surface: "#fafafa",
+        elevated: "#f2f2f5",
+        active: "#e6e6eb",
+        ink: "#101216",
+        inkSoft: "rgba(16, 18, 22, 0.78)",
+        muted: "#52525b",
+        dim: "#71717a",
+        line: "rgba(16, 18, 22, 0.12)",
+        lineStrong: "rgba(16, 18, 22, 0.30)",
+        gridDot: "rgba(16, 18, 22, 0.09)",
+        fillSoft: "rgba(16, 18, 22, 0.03)",
+        fillMed: "rgba(16, 18, 22, 0.075)",
+        fillHi: "rgba(16, 18, 22, 0.14)",
+        accent: "#101216",
+        accentInk: "#ffffff"
     }
 }
 
-func projectWindowPoint(wx, wy, st) {
-    const lx0 = (wx - 0.5) * WIN_W * st.sc
-    const ly0 = (wy - 0.5) * WIN_H * st.sc
-    const radY = (st.ry * Math.PI) / 180
-    const radX = (st.rx * Math.PI) / 180
-    const cy = Math.cos(radY)
-    const sy = Math.sin(radY)
-    const cx = Math.cos(radX)
-    const sx = Math.sin(radX)
-
-    const x1 = lx0 * cy
-    const z1 = -lx0 * sy
-    const y2 = ly0 * cx - z1 * sx
-    const z2 = ly0 * sx + z1 * cx + st.tz
-
-    const persp = PERSPECTIVE / Math.max(400, PERSPECTIVE - z2)
-    return {
-        x: STAGE_W * 0.5 + st.tx + x1 * persp,
-        y: STAGE_H * 0.5 + st.ty + y2 * persp
+func syncCanvasSize(canvas) {
+    if !canvas || typeof window === "undefined" { return null }
+    const rect = canvas.getBoundingClientRect()
+    const w = Math.max(1, Math.round(rect.width))
+    const h = Math.max(1, Math.round(rect.height))
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const targetW = Math.round(w * dpr)
+    const targetH = Math.round(h * dpr)
+    if canvas.width !== targetW || canvas.height !== targetH {
+        canvas.width = targetW
+        canvas.height = targetH
     }
+    const ctx = canvas.getContext("2d")
+    if !ctx { return null }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    return { ctx: ctx, w: w, h: h }
+}
+
+func drawDotGrid(ctx, w, h, step, color) {
+    ctx.fillStyle = color
+    for (let y = step; y < h; y = y + step) {
+        for (let x = step; x < w; x = x + step) {
+            ctx.fillRect(x, y, 1, 1)
+        }
+    }
+}
+
+func drawLayoutSolverCanvas(ctx, w, h, t, isDark, chromeOs, reducedMotion) {
+    const pal = getCanvasPalette(isDark)
+    ctx.clearRect(0, 0, w, h)
+    ctx.fillStyle = pal.bg
+    ctx.fillRect(0, 0, w, h)
+    drawDotGrid(ctx, w, h, 18, pal.gridDot)
+
+    const phase = reducedMotion ? 0.55 : t
+    const compact = w < 460
+    const padX = compact ? 12 : 20
+    const padTop = compact ? 28 : 34
+    const padBot = compact ? 24 : 30
+
+    // Top telemetry row
+    ctx.font = "600 " + (compact ? "9.5px" : "10.5px") + " 'Roboto Mono', monospace"
+    ctx.fillStyle = pal.muted
+    ctx.textBaseline = "middle"
+    ctx.textAlign = "left"
+    ctx.fillText("PURE-UP CONSTRAINT SOLVER · FLEXBOX / GRID / SPLITVIEW", padX, 16)
+
+    ctx.textAlign = "right"
+    ctx.fillStyle = pal.ink
+    const osTag = chromeOs === "win32" ? "WIN32 DWM" : (chromeOs === "appkit" ? "APPKIT" : "GTK3 CAIRO")
+    ctx.fillText(osTag + " · 0.08ms", w - padX, 16)
+
+    // Animated bounding viewport
+    const availW = Math.max(220, w - padX * 2)
+    const availH = Math.max(140, h - padTop - padBot)
+    const bw = Math.round(availW * (0.90 + 0.09 * Math.sin(phase * 0.85)))
+    const bh = Math.round(availH * (0.93 + 0.06 * Math.cos(phase * 0.65)))
+    const bx = Math.round(padX + (availW - bw) * 0.5)
+    const by = Math.round(padTop + (availH - bh) * 0.5)
+
+    // Outer container frame
+    drawRoundRect(ctx, px(bx), px(by), bw, bh, 6)
+    ctx.fillStyle = pal.surface
+    ctx.fill()
+    ctx.strokeStyle = pal.lineStrong
+    ctx.lineWidth = 1
+    ctx.stroke()
+
+    const innerPad = compact ? 7 : 10
+    const gap = compact ? 6 : 8
+    const ix = bx + innerPad
+    const iy = by + innerPad
+    const iw = bw - innerPad * 2
+    const ih = bh - innerPad * 2
+
+    // Left sidebar pane (Flex 0 0 animated split)
+    const ratio = 0.27 + 0.045 * Math.sin(phase * 1.15)
+    const sideW = Math.round(clamp(iw * ratio, compact ? 74 : 108, compact ? 112 : 164))
+    const rightX = ix + sideW + gap
+    const rightW = Math.max(80, iw - sideW - gap)
+
+    drawRoundRect(ctx, px(ix), px(iy), sideW, ih, 4)
+    ctx.fillStyle = pal.elevated
+    ctx.fill()
+    ctx.strokeStyle = pal.line
+    ctx.stroke()
+
+    ctx.textAlign = "left"
+    ctx.font = "600 9.5px 'Roboto Mono', monospace"
+    ctx.fillStyle = pal.ink
+    ctx.fillText("SPLIT.LEFT", ix + 8, iy + 14)
+    ctx.font = "500 9px 'Roboto Mono', monospace"
+    ctx.fillStyle = pal.dim
+    ctx.fillText(sideW + "x" + ih, ix + 8, iy + 27)
+
+    // Sidebar skeleton rows
+    const rowCount = Math.min(5, Math.max(2, Math.floor((ih - 44) / 22)))
+    for (let i = 0; i < rowCount; i = i + 1) {
+        const ry = iy + 40 + i * 21
+        const rw = Math.round((sideW - 16) * (i === 1 ? 0.92 : (0.58 + ((i * 19) % 30) / 100)))
+        drawRoundRect(ctx, ix + 8, ry, Math.max(24, rw), 11, 2)
+        ctx.fillStyle = i === 1 ? pal.fillHi : pal.fillMed
+        ctx.fill()
+    }
+
+    // Active splitter drag hairline
+    const splitX = px(ix + sideW + gap * 0.5)
+    ctx.beginPath()
+    ctx.moveTo(splitX, iy + 4)
+    ctx.lineTo(splitX, iy + ih - 4)
+    ctx.strokeStyle = pal.lineStrong
+    ctx.lineWidth = 1
+    ctx.stroke()
+    const gripY = iy + ih * 0.5
+    ctx.fillStyle = pal.ink
+    ctx.fillRect(splitX - 1.5, gripY - 12, 3, 24)
+
+    // Right side vertical split: Top (Editor + 2x2 Grid) & Bottom (Console)
+    const botH = Math.round(clamp(ih * 0.27, 42, 74))
+    const topH = Math.max(60, ih - botH - gap)
+    const botY = iy + topH + gap
+
+    const editorW = Math.round((rightW - gap) * 0.56)
+    const gridX = rightX + editorW + gap
+    const gridW = Math.max(60, rightW - editorW - gap)
+
+    // Editor flex:1 pane
+    drawRoundRect(ctx, px(rightX), px(iy), editorW, topH, 4)
+    ctx.fillStyle = pal.bg
+    ctx.fill()
+    ctx.strokeStyle = pal.line
+    ctx.stroke()
+
+    ctx.font = "600 9.5px 'Roboto Mono', monospace"
+    ctx.fillStyle = pal.ink
+    ctx.fillText("FLEX 1 · EDITOR", rightX + 8, iy + 14)
+    ctx.font = "500 9px 'Roboto Mono', monospace"
+    ctx.fillStyle = pal.dim
+    ctx.fillText(editorW + "x" + topH, rightX + 8, iy + 27)
+
+    const codeLines = Math.min(6, Math.max(2, Math.floor((topH - 42) / 16)))
+    for (let l = 0; l < codeLines; l = l + 1) {
+        const ly = iy + 40 + l * 15
+        const indent = (l === 1 || l === 2 || l === 4) ? 14 : 0
+        const lw = Math.round(Math.max(24, (editorW - 20 - indent) * (0.42 + ((l * 29) % 48) / 100)))
+        ctx.fillStyle = l === 2 ? pal.inkSoft : pal.fillMed
+        ctx.fillRect(rightX + 8 + indent, ly, lw, 5)
+    }
+
+    // 2x2 Grid solver pane
+    const cellGap = 5
+    const cw = Math.floor((gridW - cellGap) * 0.5)
+    const ch = Math.floor((topH - cellGap) * 0.5)
+    const activeCell = reducedMotion ? 0 : (Math.floor(phase * 0.9) % 4)
+    for (let r = 0; r < 2; r = r + 1) {
+        for (let c = 0; c < 2; c = c + 1) {
+            const idx = r * 2 + c
+            const cx = gridX + c * (cw + cellGap)
+            const cy = iy + r * (ch + cellGap)
+            drawRoundRect(ctx, px(cx), px(cy), cw, ch, 4)
+            ctx.fillStyle = idx === activeCell ? pal.fillHi : pal.elevated
+            ctx.fill()
+            ctx.strokeStyle = idx === activeCell ? pal.ink : pal.line
+            ctx.stroke()
+
+            ctx.font = "600 8.5px 'Roboto Mono', monospace"
+            ctx.fillStyle = idx === activeCell ? pal.ink : pal.muted
+            ctx.fillText("G" + (idx + 1), cx + 6, cy + 12)
+            if !compact && ch > 36 {
+                ctx.font = "500 8.5px 'Roboto Mono', monospace"
+                ctx.fillStyle = pal.dim
+                ctx.fillText(cw + "x" + ch, cx + 6, cy + ch - 10)
+            }
+        }
+    }
+
+    // Bottom split pane (Constraint equations)
+    drawRoundRect(ctx, px(rightX), px(botY), rightW, botH, 4)
+    ctx.fillStyle = pal.elevated
+    ctx.fill()
+    ctx.strokeStyle = pal.line
+    ctx.stroke()
+
+    ctx.font = "600 9.5px 'Roboto Mono', monospace"
+    ctx.fillStyle = pal.ink
+    ctx.fillText("SPLIT.BOTTOM · CONSTRAINTS", rightX + 8, botY + 14)
+    ctx.font = "500 9px 'Roboto Mono', monospace"
+    ctx.fillStyle = pal.muted
+    ctx.fillText("nodes: 9  dirty: 0  passes: 1  heap: 0 B", rightX + 8, botY + Math.min(botH - 11, 30))
+
+    // Dimension caliper line along bottom edge
+    const calY = by + bh + 12
+    ctx.beginPath()
+    ctx.moveTo(px(bx), px(calY))
+    ctx.lineTo(px(bx + bw), px(calY))
+    ctx.moveTo(px(bx), calY - 4)
+    ctx.lineTo(px(bx), calY + 4)
+    ctx.moveTo(px(bx + bw), calY - 4)
+    ctx.lineTo(px(bx + bw), calY + 4)
+    ctx.strokeStyle = pal.lineStrong
+    ctx.stroke()
+
+    const dimText = "viewport " + bw + " x " + bh + " px"
+    ctx.font = "500 9.5px 'Roboto Mono', monospace"
+    const tw = ctx.measureText(dimText).width + 12
+    ctx.fillStyle = pal.bg
+    ctx.fillRect(bx + bw * 0.5 - tw * 0.5, calY - 7, tw, 14)
+    ctx.fillStyle = pal.muted
+    ctx.textAlign = "center"
+    ctx.fillText(dimText, bx + bw * 0.5, calY)
+}
+
+func drawReactiveDiffCanvas(ctx, w, h, t, isDark, selectedFileIdx, diffPulseStart, reducedMotion) {
+    const pal = getCanvasPalette(isDark)
+    ctx.clearRect(0, 0, w, h)
+    ctx.fillStyle = pal.bg
+    ctx.fillRect(0, 0, w, h)
+    drawDotGrid(ctx, w, h, 18, pal.gridDot)
+
+    const compact = w < 380
+    const padX = compact ? 10 : 16
+    const file = TREE_FILES[selectedFileIdx] || TREE_FILES[0]
+    const pulseAge = reducedMotion ? 0.55 : Math.max(0, t - diffPulseStart)
+    const waveP = clamp(pulseAge / 0.72, 0, 1)
+    const patchGlow = reducedMotion ? 0.85 : clamp(1 - Math.max(0, pulseAge - 0.55) / 1.45, 0.25, 1)
+
+    // Header
+    ctx.font = "600 " + (compact ? "9px" : "10px") + " 'Roboto Mono', monospace"
+    ctx.textBaseline = "middle"
+    ctx.textAlign = "left"
+    ctx.fillStyle = pal.muted
+    ctx.fillText("UINODE DIFF · " + file.name, padX, 16)
+
+    ctx.textAlign = "right"
+    ctx.fillStyle = pal.ink
+    ctx.fillText("PATCH 3 / 10", w - padX, 16)
+
+    // Tree layout coordinates
+    const treeTop = 34
+    const treeBot = Math.round(h * 0.67)
+    const lvl0Y = treeTop + 14
+    const lvl1Y = Math.round(treeTop + (treeBot - treeTop) * 0.46)
+    const lvl2Y = treeBot - 16
+
+    const nodes = [
+        { id: "Window", x: w * 0.50, y: lvl0Y, dirty: true, parent: -1 },
+        { id: "HeaderBar", x: w * 0.21, y: lvl1Y, dirty: true, parent: 0 },
+        { id: "SplitView", x: w * 0.54, y: lvl1Y, dirty: true, parent: 0 },
+        { id: "StatusBar", x: w * 0.84, y: lvl1Y, dirty: false, parent: 0 },
+        { id: "TitleText", x: w * 0.13, y: lvl2Y, dirty: true, parent: 1 },
+        { id: "WinCtrls", x: w * 0.30, y: lvl2Y, dirty: false, parent: 1 },
+        { id: "FileTree", x: w * 0.47, y: lvl2Y, dirty: true, parent: 2 },
+        { id: "CodeView", x: w * 0.65, y: lvl2Y, dirty: true, parent: 2 },
+        { id: "RssBadge", x: w * 0.84, y: lvl2Y, dirty: false, parent: 3 }
+    ]
+
+    // Draw edges first
+    for (let i = 1; i < nodes.length; i = i + 1) {
+        const n = nodes[i]
+        const p = nodes[n.parent]
+        ctx.beginPath()
+        const midY = (p.y + n.y) * 0.5
+        ctx.moveTo(p.x, p.y + 11)
+        ctx.bezierCurveTo(p.x, midY, n.x, midY, n.x, n.y - 11)
+        if n.dirty {
+            ctx.setLineDash([])
+            ctx.strokeStyle = pal.inkSoft
+            ctx.lineWidth = 1.25
+        } else {
+            ctx.setLineDash([3, 3])
+            ctx.strokeStyle = pal.line
+            ctx.lineWidth = 1
+        }
+        ctx.stroke()
+
+        // Animated travelling diff pulse dot along dirty branches
+        if n.dirty && !reducedMotion && waveP > 0 && waveP < 1 {
+            const isLeaf = i >= 4
+            const segP = isLeaf ? clamp((waveP - 0.35) / 0.65, 0, 1) : clamp(waveP / 0.55, 0, 1)
+            if segP > 0 && segP < 1 {
+                const u = 1 - segP
+                const pxDot = u * u * p.x + 2 * u * segP * ((p.x + n.x) * 0.5) + segP * segP * n.x
+                const pyDot = (p.y + 11) + ((n.y - 11) - (p.y + 11)) * segP
+                ctx.beginPath()
+                ctx.arc(pxDot, pyDot, 2.8, 0, Math.PI * 2)
+                ctx.fillStyle = pal.ink
+                ctx.fill()
+            }
+        }
+    }
+    ctx.setLineDash([])
+
+    // Draw nodes
+    const boxW = compact ? 58 : 74
+    const boxH = 22
+    for (let i = 0; i < nodes.length; i = i + 1) {
+        const n = nodes[i]
+        const isLeafPatch = i >= 4 && n.dirty
+        const nx = Math.round(n.x - boxW * 0.5)
+        const ny = Math.round(n.y - boxH * 0.5)
+
+        if isLeafPatch && patchGlow > 0.3 {
+            drawRoundRect(ctx, px(nx - 3), px(ny - 3), boxW + 6, boxH + 6, 6)
+            ctx.strokeStyle = pal.lineStrong
+            ctx.lineWidth = 1
+            ctx.stroke()
+        }
+
+        drawRoundRect(ctx, px(nx), px(ny), boxW, boxH, 4)
+        if isLeafPatch {
+            ctx.fillStyle = pal.accent
+            ctx.fill()
+            ctx.strokeStyle = pal.accent
+            ctx.lineWidth = 1
+            ctx.stroke()
+        } else if n.dirty {
+            ctx.fillStyle = pal.elevated
+            ctx.fill()
+            ctx.strokeStyle = pal.lineStrong
+            ctx.lineWidth = 1
+            ctx.stroke()
+        } else {
+            ctx.fillStyle = pal.surface
+            ctx.fill()
+            ctx.strokeStyle = pal.line
+            ctx.lineWidth = 1
+            ctx.stroke()
+        }
+
+        ctx.font = (isLeafPatch ? "600 " : "500 ") + (compact ? "8.5px" : "9.5px") + " 'Roboto Mono', monospace"
+        ctx.textAlign = "center"
+        ctx.fillStyle = isLeafPatch ? pal.accentInk : (n.dirty ? pal.ink : pal.dim)
+        ctx.fillText(n.id, n.x, n.y + 0.5)
+
+        if i >= 4 {
+            ctx.font = "600 8px 'Roboto Mono', monospace"
+            ctx.fillStyle = isLeafPatch ? pal.ink : pal.dim
+            ctx.fillText(isLeafPatch ? "PATCH" : "SKIP", n.x, ny + boxH + 10)
+        }
+    }
+
+    // Bottom section: StateStore batch pipeline + HistoryStack snapshots
+    const stripY = Math.round(h * 0.74)
+    ctx.beginPath()
+    ctx.moveTo(padX, px(stripY))
+    ctx.lineTo(w - padX, px(stripY))
+    ctx.strokeStyle = pal.line
+    ctx.stroke()
+
+    const rowY = stripY + 14
+    ctx.textAlign = "left"
+    ctx.font = "600 9px 'Roboto Mono', monospace"
+    ctx.fillStyle = pal.muted
+    ctx.fillText("STATESTORE BATCH", padX, rowY)
+
+    const batchSteps = ["beginBatch()", "diff(3)", "commitBatch()"]
+    const activeStage = reducedMotion ? 2 : (waveP < 0.33 ? 0 : (waveP < 0.72 ? 1 : 2))
+    let bx = padX
+    const bY = rowY + 11
+    for (let s = 0; s < batchSteps.length; s = s + 1) {
+        const label = batchSteps[s]
+        const bw = compact ? 64 : 84
+        drawRoundRect(ctx, px(bx), px(bY), bw, 20, 4)
+        ctx.fillStyle = s === activeStage ? pal.accent : pal.elevated
+        ctx.fill()
+        ctx.strokeStyle = s === activeStage ? pal.accent : pal.line
+        ctx.stroke()
+
+        ctx.font = "500 " + (compact ? "8px" : "9px") + " 'Roboto Mono', monospace"
+        ctx.textAlign = "center"
+        ctx.fillStyle = s === activeStage ? pal.accentInk : pal.muted
+        ctx.fillText(label, bx + bw * 0.5, bY + 10.5)
+        bx = bx + bw + (compact ? 6 : 8)
+    }
+
+    // HistoryStack right half (when enough width)
+    const histX = Math.max(bx + 8, Math.round(w * 0.58))
+    if w - histX > 110 {
+        ctx.textAlign = "left"
+        ctx.font = "600 9px 'Roboto Mono', monospace"
+        ctx.fillStyle = pal.muted
+        ctx.fillText("HISTORYSTACK (UNDO / REDO)", histX, rowY)
+
+        const snapCount = 4
+        const snapW = Math.min(34, Math.floor((w - histX - padX - (snapCount - 1) * 5) / snapCount))
+        const activeSnap = selectedFileIdx % snapCount
+        for (let k = 0; k < snapCount; k = k + 1) {
+            const sx = histX + k * (snapW + 5)
+            drawRoundRect(ctx, px(sx), px(bY), snapW, 20, 4)
+            ctx.fillStyle = k === activeSnap ? pal.accent : pal.elevated
+            ctx.fill()
+            ctx.strokeStyle = k === activeSnap ? pal.accent : pal.line
+            ctx.stroke()
+            ctx.font = "600 8.5px 'Roboto Mono', monospace"
+            ctx.textAlign = "center"
+            ctx.fillStyle = k === activeSnap ? pal.accentInk : pal.dim
+            ctx.fillText("#0" + (k + 4), sx + snapW * 0.5, bY + 10.5)
+        }
+    }
+}
+
+func drawNotesSurfaceCanvas(ctx, w, h, t, isDark, selectedFileIdx, reducedMotion) {
+    const pal = getCanvasPalette(isDark)
+    ctx.clearRect(0, 0, w, h)
+    ctx.fillStyle = pal.bg
+    ctx.fillRect(0, 0, w, h)
+
+    const file = TREE_FILES[selectedFileIdx] || TREE_FILES[0]
+    const padX = 16
+    ctx.font = "600 11px 'Roboto Mono', monospace"
+    ctx.textAlign = "left"
+    ctx.textBaseline = "middle"
+    ctx.fillStyle = pal.ink
+    ctx.fillText(file.dir + file.name, padX, 18)
+
+    ctx.textAlign = "right"
+    ctx.fillStyle = pal.dim
+    ctx.fillText(file.lines + " · " + file.size, w - padX, 18)
+
+    ctx.beginPath()
+    ctx.moveTo(0, px(32))
+    ctx.lineTo(w, px(32))
+    ctx.strokeStyle = pal.line
+    ctx.stroke()
+
+    const lines = [
+        "import NativeHost from upkit.platform.native_host",
+        "import StateStore from upkit.state.store",
+        "",
+        "func mountWorkspace(host: NativeHost) -> int {",
+        "    store = StateStore()",
+        "    store.beginBatch()",
+        "    host.setWindowIcon(\"docs/assets/app_icon.png\")",
+        "    store.commitBatch()",
+        "    return host.desktopRun(\"upkit-notes\", \"dark\")",
+        "}"
+    ]
+
+    const activeLine = reducedMotion ? 5 : (4 + (Math.floor(t * 0.7) % 4))
+    ctx.textAlign = "left"
+    ctx.font = "500 11px 'Roboto Mono', monospace"
+    for (let i = 0; i < lines.length; i = i + 1) {
+        const y = 50 + i * 24
+        if y > h - 18 { break }
+        if i === activeLine {
+            ctx.fillStyle = pal.fillSoft
+            ctx.fillRect(0, y - 11, w, 22)
+        }
+        ctx.fillStyle = pal.dim
+        ctx.fillText(String(i + 1).padStart(2, "0"), padX, y)
+        ctx.fillStyle = i === activeLine ? pal.ink : pal.muted
+        ctx.fillText(lines[i], padX + 28, y)
+    }
+
+    // Subtle blinking cursor on active line
+    const blink = reducedMotion ? true : (Math.sin(t * 5.2) > -0.1)
+    if blink {
+        const curY = 50 + activeLine * 24
+        const curText = lines[activeLine] || ""
+        const curX = padX + 28 + ctx.measureText(curText).width + 3
+        ctx.fillStyle = pal.ink
+        ctx.fillRect(curX, curY - 7, 2, 14)
+    }
+}
+
+func drawHeadlessCiCanvas(ctx, w, h, t, isDark, reducedMotion) {
+    const pal = getCanvasPalette(isDark)
+    ctx.clearRect(0, 0, w, h)
+    ctx.fillStyle = pal.bg
+    ctx.fillRect(0, 0, w, h)
+
+    const compact = w < 380
+    const padX = compact ? 10 : 14
+    const steps = [
+        { cmd: "mount(NotesWindow, headless=true)", ms: "0.4ms" },
+        { cmd: "click(\"tray-config.up\") -> diff(3)", ms: "0.2ms" },
+        { cmd: "chord(\"Mod+K\") -> filter(\"the\")", ms: "0.3ms" },
+        { cmd: "assertRole(\"dialog\") & leakCheck(0B)", ms: "0.1ms" }
+    ]
+
+    const phase = reducedMotion ? 3.5 : (t * 0.85)
+    const activeIdx = Math.floor(phase) % steps.length
+    const listW = compact ? (w - padX * 2) : Math.round(w * 0.62)
+    const rowH = Math.max(18, Math.floor((h - 16) / steps.length))
+
+    // Timeline vertical hairline
+    const railX = px(padX + 6)
+    ctx.beginPath()
+    ctx.moveTo(railX, 14)
+    ctx.lineTo(railX, Math.min(h - 14, 14 + (steps.length - 1) * rowH))
+    ctx.strokeStyle = pal.line
+    ctx.stroke()
+
+    ctx.textBaseline = "middle"
+    for (let i = 0; i < steps.length; i = i + 1) {
+        const y = 14 + i * rowH
+        const isCurrent = i === activeIdx
+        const isDone = i <= activeIdx || reducedMotion
+
+        ctx.beginPath()
+        ctx.arc(padX + 6, y, isCurrent ? 4 : 3, 0, Math.PI * 2)
+        ctx.fillStyle = isDone ? pal.ink : pal.bg
+        ctx.fill()
+        ctx.strokeStyle = isDone ? pal.ink : pal.lineStrong
+        ctx.lineWidth = 1
+        ctx.stroke()
+
+        ctx.font = (isCurrent ? "600 " : "500 ") + (compact ? "9px" : "10px") + " 'Roboto Mono', monospace"
+        ctx.textAlign = "left"
+        ctx.fillStyle = isCurrent ? pal.ink : pal.muted
+        ctx.fillText(steps[i].cmd, padX + 18, y)
+
+        ctx.textAlign = "right"
+        ctx.fillStyle = isCurrent ? pal.ink : pal.dim
+        ctx.fillText(steps[i].ms + " PASS", padX + listW, y)
+    }
+
+    // Right side mini sparkline + zero-leak badge
+    if !compact && w - listW - padX * 2 > 110 {
+        const rx = padX + listW + 16
+        const rw = w - rx - padX
+        ctx.beginPath()
+        ctx.moveTo(px(rx - 8), 8)
+        ctx.lineTo(px(rx - 8), h - 8)
+        ctx.strokeStyle = pal.line
+        ctx.stroke()
+
+        ctx.textAlign = "left"
+        ctx.font = "600 9px 'Roboto Mono', monospace"
+        ctx.fillStyle = pal.muted
+        ctx.fillText("HEADLESS TELEMETRY", rx, 14)
+
+        const chartY = 28
+        const chartH = Math.max(24, h - 56)
+        const bars = 14
+        const bw = Math.max(3, Math.floor((rw - (bars - 1) * 3) / bars))
+        for (let b = 0; b < bars; b = b + 1) {
+            const val = 0.28 + 0.55 * Math.abs(Math.sin(b * 0.7 + (reducedMotion ? 0.8 : t * 1.4)))
+            const bh = Math.round(chartH * val)
+            ctx.fillStyle = b === (activeIdx * 3 + 2) % bars ? pal.ink : pal.fillHi
+            ctx.fillRect(rx + b * (bw + 3), chartY + chartH - bh, bw, bh)
+        }
+
+        ctx.font = "600 9.5px 'Roboto Mono', monospace"
+        ctx.fillStyle = pal.ink
+        ctx.fillText("14/14 PASS · 0 B LEAKS", rx, h - 13)
+    }
+}
+
+func drawPaletteMetricsCanvas(ctx, w, h, t, isDark, scenarioIdx, reducedMotion) {
+    const pal = getCanvasPalette(isDark)
+    ctx.clearRect(0, 0, w, h)
+    ctx.fillStyle = pal.surface
+    ctx.fillRect(0, 0, w, h)
+
+    const sc = PALETTE_SCENARIOS[scenarioIdx] || PALETTE_SCENARIOS[0]
+    const padX = 12
+    const items = sc.items
+    const colW = Math.floor((w - padX * 2 - 16) / items.length)
+
+    ctx.textBaseline = "middle"
+    for (let i = 0; i < items.length; i = i + 1) {
+        const x = padX + i * (colW + 8)
+        const targetScore = items[i].score
+        const pulse = reducedMotion ? 0 : Math.sin(t * 2.4 + i) * 0.015
+        const score = clamp(targetScore + pulse, 0.5, 1.0)
+
+        ctx.font = "500 8.5px 'Roboto Mono', monospace"
+        ctx.textAlign = "left"
+        ctx.fillStyle = i === 0 ? pal.ink : pal.dim
+        ctx.fillText("RANK #" + (i + 1), x, 11)
+
+        ctx.textAlign = "right"
+        ctx.fillText(score.toFixed(2), x + colW, 11)
+
+        // Track
+        ctx.fillStyle = pal.line
+        ctx.fillRect(x, 21, colW, 4)
+        // Fill
+        ctx.fillStyle = i === 0 ? pal.ink : pal.muted
+        ctx.fillRect(x, 21, Math.round(colW * score), 4)
+    }
+}
+
+func drawAudioWaveformCanvas(ctx, w, h, t, isDark, playing, reducedMotion) {
+    const pal = getCanvasPalette(isDark)
+    ctx.clearRect(0, 0, w, h)
+    ctx.fillStyle = pal.bg
+    ctx.fillRect(0, 0, w, h)
+
+    const padX = 6
+    const usableW = Math.max(40, w - padX * 2)
+    const barGap = 3
+    const barW = 2
+    const count = Math.max(16, Math.floor(usableW / (barW + barGap)))
+    const progress = reducedMotion ? 0.44 : (playing ? ((t * 0.075) % 1) : 0.44)
+    const playX = padX + usableW * progress
+    const midY = h * 0.5
+
+    for (let i = 0; i < count; i = i + 1) {
+        const bx = padX + i * (barW + barGap)
+        const norm = i / count
+        const baseEnv = 0.25 + 0.65 * Math.abs(Math.sin(i * 0.58 + 0.7) * Math.cos(i * 0.23))
+        const liveMod = (playing && !reducedMotion)
+            ? (0.82 + 0.24 * Math.sin(t * 5.4 + i * 0.65))
+            : 1.0
+        const amp = clamp(baseEnv * liveMod, 0.14, 0.94)
+        const bh = Math.max(4, Math.round((h - 10) * amp))
+        ctx.fillStyle = norm <= progress ? pal.ink : pal.lineStrong
+        ctx.fillRect(bx, Math.round(midY - bh * 0.5), barW, bh)
+    }
+
+    // Playhead cursor hairline
+    ctx.beginPath()
+    ctx.moveTo(px(playX), 3)
+    ctx.lineTo(px(playX), h - 3)
+    ctx.strokeStyle = pal.ink
+    ctx.lineWidth = 1
+    ctx.stroke()
 }
 
 export func ScrollShowcase({ theme, navigate }) {
+    const sectionRef = useRef(null)
     const trackRef = useRef(null)
-    const [progress, setProgress] = useState(0)
-    const [mobileIdx, setMobileIdx] = useState(0)
-    const [hoveredCallout, setHoveredCallout] = useState("")
+    const sentinelRefs = useRef([])
+    const mobileTrackRef = useRef(null)
+
+    const mainCanvasRef = useRef(null)
+    const ciCanvasRef = useRef(null)
+    const paletteCanvasRef = useRef(null)
+    const audioCanvasRef = useRef(null)
+    const mobileCanvasRef = useRef(null)
+
+    const [activeIdx, setActiveIdx] = useState(0)
+    const [chromeOs, setChromeOs] = useState("gtk3")
+    const [chromePinned, setChromePinned] = useState(false)
+    const [selectedFileIdx, setSelectedFileIdx] = useState(1)
+    const [paletteScenarioIdx, setPaletteScenarioIdx] = useState(0)
+    const [zoomIdx, setZoomIdx] = useState(2)
+    const [zoomPinned, setZoomPinned] = useState(false)
+    const [audioPlaying, setAudioPlaying] = useState(true)
     const [copiedInstall, setCopiedInstall] = useState(false)
     const [reducedMotion, setReducedMotion] = useState(false)
+    const [canvasRunning, setCanvasRunning] = useState(false)
 
+    // Refs for RAF loop & scroll lock without React re-render churn
+    const activeIdxRef = useRef(0)
+    const themeRef = useRef(theme)
+    const chromeOsRef = useRef("gtk3")
+    const selectedFileIdxRef = useRef(1)
+    const paletteScenarioIdxRef = useRef(0)
+    const audioPlayingRef = useRef(true)
+    const reducedMotionRef = useRef(false)
+    const diffPulseStartRef = useRef(0)
+    const timeSecRef = useRef(0)
+
+    const inViewRef = useRef(false)
+    const visibleRef = useRef(true)
+    const scrollLockRef = useRef(false)
+    const scrollUnlockTimerRef = useRef(null)
+
+    const dampedProgRef = useRef(0)
+    const targetProgRef = useRef(0)
+    const progBarRef = useRef(null)
+    const stageEntryRef = useRef(null)
+
+    useEffect(() => { activeIdxRef.current = activeIdx }, [activeIdx])
+    useEffect(() => { themeRef.current = theme }, [theme])
+    useEffect(() => { chromeOsRef.current = chromeOs }, [chromeOs])
     useEffect(() => {
-        if typeof window === "undefined" { return }
+        selectedFileIdxRef.current = selectedFileIdx
+        diffPulseStartRef.current = timeSecRef.current
+    }, [selectedFileIdx])
+    useEffect(() => { paletteScenarioIdxRef.current = paletteScenarioIdx }, [paletteScenarioIdx])
+    useEffect(() => { audioPlayingRef.current = audioPlaying }, [audioPlaying])
+    useEffect(() => { reducedMotionRef.current = reducedMotion }, [reducedMotion])
+
+    // Watch prefers-reduced-motion
+    useEffect(() => {
+        if typeof window === "undefined" || !window.matchMedia { return }
         const mq = window.matchMedia("(prefers-reduced-motion: reduce)")
         setReducedMotion(mq.matches)
-
-        let rafId = 0
-        const update = () => {
-            rafId = 0
-            if !trackRef.current { return }
-            const rect = trackRef.current.getBoundingClientRect()
-            const scrollable = Math.max(1, rect.height - window.innerHeight)
-            const clamped = clamp01(-rect.top / scrollable)
-            setProgress(clamped)
+        reducedMotionRef.current = mq.matches
+        const onChange = (e) => {
+            setReducedMotion(e.matches)
+            reducedMotionRef.current = e.matches
         }
-
-        const onScroll = () => {
-            if rafId === 0 {
-                rafId = window.requestAnimationFrame(update)
-            }
-        }
-
-        update()
-        window.addEventListener("scroll", onScroll, { passive: true })
-        window.addEventListener("resize", onScroll, { passive: true })
-        return () => {
-            if rafId !== 0 { window.cancelAnimationFrame(rafId) }
-            window.removeEventListener("scroll", onScroll)
-            window.removeEventListener("resize", onScroll)
+        if mq.addEventListener {
+            mq.addEventListener("change", onChange)
+            return () => mq.removeEventListener("change", onChange)
         }
     }, [])
 
-    const jumpToTarget = (targetProgress, idx) => {
-        if idx >= 0 { setMobileIdx(idx) }
-        if typeof window === "undefined" || !trackRef.current { return }
+    // Discrete IntersectionObserver on invisible sentinel bands (no raw scroll scrubbing)
+    useEffect(() => {
+        if typeof window === "undefined" || typeof IntersectionObserver === "undefined" { return }
+        const sentinels = sentinelRefs.current.filter(Boolean)
+        if sentinels.length === 0 { return }
+
+        const io = new IntersectionObserver(
+            (entries) => {
+                if scrollLockRef.current { return }
+                if window.innerWidth <= 1080 { return }
+                for (let i = 0; i < entries.length; i = i + 1) {
+                    const entry = entries[i]
+                    if entry.isIntersecting {
+                        const raw = entry.target.getAttribute("data-chapter-idx")
+                        const idx = Number(raw)
+                        if !Number.isNaN(idx) && idx >= 0 && idx < CHAPTERS.length {
+                            setActiveIdx(idx)
+                        }
+                    }
+                }
+            },
+            { rootMargin: "-48% 0px -48% 0px", threshold: 0 }
+        )
+
+        for (let i = 0; i < sentinels.length; i = i + 1) {
+            io.observe(sentinels[i])
+        }
+
+        // Track target continuous progress purely for damped subtle rail + micro-entry
+        const updateTargetProgress = () => {
+            if !trackRef.current { return }
+            const rect = trackRef.current.getBoundingClientRect()
+            const scrollable = Math.max(1, rect.height - window.innerHeight)
+            targetProgRef.current = clamp(-rect.top / scrollable, 0, 1)
+        }
+        updateTargetProgress()
+        window.addEventListener("scroll", updateTargetProgress, { passive: true })
+        window.addEventListener("resize", updateTargetProgress, { passive: true })
+
+        return () => {
+            io.disconnect()
+            window.removeEventListener("scroll", updateTargetProgress)
+            window.removeEventListener("resize", updateTargetProgress)
+        }
+    }, [])
+
+    // Auto-cycle scene micro-states cleanly when in view and not reduced motion
+    useEffect(() => {
+        if typeof window === "undefined" || reducedMotion { return }
+        const timer = window.setInterval(() => {
+            if !inViewRef.current || !visibleRef.current { return }
+            const idx = activeIdxRef.current
+            if idx === 0 && !chromePinned {
+                setChromeOs((prev) => {
+                    if prev === "gtk3" { return "win32" }
+                    if prev === "win32" { return "appkit" }
+                    return "gtk3"
+                })
+            } else if idx === 1 {
+                setSelectedFileIdx((prev) => (prev + 1) % TREE_FILES.length)
+            } else if idx === 3 {
+                setPaletteScenarioIdx((prev) => (prev + 1) % PALETTE_SCENARIOS.length)
+            } else if idx === 4 && !zoomPinned {
+                setZoomIdx((prev) => {
+                    if prev === 1 { return 2 }
+                    if prev === 2 { return 3 }
+                    return 1
+                })
+            }
+        }, 2800)
+        return () => window.clearInterval(timer)
+    }, [reducedMotion, chromePinned, zoomPinned])
+
+    // Coordinated DPR-aware 60fps Canvas loop with offscreen & tab-visibility auto-pause
+    useEffect(() => {
+        if typeof window === "undefined" || typeof document === "undefined" { return }
+
+        let rafId = 0
+        let lastMs = 0
+
+        const renderFrame = (tSec, dtSec) => {
+            const isDark = themeRef.current === "dark"
+            const idx = activeIdxRef.current
+            const rm = reducedMotionRef.current
+
+            // Damped subtle progress rail & micro-entry (only where continuous feel helps)
+            if rm {
+                dampedProgRef.current = targetProgRef.current
+            } else {
+                dampedProgRef.current = stepDampedProgress(dampedProgRef.current, targetProgRef.current, dtSec, 11.0, 2.2)
+            }
+            if progBarRef.current {
+                const discreteFloor = ((idx + 1) / CHAPTERS.length) * 100
+                const blended = rm ? discreteFloor : Math.max(6, Math.round(dampedProgRef.current * 84 + 16))
+                progBarRef.current.style.width = blended + "%"
+            }
+            if stageEntryRef.current {
+                const entryScale = rm ? 1 : (0.988 + 0.012 * clamp(dampedProgRef.current * 6 + 0.65, 0, 1))
+                stageEntryRef.current.style.transform = "scale(" + entryScale.toFixed(4) + ")"
+            }
+
+            const isMobile = window.innerWidth <= 1080
+            if isMobile {
+                const mCanvas = syncCanvasSize(mobileCanvasRef.current)
+                if mCanvas {
+                    if idx === 0 {
+                        drawLayoutSolverCanvas(mCanvas.ctx, mCanvas.w, mCanvas.h, tSec, isDark, chromeOsRef.current, rm)
+                    } else if idx === 1 {
+                        drawReactiveDiffCanvas(mCanvas.ctx, mCanvas.w, mCanvas.h, tSec, isDark, selectedFileIdxRef.current, diffPulseStartRef.current, rm)
+                    } else if idx === 2 {
+                        drawHeadlessCiCanvas(mCanvas.ctx, mCanvas.w, mCanvas.h, tSec, isDark, rm)
+                    } else if idx === 3 {
+                        drawPaletteMetricsCanvas(mCanvas.ctx, mCanvas.w, mCanvas.h, tSec, isDark, paletteScenarioIdxRef.current, rm)
+                    } else {
+                        drawAudioWaveformCanvas(mCanvas.ctx, mCanvas.w, mCanvas.h, tSec, isDark, audioPlayingRef.current, rm)
+                    }
+                }
+                return
+            }
+
+            if idx === 0 || idx === 1 || idx === 2 {
+                const main = syncCanvasSize(mainCanvasRef.current)
+                if main {
+                    if idx === 0 {
+                        drawLayoutSolverCanvas(main.ctx, main.w, main.h, tSec, isDark, chromeOsRef.current, rm)
+                    } else if idx === 1 {
+                        drawReactiveDiffCanvas(main.ctx, main.w, main.h, tSec, isDark, selectedFileIdxRef.current, diffPulseStartRef.current, rm)
+                    } else {
+                        drawNotesSurfaceCanvas(main.ctx, main.w, main.h, tSec, isDark, selectedFileIdxRef.current, rm)
+                    }
+                }
+            }
+
+            if idx === 2 {
+                const ci = syncCanvasSize(ciCanvasRef.current)
+                if ci {
+                    drawHeadlessCiCanvas(ci.ctx, ci.w, ci.h, tSec, isDark, rm)
+                }
+            } else if idx === 3 {
+                const palC = syncCanvasSize(paletteCanvasRef.current)
+                if palC {
+                    drawPaletteMetricsCanvas(palC.ctx, palC.w, palC.h, tSec, isDark, paletteScenarioIdxRef.current, rm)
+                }
+            } else if idx === 4 {
+                const aud = syncCanvasSize(audioCanvasRef.current)
+                if aud {
+                    drawAudioWaveformCanvas(aud.ctx, aud.w, aud.h, tSec, isDark, audioPlayingRef.current, rm)
+                }
+            }
+        }
+
+        const stopLoop = () => {
+            if rafId !== 0 {
+                window.cancelAnimationFrame(rafId)
+                rafId = 0
+            }
+            setCanvasRunning(false)
+        }
+
+        const tick = (nowMs) => {
+            if !inViewRef.current || !visibleRef.current || reducedMotionRef.current {
+                stopLoop()
+                return
+            }
+            const dt = lastMs === 0 ? 0.016 : clamp((nowMs - lastMs) / 1000, 0.001, 0.05)
+            lastMs = nowMs
+            timeSecRef.current = timeSecRef.current + dt
+            renderFrame(timeSecRef.current, dt)
+            rafId = window.requestAnimationFrame(tick)
+        }
+
+        const syncLoopState = () => {
+            if reducedMotionRef.current {
+                stopLoop()
+                renderFrame(timeSecRef.current, 0.016)
+                return
+            }
+            if inViewRef.current && visibleRef.current {
+                if rafId === 0 {
+                    lastMs = 0
+                    setCanvasRunning(true)
+                    rafId = window.requestAnimationFrame(tick)
+                }
+            } else {
+                stopLoop()
+            }
+        }
+
+        const onVis = () => {
+            visibleRef.current = document.visibilityState === "visible"
+            syncLoopState()
+        }
+        visibleRef.current = document.visibilityState === "visible"
+        document.addEventListener("visibilitychange", onVis)
+
+        const onResize = () => {
+            renderFrame(timeSecRef.current, 0.016)
+        }
+        window.addEventListener("resize", onResize, { passive: true })
+
+        let viewIo = null
+        if typeof IntersectionObserver !== "undefined" && sectionRef.current {
+            viewIo = new IntersectionObserver(
+                (entries) => {
+                    const entry = entries[0]
+                    inViewRef.current = Boolean(entry && entry.isIntersecting)
+                    syncLoopState()
+                },
+                { threshold: 0.01 }
+            )
+            viewIo.observe(sectionRef.current)
+        } else {
+            inViewRef.current = true
+            syncLoopState()
+        }
+
+        // Trigger initial static draw immediately
+        renderFrame(timeSecRef.current, 0.016)
+
+        return () => {
+            stopLoop()
+            if viewIo { viewIo.disconnect() }
+            document.removeEventListener("visibilitychange", onVis)
+            window.removeEventListener("resize", onResize)
+        }
+    }, [reducedMotion, theme, activeIdx, chromeOs, selectedFileIdx, paletteScenarioIdx, audioPlaying])
+
+    // Click-to-scroll lock & user interruption unlock (zero bounce)
+    const selectChapter = (idx) => {
+        setActiveIdx(idx)
+        if typeof window === "undefined" { return }
+
         if window.innerWidth <= 1080 {
-            setProgress(targetProgress)
+            if mobileTrackRef.current {
+                const cardW = mobileTrackRef.current.clientWidth
+                mobileTrackRef.current.scrollTo({
+                    left: idx * cardW,
+                    behavior: reducedMotionRef.current ? "auto" : "smooth"
+                })
+            }
             return
         }
-        const rect = trackRef.current.getBoundingClientRect()
-        const trackTop = rect.top + window.scrollY
-        const scrollable = Math.max(1, rect.height - window.innerHeight)
-        window.scrollTo({ top: trackTop + clamp01(targetProgress) * scrollable, behavior: "smooth" })
+
+        const sentinel = sentinelRefs.current[idx]
+        const track = trackRef.current
+        if !sentinel || !track { return }
+
+        scrollLockRef.current = true
+        if scrollUnlockTimerRef.current {
+            window.clearTimeout(scrollUnlockTimerRef.current)
+        }
+
+        const unlock = () => {
+            scrollLockRef.current = false
+            if scrollUnlockTimerRef.current {
+                window.clearTimeout(scrollUnlockTimerRef.current)
+                scrollUnlockTimerRef.current = null
+            }
+            window.removeEventListener("scrollend", unlock)
+            window.removeEventListener("wheel", unlock)
+            window.removeEventListener("touchstart", unlock)
+        }
+
+        window.addEventListener("scrollend", unlock, { once: true })
+        window.addEventListener("wheel", unlock, { once: true, passive: true })
+        window.addEventListener("touchstart", unlock, { once: true, passive: true })
+        scrollUnlockTimerRef.current = window.setTimeout(unlock, 900)
+
+        const trackRect = track.getBoundingClientRect()
+        const trackTop = trackRect.top + window.scrollY
+        const maxScrollY = trackTop + Math.max(0, trackRect.height - window.innerHeight)
+
+        const sRect = sentinel.getBoundingClientRect()
+        const sCenterY = sRect.top + window.scrollY + sRect.height * 0.5
+        const targetY = clamp(sCenterY - window.innerHeight * 0.5, trackTop, maxScrollY)
+
+        window.scrollTo({
+            top: Math.round(targetY),
+            behavior: reducedMotionRef.current ? "auto" : "smooth"
+        })
+    }
+
+    const handleTabKeyDown = (e, idx) => {
+        if e.key === "ArrowDown" || e.key === "ArrowRight" {
+            e.preventDefault()
+            selectChapter((idx + 1) % CHAPTERS.length)
+        } else if e.key === "ArrowUp" || e.key === "ArrowLeft" {
+            e.preventDefault()
+            selectChapter((idx - 1 + CHAPTERS.length) % CHAPTERS.length)
+        }
+    }
+
+    const handleMobileSnapScroll = () => {
+        if !mobileTrackRef.current { return }
+        const el = mobileTrackRef.current
+        const cardW = Math.max(1, el.clientWidth)
+        const next = clamp(Math.round(el.scrollLeft / cardW), 0, CHAPTERS.length - 1)
+        if next !== activeIdx {
+            setActiveIdx(next)
+        }
     }
 
     const go = (e, path) => {
@@ -441,255 +1207,633 @@ export func ScrollShowcase({ theme, navigate }) {
         setTimeout(() => setCopiedInstall(false), 1600)
     }
 
-    const st = evaluateStage(progress, reducedMotion)
-    const active = CHAPTERS[st.activeChapter] || CHAPTERS[0]
-    const mobileActive = CHAPTERS[mobileIdx] || CHAPTERS[0]
     const isDark = theme === "dark"
-    const isFinale = progress >= 0.90
+    const active = CHAPTERS[activeIdx] || CHAPTERS[0]
+    const activeScenario = PALETTE_SCENARIOS[paletteScenarioIdx] || PALETTE_SCENARIOS[0]
+    const zoomPct = ZOOM_PRESETS[zoomIdx] || 175
+    const zoomScale = zoomPct / 100
+    const isWorkspaceZoom = activeIdx === 2
+    const showSidebar = activeIdx === 1 || activeIdx === 2
+    const showPalette = activeIdx === 3
+    const showMedia = activeIdx === 4
+    const activeFile = TREE_FILES[selectedFileIdx] || TREE_FILES[0]
 
-    const winTransform = "perspective(" + PERSPECTIVE + "px) translate3d(" + st.tx.toFixed(1) + "px, " + st.ty.toFixed(1) + "px, " + st.tz.toFixed(1) + "px) rotateX(" + st.rx.toFixed(2) + "deg) rotateY(" + st.ry.toFixed(2) + "deg) scale(" + st.sc.toFixed(4) + ")"
-
-    // Progressive directional drop shadow: strictly 0 when flat at start and finale
-    let dynamicShadow = "none"
-    if st.shadow > 0.008 {
-        const s = st.shadow
-        const dirX = Math.round(-st.ry * 1.35 * s)
-        const y1 = Math.round(26 * s)
-        const blur1 = Math.round(64 * s)
-        const spread1 = -Math.round(14 * s)
-        const alpha1 = isDark ? (0.72 * s).toFixed(3) : (0.20 * s).toFixed(3)
-        const y2 = Math.round(10 * s)
-        const blur2 = Math.round(24 * s)
-        const alpha2 = isDark ? (0.50 * s).toFixed(3) : (0.11 * s).toFixed(3)
-        const rim = isDark ? ", 0 0 0 1px rgba(255, 255, 255, " + (0.10 * s).toFixed(3) + ")" : ""
-        dynamicShadow = dirX + "px " + y1 + "px " + blur1 + "px " + spread1 + "px rgba(0, 0, 0, " + alpha1 + "), " + Math.round(dirX * 0.4) + "px " + y2 + "px " + blur2 + "px -6px rgba(0, 0, 0, " + alpha2 + ")" + rim
+    let statusLeft = "GTK3 · Cairo · pure-up solver"
+    let statusRight = "0.40 MB bin · 42.0 MB RSS"
+    if activeIdx === 0 {
+        const plat = CHROME_PLATFORMS.find((p) => p.id === chromeOs) || CHROME_PLATFORMS[0]
+        statusLeft = plat.label + " · " + plat.subtitle
+        statusRight = "solve: 0.08 ms · 0 GC"
+    } else if activeIdx === 1 {
+        statusLeft = "StateStore · " + activeFile.dir + activeFile.name
+        statusRight = "uiDiffTrees: 3/10 patched"
+    } else if activeIdx === 2 {
+        statusLeft = "Workspace Overview · 3 surfaces"
+        statusRight = "scale(0.48) · HeadlessDriver"
+    } else if activeIdx === 3 {
+        statusLeft = "uiCommandPalette · query \"" + activeScenario.query + "\""
+        statusRight = "validators: ok=true"
+    } else if activeIdx === 4 {
+        statusLeft = "ThemeRegistry · 88 built-in"
+        statusRight = "Lightbox " + zoomPct + "% · Audio"
     }
 
-    const panelIsRight = st.panelSide === "right"
-    const panelShiftPx = Math.round((1 - st.panelAlpha) * (panelIsRight ? 28 : -28))
-    const panelStyle = {
-        opacity: Number(st.panelAlpha.toFixed(3)),
-        transform: "translate3d(" + panelShiftPx + "px, 0px, 0px)",
-        pointerEvents: st.panelAlpha > 0.35 ? "auto" : "none"
-    }
-
-    const slotYs = [228, 322, 416]
-    const finaleShiftPx = Math.round((1 - st.finaleAlpha) * 24)
-    const finaleStyle = {
-        opacity: Number(st.finaleAlpha.toFixed(3)),
-        transform: "translate3d(0px, " + finaleShiftPx + "px, 0px)",
-        pointerEvents: st.finaleAlpha > 0.45 ? "auto" : "none"
-    }
-
-    const introStyle = {
-        opacity: Number(st.introAlpha.toFixed(3)),
-        transform: "translate3d(0px, " + Math.round((1 - st.introAlpha) * -10) + "px, 0px)",
-        pointerEvents: st.introAlpha > 0.2 ? "auto" : "none"
-    }
-
-    const navChapterIdx = isFinale ? -1 : (st.introAlpha > 0.55 ? -1 : st.activeChapter)
-
-    return <section className="uk-tour-section" aria-label="Interactive feature tour">
-        <div className="uk-tour-track" ref={trackRef}>
-            <div className="uk-tour-sticky">
-                <div className="container">
-                    <div className="uk-tour-top">
-                        <div className="uk-tour-meta">
+    return <section
+        ref={sectionRef}
+        className="uk-sc-section"
+        aria-label="Interactive upkit architecture showcase"
+        data-active-chapter={active.id}
+        data-active-idx={String(activeIdx)}
+        data-canvas-running={canvasRunning ? "true" : "false"}
+    >
+        {/* Desktop Sticky Decoupled Showcase */}
+        <div className="uk-sc-desktop">
+            <div className="uk-sc-track" ref={trackRef}>
+                <div className="uk-sc-sticky">
+                    <div className="container">
+                        <div className="uk-sc-topbar">
                             <p className="section-eyebrow tnum">
-                                {isFinale
-                                    ? "FINALE  READY TO BUILD"
-                                    : (st.introAlpha > 0.55 ? "00 / 05  INTERACTIVE TOUR" : active.num + " / 05  FEATURE WALKTHROUGH")}
+                                {active.num} / 05 — {active.tab}
                             </p>
+                            <div className="uk-sc-step-meta">
+                                <span className="uk-sc-step-hint tnum">Scroll or select a layer</span>
+                                <div className="uk-sc-rail" aria-hidden="true">
+                                    <div className="uk-sc-rail-fill" ref={progBarRef} style={{ width: ((activeIdx + 1) * 20) + "%" }} />
+                                </div>
+                            </div>
                         </div>
 
-                        <div className="uk-tour-nav" role="tablist" aria-label="Feature tour chapters">
-                            {CHAPTERS.map((ch, idx) => <button
-                                key={ch.id}
-                                type="button"
-                                role="tab"
-                                aria-selected={idx === navChapterIdx}
-                                className={idx === navChapterIdx ? "uk-tour-tab is-active" : "uk-tour-tab"}
-                                onClick={() => jumpToTarget((BANDS[idx].dwellStart + BANDS[idx].dwellEnd) * 0.5, idx)}
-                            >
-                                <span className="tnum">{ch.num}</span>
-                                <span>{ch.tab}</span>
-                            </button>)}
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={isFinale}
-                                className={isFinale ? "uk-tour-tab is-active" : "uk-tour-tab"}
-                                onClick={() => jumpToTarget(0.99, -1)}
-                            >
-                                <i className="ri-download-line" aria-hidden="true" />
-                                <span>Download</span>
-                            </button>
-                        </div>
-                    </div>
-
-                    <div className="uk-tour-rail" aria-hidden="true">
-                        <div className="uk-tour-rail-fill" style={{ width: Math.max(4, Math.round(progress * 100)) + "%" }} />
-                    </div>
-
-                    <div className="uk-tour-stage">
-                        <div className="uk-tour-intro-cue" style={introStyle}>
-                            <span className="uk-tour-intro-label">Scroll to inspect every native layer</span>
-                            <i className="ri-arrow-down-line uk-tour-intro-arrow" aria-hidden="true" />
-                        </div>
-
-                        <div className="uk-tour-window-layer">
-                            <div
-                                className={st.settleRing > 0.15 ? "uk-tour-frame is-settled" : "uk-tour-frame"}
-                                style={{ transform: winTransform, boxShadow: dynamicShadow }}
-                            >
-                                <div className="uk-tour-viewport">
+                        <div className="uk-sc-layout">
+                            {/* Fixed Left Reading Anchor Accordion */}
+                            <div className="uk-sc-left">
+                                <div
+                                    className="uk-sc-accordion"
+                                    role="tablist"
+                                    aria-label="upkit showcase chapters"
+                                    aria-orientation="vertical"
+                                >
                                     {CHAPTERS.map((ch, idx) => {
-                                        const w = st.viewWeights[idx] || 0
-                                        const layerScale = 1 + (1 - w) * 0.018
-                                        return <img
-                                            key={ch.id + "-" + (isDark ? "d" : "l")}
-                                            src={isDark ? ch.imgDark : ch.imgLight}
-                                            alt={ch.alt}
-                                            className="uk-tour-img-layer"
-                                            style={{
-                                                opacity: Number(w.toFixed(4)),
-                                                transform: "scale(" + layerScale.toFixed(4) + ")"
-                                            }}
-                                            decoding="async"
-                                        />
+                                        const isActive = idx === activeIdx
+                                        return <div
+                                            key={ch.id}
+                                            className={isActive ? "uk-acc-item is-active" : "uk-acc-item"}
+                                        >
+                                            <button
+                                                type="button"
+                                                role="tab"
+                                                id={"uk-sc-tab-" + ch.id}
+                                                aria-selected={isActive}
+                                                aria-controls={"uk-sc-panel-" + ch.id}
+                                                className="uk-acc-trigger"
+                                                onClick={() => selectChapter(idx)}
+                                                onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                                            >
+                                                <span className="uk-acc-num tnum">{ch.num}</span>
+                                                <span className="uk-acc-title">{ch.tab}</span>
+                                                <i
+                                                    className={isActive ? "ri-arrow-right-line uk-acc-arrow" : "ri-add-line uk-acc-arrow"}
+                                                    aria-hidden="true"
+                                                />
+                                            </button>
+
+                                            <div
+                                                id={"uk-sc-panel-" + ch.id}
+                                                role="tabpanel"
+                                                aria-labelledby={"uk-sc-tab-" + ch.id}
+                                                className="uk-acc-body"
+                                            >
+                                                <div className="uk-acc-body-inner">
+                                                    <div className="uk-acc-content">
+                                                        <h3 className="uk-acc-heading">{ch.title}</h3>
+                                                        <p className="uk-acc-summary">{ch.summary}</p>
+                                                        <div className="uk-acc-badges">
+                                                            {ch.badges.map((b) => <span key={ch.id + "-" + b} className="uk-acc-badge tnum">
+                                                                {b}
+                                                            </span>)}
+                                                        </div>
+                                                        <div className="uk-acc-stats tnum">
+                                                            <div className="uk-acc-stat">
+                                                                <span className="uk-acc-stat-label">{ch.statA.label}</span>
+                                                                <strong className="uk-acc-stat-val">{ch.statA.val}</strong>
+                                                            </div>
+                                                            <div className="uk-acc-stat">
+                                                                <span className="uk-acc-stat-label">{ch.statB.label}</span>
+                                                                <strong className="uk-acc-stat-val">{ch.statB.val}</strong>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
                                     })}
                                 </div>
-                            </div>
-                        </div>
 
-                        <svg
-                            className="uk-leader-svg"
-                            viewBox={"0 0 " + STAGE_W + " " + STAGE_H}
-                            preserveAspectRatio="xMidYMid meet"
-                            aria-hidden="true"
-                            style={{ opacity: Number(st.lineProgress.toFixed(3)), visibility: st.lineProgress > 0.005 ? "visible" : "hidden" }}
-                        >
-                            {active.callouts.map((c, idx) => {
-                                const pt = projectWindowPoint(c.wx, c.wy, st)
-                                const ly = slotYs[idx] || 260
-                                const lx = panelIsRight ? 696 : 424
-                                const ex = panelIsRight ? 648 : 472
-                                const isHot = hoveredCallout === c.id
-                                const seg1 = Math.hypot(ex - pt.x, ly - pt.y)
-                                const seg2 = Math.abs(lx - ex)
-                                const totalLen = Math.ceil(seg1 + seg2) + 8
-                                const dashOffset = Math.round(totalLen * (1 - st.lineProgress))
-                                return <g key={active.id + "-" + c.id} className={isHot ? "uk-leader-group is-hot" : "uk-leader-group"}>
-                                    <polyline
-                                        points={pt.x.toFixed(1) + "," + pt.y.toFixed(1) + " " + ex + "," + ly + " " + lx + "," + ly}
-                                        className="uk-leader-line"
-                                        style={{ strokeDasharray: String(totalLen), strokeDashoffset: String(dashOffset) }}
-                                    />
-                                    <circle cx={pt.x.toFixed(1)} cy={pt.y.toFixed(1)} r={isHot ? "9" : "7"} className="uk-leader-ring" />
-                                    <circle cx={pt.x.toFixed(1)} cy={pt.y.toFixed(1)} r="3.2" className="uk-leader-dot" />
-                                    <circle cx={lx} cy={ly} r="2.6" className="uk-leader-end" />
-                                </g>
-                            })}
-                        </svg>
-
-                        <div
-                            className={panelIsRight ? "uk-tour-panel is-right" : "uk-tour-panel is-left"}
-                            style={panelStyle}
-                        >
-                            <div className="uk-panel-head">
-                                <span className="uk-panel-step tnum">{active.num}</span>
-                                <h2 className="uk-tour-heading">{active.title}</h2>
-                                <p className="uk-tour-sub">{active.summary}</p>
-                            </div>
-
-                            <div className="uk-callout-stack">
-                                {active.callouts.map((c, idx) => {
-                                    const stagger = clamp01((st.panelAlpha - idx * 0.12) / 0.72)
-                                    const itemShift = Math.round((1 - stagger) * (panelIsRight ? 18 : -18))
-                                    return <div
-                                        key={active.id + "-" + c.id}
-                                        className={hoveredCallout === c.id ? "uk-callout-item is-hot" : "uk-callout-item"}
-                                        style={{
-                                            opacity: Number(stagger.toFixed(3)),
-                                            transform: "translate3d(" + itemShift + "px, 0px, 0px)"
-                                        }}
-                                        onMouseEnter={() => setHoveredCallout(c.id)}
-                                        onMouseLeave={() => setHoveredCallout("")}
-                                    >
-                                        <div className="uk-callout-head">
-                                            <span className="uk-callout-badge tnum">{c.badge}</span>
-                                            <strong className="uk-callout-title">{c.title}</strong>
-                                        </div>
-                                        <p className="uk-callout-desc">{c.desc}</p>
+                                <div className="uk-sc-cta">
+                                    <div className="uk-sc-cta-btns">
+                                        <a href="/install" className="btn-primary uk-sc-btn" onClick={(e) => go(e, "/install")}>
+                                            <i className="ri-download-line" aria-hidden="true" />
+                                            <span>Install</span>
+                                        </a>
+                                        <a href="/playground" className="btn-secondary uk-sc-btn" onClick={(e) => go(e, "/playground")}>
+                                            <i className="ri-layout-masonry-line" aria-hidden="true" />
+                                            <span>Layout Studio</span>
+                                        </a>
                                     </div>
-                                })}
-                            </div>
-                        </div>
-
-                        <div className="uk-tour-finale" style={finaleStyle}>
-                            <div className="uk-finale-inner">
-                                <div className="uk-finale-copy">
-                                    <p className="section-eyebrow">Ready to build</p>
-                                    <h3 className="uk-finale-title">Ready to ship native desktop apps?</h3>
-                                    <p className="uk-finale-sub">405 KB single binary across GTK3, Win32, and AppKit.</p>
-                                </div>
-                                <div className="uk-finale-actions">
-                                    <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>
-                                        <i className="ri-download-line" aria-hidden="true" />
-                                        <span>Download & Install</span>
-                                    </a>
-                                    <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
-                                        <i className="ri-layout-masonry-line" aria-hidden="true" />
-                                        <span>Layout Studio</span>
-                                    </a>
-                                    <div className="uk-finale-cmd">
+                                    <div className="uk-sc-cmd">
                                         <code className="install-cmd">{INSTALL_CMD}</code>
-                                        <button type="button" className="code-action-btn" onClick={copyInstall} aria-label="Copy install command">
+                                        <button
+                                            type="button"
+                                            className="code-action-btn"
+                                            onClick={copyInstall}
+                                            aria-label="Copy install command"
+                                        >
                                             <i className={copiedInstall ? "ri-check-line" : "ri-file-copy-line"} aria-hidden="true" />
                                         </button>
                                     </div>
                                 </div>
                             </div>
+
+                            {/* Fixed Straight (0deg) Window Stage */}
+                            <div className="uk-sc-right">
+                                <div className="uk-stage-entry" ref={stageEntryRef}>
+                                    <div
+                                        className={isWorkspaceZoom ? "uk-stage-shell is-zoomed" : "uk-stage-shell"}
+                                        data-scene={active.id}
+                                    >
+                                        {/* Chapter 03 Space-Style Multi-Window Overview Layer */}
+                                        <div
+                                            className={isWorkspaceZoom ? "uk-ws-layer is-visible" : "uk-ws-layer"}
+                                            aria-hidden={!isWorkspaceZoom}
+                                        >
+                                            <div className="uk-ws-topbar tnum">
+                                                <span className="uk-ws-label">
+                                                    <i className="ri-apps-2-line" aria-hidden="true" />
+                                                    <span>MULTI-WINDOW SPACE · SCALE 0.48x</span>
+                                                </span>
+                                                <span className="uk-ws-meta">3 CONCURRENT NATIVE SURFACES</span>
+                                            </div>
+
+                                            {/* Top-right sibling window: Settings Form Window */}
+                                            <div className="uk-ws-card uk-ws-card-settings">
+                                                <div className="uk-ws-card-bar">
+                                                    <span className="uk-ws-card-title">
+                                                        <i className="ri-equalizer-line" aria-hidden="true" />
+                                                        <span>Settings Form · Window #2</span>
+                                                    </span>
+                                                    <span className="uk-ws-pill tnum">ok=true</span>
+                                                </div>
+                                                <div className="uk-ws-form">
+                                                    <div className="uk-ws-field">
+                                                        <span className="uk-ws-field-label">Package Name</span>
+                                                        <div className="uk-ws-input tnum">upkit-notes</div>
+                                                    </div>
+                                                    <div className="uk-ws-field-row">
+                                                        <div className="uk-ws-field">
+                                                            <span className="uk-ws-field-label">Font Size</span>
+                                                            <div className="uk-ws-meter">
+                                                                <span className="uk-ws-meter-fill" style={{ width: "62%" }} />
+                                                            </div>
+                                                        </div>
+                                                        <div className="uk-ws-field">
+                                                            <span className="uk-ws-field-label">Theme</span>
+                                                            <div className="uk-ws-input tnum">{isDark ? "mono-dark" : "mono-light"}</div>
+                                                        </div>
+                                                    </div>
+                                                    <div className="uk-ws-checks tnum">
+                                                        <span className="uk-ws-check">
+                                                            <i className="ri-checkbox-line" aria-hidden="true" />
+                                                            <span>System Tray</span>
+                                                        </span>
+                                                        <span className="uk-ws-check">
+                                                            <i className="ri-checkbox-line" aria-hidden="true" />
+                                                            <span>Strict Audit</span>
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {/* Bottom spanning sibling window: HeadlessDriver CI Verification View */}
+                                            <div className="uk-ws-card uk-ws-card-ci">
+                                                <div className="uk-ws-card-bar">
+                                                    <span className="uk-ws-card-title">
+                                                        <i className="ri-test-tube-line" aria-hidden="true" />
+                                                        <span>HeadlessDriver CI · Window #3</span>
+                                                    </span>
+                                                    <span className="uk-ws-pill tnum">up test --no-cache · 0 leaks</span>
+                                                </div>
+                                                <div className="uk-ws-ci-body">
+                                                    <canvas
+                                                        ref={ciCanvasRef}
+                                                        className="uk-canvas-fill"
+                                                        aria-label="HeadlessDriver CI live assertion timeline"
+                                                    />
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Primary Fluid Morphing Window Surface */}
+                                        <div
+                                            className={isWorkspaceZoom ? "uk-main-win is-zoomed" : "uk-main-win"}
+                                            data-os={chromeOs}
+                                        >
+                                            {/* Morphing OS HeaderBar (GTK3 / Win32 DWM / AppKit) */}
+                                            <div className="uk-win-header" data-os={chromeOs}>
+                                                <div className="uk-win-hdr-left">
+                                                    <div className="uk-appkit-dots" aria-hidden="true">
+                                                        <span className="uk-appkit-dot" />
+                                                        <span className="uk-appkit-dot" />
+                                                        <span className="uk-appkit-dot" />
+                                                    </div>
+                                                    <span className="uk-win-app-badge tnum">uk</span>
+                                                    <span className="uk-win-title-inline">upkit-notes</span>
+                                                </div>
+
+                                                <div className="uk-win-hdr-center">
+                                                    <span className="uk-win-title-center">
+                                                        {activeIdx === 0
+                                                            ? ("upkit-notes — " + (chromeOs === "win32" ? "Win32 DWM" : (chromeOs === "appkit" ? "AppKit" : "GTK3 HeaderBar")))
+                                                            : ("upkit-notes — " + active.tab)}
+                                                    </span>
+                                                </div>
+
+                                                <div className="uk-win-hdr-right">
+                                                    {activeIdx === 0 && <div className="uk-os-switcher" role="group" aria-label="Preview OS chrome">
+                                                        {CHROME_PLATFORMS.map((p) => <button
+                                                            key={p.id}
+                                                            type="button"
+                                                            className={chromeOs === p.id ? "uk-os-btn is-active" : "uk-os-btn"}
+                                                            onClick={() => {
+                                                                setChromePinned(true)
+                                                                setChromeOs(p.id)
+                                                            }}
+                                                        >
+                                                            {p.label}
+                                                        </button>)}
+                                                    </div>}
+
+                                                    {activeIdx !== 0 && <span className="uk-win-chip tnum">
+                                                        {activeIdx === 1
+                                                            ? "batch #07"
+                                                            : (activeIdx === 2
+                                                                ? "Window #1"
+                                                                : (activeIdx === 3 ? "Mod+K" : "88 themes"))}
+                                                    </span>}
+
+                                                    <div className="uk-win-ctrls" aria-hidden="true">
+                                                        <span className="uk-win-ctrl"><i className="ri-subtract-line" /></span>
+                                                        <span className="uk-win-ctrl"><i className="ri-checkbox-blank-line" /></span>
+                                                        <span className="uk-win-ctrl"><i className="ri-close-line" /></span>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {/* Fluid Window Body */}
+                                            <div className="uk-win-body">
+                                                {/* Sliding File Tree Sidebar (Ch 02 & Ch 03) */}
+                                                <aside
+                                                    className={showSidebar ? "uk-win-sidebar is-open" : "uk-win-sidebar"}
+                                                    aria-hidden={!showSidebar}
+                                                >
+                                                    <div className="uk-win-side-head tnum">
+                                                        <span>WORKSPACE</span>
+                                                        <span>{TREE_FILES.length}</span>
+                                                    </div>
+                                                    <div className="uk-win-file-list">
+                                                        {TREE_FILES.map((f, fIdx) => <button
+                                                            key={f.name}
+                                                            type="button"
+                                                            tabIndex={showSidebar ? 0 : -1}
+                                                            className={fIdx === selectedFileIdx ? "uk-win-file is-active" : "uk-win-file"}
+                                                            onClick={() => setSelectedFileIdx(fIdx)}
+                                                        >
+                                                            <span className="uk-win-file-name">
+                                                                <i className="ri-file-code-line" aria-hidden="true" />
+                                                                <span>{f.name}</span>
+                                                            </span>
+                                                            <span className="uk-win-file-meta tnum">{f.size}</span>
+                                                        </button>)}
+                                                    </div>
+                                                </aside>
+
+                                                {/* Primary Canvas + Semantic Overlays Viewport */}
+                                                <div className="uk-win-main">
+                                                    {/* Live 60fps DPR Canvas (Ch 01 Solver, Ch 02 UiNode Diff, Ch 03 Notes Surface) */}
+                                                    <div className={(showPalette || showMedia) ? "uk-canvas-layer is-muted" : "uk-canvas-layer"}>
+                                                        <canvas
+                                                            ref={mainCanvasRef}
+                                                            className="uk-canvas-fill"
+                                                            aria-label="Live upkit layout solver and reactive diff visualization"
+                                                        />
+                                                    </div>
+
+                                                    {/* Chapter 04: Validated Form + Monochrome Fuzzy Command Palette (Mod+K) */}
+                                                    <div
+                                                        className={showPalette ? "uk-palette-layer is-visible" : "uk-palette-layer"}
+                                                        aria-hidden={!showPalette}
+                                                    >
+                                                        <div className="uk-form-backdrop">
+                                                            <div className="uk-form-grid">
+                                                                <div className="uk-form-card">
+                                                                    <div className="uk-form-card-head tnum">
+                                                                        <span>validateRequired</span>
+                                                                        <span className="uk-valid-pill">OK</span>
+                                                                    </div>
+                                                                    <div className="uk-form-val tnum">upkit-notes</div>
+                                                                </div>
+                                                                <div className="uk-form-card">
+                                                                    <div className="uk-form-card-head tnum">
+                                                                        <span>validateRange(120..280)</span>
+                                                                        <span className="uk-valid-pill">OK</span>
+                                                                    </div>
+                                                                    <div className="uk-form-val tnum">sidebar: 176 px</div>
+                                                                </div>
+                                                                <div className="uk-form-card">
+                                                                    <div className="uk-form-card-head tnum">
+                                                                        <span>validateLength(3..32)</span>
+                                                                        <span className="uk-valid-pill">OK</span>
+                                                                    </div>
+                                                                    <div className="uk-form-val tnum">tray: notes-daemon</div>
+                                                                </div>
+                                                                <div className="uk-form-card">
+                                                                    <div className="uk-form-card-head tnum">
+                                                                        <span>ARIA role</span>
+                                                                        <span className="uk-valid-pill">DIALOG</span>
+                                                                    </div>
+                                                                    <div className="uk-form-val tnum">focus-trap: active</div>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="uk-palette-dialog">
+                                                            <div className="uk-palette-head">
+                                                                <i className="ri-search-line" aria-hidden="true" />
+                                                                <div className="uk-palette-query tnum">
+                                                                    <span>{activeScenario.query}</span>
+                                                                    <span className="uk-palette-caret" aria-hidden="true" />
+                                                                </div>
+                                                                <div className="uk-palette-pills">
+                                                                    {PALETTE_SCENARIOS.map((sc, sIdx) => <button
+                                                                        key={sc.query}
+                                                                        type="button"
+                                                                        tabIndex={showPalette ? 0 : -1}
+                                                                        className={sIdx === paletteScenarioIdx ? "uk-os-btn is-active" : "uk-os-btn"}
+                                                                        onClick={() => setPaletteScenarioIdx(sIdx)}
+                                                                    >
+                                                                        {sc.query}
+                                                                    </button>)}
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="uk-palette-list">
+                                                                {activeScenario.items.map((item, rIdx) => {
+                                                                    const before = item.title.slice(0, item.matchStart)
+                                                                    const hit = item.title.slice(item.matchStart, item.matchStart + item.matchLen)
+                                                                    const after = item.title.slice(item.matchStart + item.matchLen)
+                                                                    return <div
+                                                                        key={activeScenario.query + "-" + item.title}
+                                                                        className={rIdx === 0 ? "uk-palette-row is-top" : "uk-palette-row"}
+                                                                    >
+                                                                        <span className="uk-palette-row-left">
+                                                                            <i className={item.icon} aria-hidden="true" />
+                                                                            <span>
+                                                                                {before}
+                                                                                <mark className="uk-palette-mark">{hit}</mark>
+                                                                                {after}
+                                                                            </span>
+                                                                        </span>
+                                                                        <span className="uk-palette-chord tnum">{item.chord}</span>
+                                                                    </div>
+                                                                })}
+                                                            </div>
+
+                                                            <div className="uk-palette-canvas-wrap">
+                                                                <canvas
+                                                                    ref={paletteCanvasRef}
+                                                                    className="uk-canvas-fill"
+                                                                    aria-label="Fuzzy match ranking telemetry"
+                                                                />
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Chapter 05: 88 Themes Sweep + Real 2x Media Lightbox (25%-400%) + Audio Waveform */}
+                                                    <div
+                                                        className={showMedia ? "uk-media-layer is-visible" : "uk-media-layer"}
+                                                        aria-hidden={!showMedia}
+                                                    >
+                                                        <div className="uk-media-split">
+                                                            {/* Theme Token Sweep over real 2x guide_themes captures */}
+                                                            <div className="uk-theme-pane">
+                                                                <div className="uk-pane-head tnum">
+                                                                    <span>THEME TOKENS · 88 PALETTES</span>
+                                                                    <span>.colortheme</span>
+                                                                </div>
+                                                                <div className="uk-theme-sweep-frame">
+                                                                    <img
+                                                                        src="/images/guide_themes_dark.png"
+                                                                        alt="upkit built-in dark themes capture"
+                                                                        className="uk-theme-img"
+                                                                        decoding="async"
+                                                                    />
+                                                                    <div className="uk-theme-sweep-clip">
+                                                                        <img
+                                                                            src="/images/guide_themes_light.png"
+                                                                            alt="upkit built-in light themes capture"
+                                                                            className="uk-theme-img"
+                                                                            decoding="async"
+                                                                        />
+                                                                    </div>
+                                                                    <div className="uk-theme-sweep-line" aria-hidden="true" />
+                                                                </div>
+                                                                <div className="uk-swatch-row">
+                                                                    {THEME_SWATCHES.map((sw) => <span key={sw.id} className="uk-swatch-chip tnum">
+                                                                        <span
+                                                                            className="uk-swatch-dot"
+                                                                            style={{ backgroundColor: sw.bg, borderColor: sw.fg }}
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                        <span>{sw.name}</span>
+                                                                    </span>)}
+                                                                </div>
+                                                            </div>
+
+                                                            {/* Real 2x guide_media capture with 25%-400% Lightbox Zoom + Audio Player */}
+                                                            <div className="uk-lightbox-pane">
+                                                                <div className="uk-pane-head tnum">
+                                                                    <span>LIGHTBOX ZOOM</span>
+                                                                    <div className="uk-zoom-controls">
+                                                                        <button
+                                                                            type="button"
+                                                                            tabIndex={showMedia ? 0 : -1}
+                                                                            className="uk-zoom-btn"
+                                                                            onClick={() => {
+                                                                                setZoomPinned(true)
+                                                                                setZoomIdx((prev) => Math.max(0, prev - 1))
+                                                                            }}
+                                                                            aria-label="Zoom out"
+                                                                        >
+                                                                            <i className="ri-subtract-line" aria-hidden="true" />
+                                                                        </button>
+                                                                        <span className="uk-zoom-val tnum">{zoomPct}%</span>
+                                                                        <button
+                                                                            type="button"
+                                                                            tabIndex={showMedia ? 0 : -1}
+                                                                            className="uk-zoom-btn"
+                                                                            onClick={() => {
+                                                                                setZoomPinned(true)
+                                                                                setZoomIdx((prev) => Math.min(ZOOM_PRESETS.length - 1, prev + 1))
+                                                                            }}
+                                                                            aria-label="Zoom in"
+                                                                        >
+                                                                            <i className="ri-add-line" aria-hidden="true" />
+                                                                        </button>
+                                                                    </div>
+                                                                </div>
+
+                                                                <div className="uk-lightbox-viewport">
+                                                                    <img
+                                                                        src={isDark ? "/images/guide_media_dark.png" : "/images/guide_media_light.png"}
+                                                                        alt="upkit native inline media and lightbox capture"
+                                                                        className="uk-media-zoom-img"
+                                                                        style={{ transform: "scale(" + zoomScale.toFixed(2) + ")" }}
+                                                                        decoding="async"
+                                                                    />
+                                                                    <span className="uk-zoom-range-tag tnum">25% — 400%</span>
+                                                                </div>
+
+                                                                <div className="uk-audio-bar">
+                                                                    <button
+                                                                        type="button"
+                                                                        tabIndex={showMedia ? 0 : -1}
+                                                                        className="uk-audio-btn"
+                                                                        onClick={() => setAudioPlaying((prev) => !prev)}
+                                                                        aria-label={audioPlaying ? "Pause audio waveform" : "Play audio waveform"}
+                                                                    >
+                                                                        <i className={audioPlaying ? "ri-pause-line" : "ri-play-line"} aria-hidden="true" />
+                                                                    </button>
+                                                                    <div className="uk-audio-wave-wrap">
+                                                                        <canvas
+                                                                            ref={audioCanvasRef}
+                                                                            className="uk-canvas-fill"
+                                                                            aria-label="Native audio player waveform"
+                                                                        />
+                                                                    </div>
+                                                                    <span className="uk-audio-time tnum">01:14</span>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {/* Native Status Bar */}
+                                            <div className="uk-win-statusbar tnum">
+                                                <span>{statusLeft}</span>
+                                                <span>{statusRight}</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
+                </div>
 
-                    <div className="uk-mobile-tour">
-                        <div className="uk-mobile-frame">
+                {/* Invisible Discrete Sentinel Bands (5 x 48dvh + 50dvh padding = 290dvh total) */}
+                <div className="uk-sc-sentinels" aria-hidden="true">
+                    {CHAPTERS.map((ch, idx) => <div
+                        key={"sent-" + ch.id}
+                        className="uk-sc-sentinel"
+                        data-chapter-idx={String(idx)}
+                        ref={(el) => { sentinelRefs.current[idx] = el }}
+                    />)}
+                </div>
+            </div>
+        </div>
+
+        {/* Mobile / Tablet Snap Track (Zero Scroll Jacking, <= 1080px) */}
+        <div className="uk-sc-mobile">
+            <div className="container">
+                <div className="uk-sc-mobile-head">
+                    <p className="section-eyebrow tnum">{active.num} / 05 — {active.tab}</p>
+                    <div className="uk-sc-mobile-tabs" role="tablist" aria-label="Mobile showcase chapters">
+                        {CHAPTERS.map((ch, idx) => <button
+                            key={"mtab-" + ch.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={idx === activeIdx}
+                            className={idx === activeIdx ? "uk-sc-mtab is-active" : "uk-sc-mtab"}
+                            onClick={() => selectChapter(idx)}
+                        >
+                            <span className="tnum">{ch.num}</span>
+                            <span>{ch.tab}</span>
+                        </button>)}
+                    </div>
+                </div>
+
+                <div className="uk-mobile-canvas-card">
+                    <div className="uk-mobile-canvas-bar tnum">
+                        <span>{statusLeft}</span>
+                        <span>{statusRight}</span>
+                    </div>
+                    <div className="uk-mobile-canvas-stage">
+                        <canvas
+                            ref={mobileCanvasRef}
+                            className="uk-canvas-fill"
+                            aria-label="Live mobile upkit feature visualization"
+                        />
+                    </div>
+                </div>
+
+                <div
+                    className="uk-mobile-snap-track"
+                    ref={mobileTrackRef}
+                    onScroll={handleMobileSnapScroll}
+                >
+                    {CHAPTERS.map((ch) => <article key={"mcard-" + ch.id} className="uk-mobile-snap-card">
+                        <div className="uk-mobile-shot-frame">
                             <img
-                                src={isDark ? mobileActive.imgDark : mobileActive.imgLight}
-                                alt={mobileActive.alt}
-                                className="uk-mobile-img"
+                                src={isDark ? ch.imgDark : ch.imgLight}
+                                alt={ch.alt}
+                                className="uk-mobile-shot-img"
                                 decoding="async"
                             />
                         </div>
-                        <div className="uk-mobile-head">
-                            <p className="section-eyebrow tnum">{mobileActive.num} / 05  {mobileActive.tab}</p>
-                            <h2 className="uk-tour-heading">{mobileActive.title}</h2>
-                            <p className="uk-tour-sub">{mobileActive.summary}</p>
-                        </div>
-                        <div className="uk-mobile-callouts">
-                            {mobileActive.callouts.map((c) => <div key={mobileActive.id + "-m-" + c.id} className="uk-mobile-callout">
-                                <span className="uk-callout-badge tnum">{c.badge}</span>
-                                <strong className="uk-callout-title">{c.title}</strong>
-                                <p className="uk-callout-desc">{c.desc}</p>
-                            </div>)}
-                        </div>
-                        <div className="uk-mobile-finale">
-                            <div>
-                                <p className="section-eyebrow">Ready to build</p>
-                                <h3 className="uk-finale-title">Ready to ship native desktop apps?</h3>
-                            </div>
-                            <div className="btn-row">
-                                <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>
-                                    <i className="ri-download-line" aria-hidden="true" />
-                                    <span>Download & Install</span>
-                                </a>
-                                <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
-                                    <i className="ri-layout-masonry-line" aria-hidden="true" />
-                                    <span>Layout Studio</span>
-                                </a>
+                        <div className="uk-mobile-card-body">
+                            <p className="section-eyebrow tnum">{ch.num} / 05 — {ch.tab}</p>
+                            <h3 className="uk-mobile-card-title">{ch.title}</h3>
+                            <p className="uk-mobile-card-summary">{ch.summary}</p>
+                            <div className="uk-acc-badges">
+                                {ch.badges.map((b) => <span key={"mb-" + ch.id + "-" + b} className="uk-acc-badge tnum">
+                                    {b}
+                                </span>)}
                             </div>
                         </div>
+                    </article>)}
+                </div>
+
+                <div className="uk-mobile-dots" role="tablist" aria-label="Slide indicators">
+                    {CHAPTERS.map((ch, idx) => <button
+                        key={"mdot-" + ch.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={idx === activeIdx}
+                        aria-label={"Chapter " + ch.num + ": " + ch.tab}
+                        className={idx === activeIdx ? "uk-mobile-dot is-active" : "uk-mobile-dot"}
+                        onClick={() => selectChapter(idx)}
+                    />)}
+                </div>
+
+                <div className="uk-mobile-cta">
+                    <div className="btn-row">
+                        <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>
+                            <i className="ri-download-line" aria-hidden="true" />
+                            <span>Download & Install</span>
+                        </a>
+                        <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
+                            <i className="ri-layout-masonry-line" aria-hidden="true" />
+                            <span>Layout Studio</span>
+                        </a>
                     </div>
                 </div>
             </div>
