@@ -28,9 +28,9 @@ test "pure-up VT100 SGR, Bracketed Paste, REP, scrollback pinning, and Unicode w
     vt = TermVt(80, 10, 0xF4F4F5, 0x0B0B0C)
     vt.feed("\x1b[?2004h")
     assertTrue(vt.bracketedPaste)
-    vt.feed("\x1b[38;2;255;128;0mHello ＡＢ\x1b[0m\r\n")
+    vt.feed("\x1b[38;2;255;128;0mHello 한글\x1b[0m\r\n")
     assertTrue(vt.liveRowText(0).contains("Hello"))
-    assertTrue(vt.liveRowText(0).contains("ＡＢ"))
+    assertTrue(vt.liveRowText(0).contains("한글"))
 
     # CSI b (REP) and procedural glyph classification
     vt.feed("█\x1b[4b\r\n")
@@ -41,7 +41,7 @@ test "pure-up VT100 SGR, Bracketed Paste, REP, scrollback pinning, and Unicode w
     assertTrue(boxDrawingMask(0x2500) == 3)
     assertEq(parseHexColor("#FF8000", 0), 0xFF8000)
     assertTrue(ansi256Color(196) > 0)
-    assertEq(encodeUtf8Cp(0x2605), "★")
+    assertEq(encodeUtf8Cp(0xD55C), "한")
 
     # Scrollback pinning during live output animations
     for i in range(25) {
@@ -97,10 +97,10 @@ test "pure-up recursive binary split tree, image scanner with Korean postpositio
     assertTrue(sPure.isPurePathLine)
     assertEq(len(sPure.paths), 2)
 
-    sMixed = scanLineForImages("Files at " + img1 + ", " + img2 + "—ready to inspect.", List<str>())
+    sMixed = scanLineForImages("파일은 " + img1 + ", " + img2 + "에서 확인 가능합니다.", List<str>())
     assertFalse(sMixed.isPurePathLine)
     assertEq(len(sMixed.paths), 2)
-    assertEq(trimImagePathToken(img2 + "—"), img2)
+    assertEq(trimImagePathToken(img2 + "에서"), img2)
     file.remove(img1)
     file.remove(img2)
 
@@ -230,12 +230,12 @@ test "CSS color swatches, 10-line syntax-highlighted code preview, Korean cell-c
     assertTrue(writeRgbaPng(tmpPng, p, 4, 4))
     assertTrue(file.exists(tmpPng))
     vt2 = TermVt(120, 6, 0xF4F4F5, 0x0B0B0C)
-    vt2.feed("ＡＢ " + tmpPng + "—check\r\n")
+    vt2.feed("한글 " + tmpPng + "에서 확인\r\n")
     vt2.feed(tmpPng + "\r\n")
     scMixed = scanRowForImages(vt2.visibleRow(0), List<str>())
     assertFalse(scMixed.isPurePathLine)
     assertEq(len(scMixed.paths), 1)
-    # "ＡＢ " occupies 5 terminal columns (2 + 2 + 1), NOT 7 UTF-8 bytes!
+    # "한글 " occupies 5 terminal columns (2 + 2 + 1), NOT 7 UTF-8 bytes!
     assertEq(scMixed.c0s[0], 5)
     scPure = scanRowForImages(vt2.visibleRow(1), List<str>())
     assertTrue(scPure.isPurePathLine)
@@ -276,7 +276,7 @@ test "YouTube URL inline and mixed-line preview detection across watch, youtu.be
     assertEq(extractYouTubeVideoId("https://www.youtube.com/watch\\?v\\=6ABXIjC53JI"), "6ABXIjC53JI")
     assertEq(extractYouTubeVideoId("https://youtu.be/6ABXIjC53JI?si=abc123"), "6ABXIjC53JI")
     assertEq(extractYouTubeVideoId("https://www.youtube.com/shorts/6ABXIjC53JI"), "6ABXIjC53JI")
-    assertEq(extractYouTubeVideoId("https://youtu.be/6ABXIjC53JI—watch"), "6ABXIjC53JI")
+    assertEq(extractYouTubeVideoId("https://youtu.be/6ABXIjC53JI에서"), "6ABXIjC53JI")
     assertEq(extractYouTubeVideoId("https://example.com/not-youtube"), "")
 
     # Pure YouTube URL line -> inline preview chip enabled
@@ -331,7 +331,7 @@ test "universal media and document preview: audio WAV waveform, PDF metadata, ZI
     assertTrue(pdfInfo.metaLine.contains("PDF 1.7"))
     assertTrue(pdfInfo.metaLine.contains("2 pages"))
     assertTrue(pdfInfo.lines[0].contains("Architecture Spec"))
-    sPdfMixed = scanLineForImages("Report at " + pdfPath + "—open now.", List<str>())
+    sPdfMixed = scanLineForImages("보고서는 " + pdfPath + "에서 확인하세요.", List<str>())
     assertFalse(sPdfMixed.isPurePathLine)
     assertEq(sPdfMixed.kinds[0], "pdf")
     file.remove(pdfPath)
@@ -476,7 +476,7 @@ test "pane drag text selection extraction and tab/split lifecycle helpers" {
     app.createTabInWindow(win, 0, 80, 24, true)
     p = expect(win.activePaneObj(), "pane")
 
-    p.vt.feed("Hello ＡＢ World\r\nSecond Line\r\nThird")
+    p.vt.feed("Hello 한글 World\r\nSecond Line\r\nThird")
     # Forward multi-line selection from (0, 6) to (1, 5)
     p.selActive = true
     p.selR0 = 0
@@ -487,14 +487,14 @@ test "pane drag text selection extraction and tab/split lifecycle helpers" {
     assertTrue(p.isCellSelected(0, 6))
     assertTrue(p.isCellSelected(1, 5))
     assertFalse(p.isCellSelected(1, 6))
-    assertEq(p.selectedText(), "ＡＢ World\nSecond")
+    assertEq(p.selectedText(), "한글 World\nSecond")
 
     # Reversed selection normalizes identically
     p.selR0 = 1
     p.selC0 = 5
     p.selR1 = 0
     p.selC1 = 6
-    assertEq(p.selectedText(), "ＡＢ World\nSecond")
+    assertEq(p.selectedText(), "한글 World\nSecond")
     p.clearSelection()
     assertFalse(p.selActive)
     assertEq(p.selectedText(), "")
@@ -688,11 +688,11 @@ test "staged multi-line paste badge and one-shot atomic backspace" {
     assertEq(p.stagedPaste[0].lines, 5)
     assertEq(p.stagedPaste[0].label, "copied 5 lines")
 
-    # Typing UTF-8/ASCII suffix after badge, then backspacing char-by-char and deleting badge in ONE backspace
-    p.stagedAppendTyped(" ★◆")
+    # Typing Korean/ASCII suffix after badge, then backspacing char-by-char and deleting badge in ONE backspace
+    p.stagedAppendTyped(" 설명")
     assertEq(len(p.stagedPaste), 2)
     assertTrue(p.stagedBackspace())
-    assertEq(p.stagedPaste[1].text, " ★")
+    assertEq(p.stagedPaste[1].text, " 설")
     assertTrue(p.stagedBackspace())
     assertEq(p.stagedPaste[1].text, " ")
     assertTrue(p.stagedBackspace())
@@ -1001,8 +1001,8 @@ test "tab drag reorder, remix icons v4.6 alignment, and realtime telemetry statu
     assertTrue(len(wrappedEn) >= 2)
     wrappedHard = termWrapDisplayLine("abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", 24)
     assertTrue(len(wrappedHard) >= 2)
-    wrappedWide = termWrapDisplayLine("ＡＢＣＤＥＦＧＨＩＪ ＫＬＭＮＯＰＱＲＳＴ café 🚀🚀", 24)
-    assertTrue(len(wrappedWide) >= 2)
+    wrappedKo = termWrapDisplayLine("에이전트에 요청 보내기 한글 줄바꿈 테스트입니다 café 🚀🚀", 24)
+    assertTrue(len(wrappedKo) >= 2)
     assertEq(termShellQuoteSingle("a'b"), "'a'\\''b'")
 
     win.agentMessages.clear()
@@ -1086,9 +1086,9 @@ test "tab drag reorder, remix icons v4.6 alignment, and realtime telemetry statu
 }
 
 test "Unified IME routing, target-scoped preedit, and UTF-8 safe Backspace across terminal, Agent, Search, Rename, Settings, and IDE Palette" {
-    # 1. UTF-8 safe single-codepoint deletion (3-byte UTF-8, ASCII 1-byte, Emoji 4-byte)
-    assertEq(utf8PopLastChar("★◆"), "★")
-    assertEq(utf8PopLastChar("★"), "")
+    # 1. UTF-8 safe single-codepoint deletion (Hangul 3-byte, ASCII 1-byte, Emoji 4-byte)
+    assertEq(utf8PopLastChar("안녕"), "안")
+    assertEq(utf8PopLastChar("안"), "")
     assertEq(utf8PopLastChar(""), "")
     assertEq(utf8PopLastChar("hi🔥"), "hi")
 
@@ -1100,13 +1100,13 @@ test "Unified IME routing, target-scoped preedit, and UTF-8 safe Backspace acros
     po = win.activePaneObj()
     assertFalse(isNil(po))
     p = expect(po, "pane")
-    p.vt.feed("ＡＢ search test line\r\n")
+    p.vt.feed("한글 검색 테스트 line\r\n")
 
     # 2. Default target is terminal
     assertEq(app.imeTargetKind(win), "terminal")
     win.imeComposing = true
-    win.imePreedit = "★"
-    assertEq(app.imePreeditFor(win, "terminal"), "★")
+    win.imePreedit = "하"
+    assertEq(app.imePreeditFor(win, "terminal"), "하")
     assertEq(app.imePreeditFor(win, "agent"), "")
     assertEq(app.imePreeditFor(win, "search"), "")
 
@@ -1114,44 +1114,44 @@ test "Unified IME routing, target-scoped preedit, and UTF-8 safe Backspace acros
     win.agentSplitOpen = true
     win.agentFocused = true
     assertEq(app.imeTargetKind(win), "agent")
-    assertEq(app.imePreeditFor(win, "agent"), "★")
+    assertEq(app.imePreeditFor(win, "agent"), "하")
     assertEq(app.imePreeditFor(win, "terminal"), "")
-    assertTrue(app.routeImeCommit(win, "show cwd ★◆"))
-    assertEq(win.agentInput.buf, "show cwd ★◆")
+    assertTrue(app.routeImeCommit(win, "현재 경로 알려줘"))
+    assertEq(win.agentInput.buf, "현재 경로 알려줘")
     win.agentInput.backspace()
-    assertEq(win.agentInput.buf, "show cwd ★")
+    assertEq(win.agentInput.buf, "현재 경로 알려")
 
     # 4. Search bar receives IME commits & triggers live search
     win.searchOpen = true
     assertEq(app.imeTargetKind(win), "search")
-    assertEq(app.imePreeditFor(win, "search"), "★")
-    assertTrue(app.routeImeCommit(win, "ＡＢ"))
-    assertEq(win.searchInput.buf, "ＡＢ")
+    assertEq(app.imePreeditFor(win, "search"), "하")
+    assertTrue(app.routeImeCommit(win, "한글"))
+    assertEq(win.searchInput.buf, "한글")
     assertTrue(len(win.searchHits) >= 1)
     win.searchOpen = false
 
     # 5. Tab rename receives IME commits
     win.renameTabIdx = 0
     assertEq(app.imeTargetKind(win), "rename")
-    assertTrue(app.routeImeCommit(win, "work★◆"))
-    assertEq(win.renameInput.buf, "work★◆")
+    assertTrue(app.routeImeCommit(win, "작업탭"))
+    assertEq(win.renameInput.buf, "작업탭")
     win.renameTabIdx = -1
 
     # 6. History search receives IME commits
     win.agentFocused = false
     win.histOpen = true
     assertEq(app.imeTargetKind(win), "hist")
-    assertTrue(app.routeImeCommit(win, "α"))
-    assertEq(win.histInput.buf, "α")
+    assertTrue(app.routeImeCommit(win, "깃"))
+    assertEq(win.histInput.buf, "깃")
     win.histOpen = false
 
-    # 7. Settings modal numeric field accepts digits only and blocks non-digits from leaking to terminal
+    # 7. Settings modal numeric field accepts digits only and blocks Hangul from leaking to terminal
     win.settingsOpen = true
     assertEq(app.imeTargetKind(win), "none")
-    assertFalse(app.routeImeCommit(win, "★"))
+    assertFalse(app.routeImeCommit(win, "안"))
     win.settingsNumField = 1
     assertEq(app.imeTargetKind(win), "settings_num")
-    assertFalse(app.routeImeCommit(win, "★◆"))
+    assertFalse(app.routeImeCommit(win, "한글"))
     assertTrue(app.routeImeCommit(win, "18"))
     assertEq(win.settingsNumInput.buf, "18")
     win.settingsNumField = 0
@@ -1161,18 +1161,18 @@ test "Unified IME routing, target-scoped preedit, and UTF-8 safe Backspace acros
     assertFalse(app.routeImeCommit(win, ""))
     p.inlineAtActive = true
     p.inlineAtBuf = "@"
-    assertTrue(app.routeImeCommit(win, "αβ"))
-    assertEq(p.inlineAtBuf, "@αβ")
+    assertTrue(app.routeImeCommit(win, "질문"))
+    assertEq(p.inlineAtBuf, "@질문")
     p.inlineAtActive = false
     p.inlineAtBuf = ""
 
     _ = p.stagePasteText("line1\nline2\nline3\nline4\nline5")
     assertTrue(p.hasStagedPaste())
-    assertTrue(app.routeImeCommit(win, "★◆●"))
+    assertTrue(app.routeImeCommit(win, "테스트"))
     p.stagedClear()
 
-    assertTrue(app.routeImeCommit(win, "★◆"))
-    assertTrue(p.curInput.contains("★◆"))
+    assertTrue(app.routeImeCommit(win, "안녕"))
+    assertTrue(p.curInput.contains("안녕"))
 
     app.clearImeState(win)
     assertFalse(win.imeComposing)
@@ -1184,19 +1184,19 @@ test "Unified IME routing, target-scoped preedit, and UTF-8 safe Backspace acros
     assertEq(app.imeTargetKind(win), "none")
     win.dropConfirmOpen = false
 
-    # 10. IDE Command Palette accepts UTF-8, renders preedit & UTF-8 safe BackSpace
+    # 10. IDE Command Palette accepts Hangul/CJK UTF-8, renders preedit & UTF-8 safe BackSpace
     ide = IdeDockState("upstudio", "dark")
     ide.paletteOpen = true
-    assertTrue(ideHandleKey(ide, "", "★◆", false))
-    assertEq(ide.paletteQuery, "★◆")
+    assertTrue(ideHandleKey(ide, "", "한글", false))
+    assertEq(ide.paletteQuery, "한글")
     ide.imeComposing = true
-    ide.imePreedit = "●"
+    ide.imePreedit = "입"
     scIme = buildIdeDockScene(ide, 1280, 760)
     assertTrue(len(scIme.cmds) > 10)
     ide.imeComposing = false
     ide.imePreedit = ""
     assertTrue(ideHandleKey(ide, "BackSpace", "", false))
-    assertEq(ide.paletteQuery, "★")
+    assertEq(ide.paletteQuery, "한")
     assertTrue(ideHandleKey(ide, "BackSpace", "", false))
     assertEq(ide.paletteQuery, "")
 
