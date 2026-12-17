@@ -3,7 +3,7 @@
 
 import path
 import tokenizeCodeLine, expandTabsLine from native.syntax
-import ideSyntaxColor, ideLangForPath, ideInspectImage, ideParseJsonDoc, ideParseCsv from native.ide_viewers
+import ideSyntaxColor, ideLangForPath, ideDetectViewerKind, ideViewerIconName, ideInspectImage, ideParseJsonDoc, ideParseCsv from native.ide_viewers
 import IdeThemeTokens, IdeDockScene, IdeDockState, IdeEditorTab from native.ide_dock
 
 func ideTruncate(s: str, maxChars: int) -> str {
