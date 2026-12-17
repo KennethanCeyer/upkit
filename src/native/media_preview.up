@@ -56,9 +56,6 @@ func mpCPclose(fp: Ptr) -> int32
 @c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "rename")
 func mpCRename(oldPath: str, newPath: str) -> int32
 
-@c.extern(lib = "libpthread.so.0|libc.so.6|/usr/lib/libSystem.B.dylib", sym = "pthread_detach")
-func mpCPthreadDetach(tid: int64) -> int32
-
 @c.extern(lib = "libglib-2.0.so.0", sym = "g_idle_add")
 func mpLxPostWakeIdle(fn: Ptr, data: Ptr) -> uint32
 
@@ -347,14 +344,8 @@ func mpHashPath(s: str) -> int {
     return h
 }
 
-@c.callback
-func mpThumbWorker(arg: Ptr) -> Ptr {
-    if arg.isNull() { return c.null() }
-    mode = arg.readU8(0)
-    srcPath = arg.offset(16).readStr()
-    outPath = arg.offset(336).readStr()
-    c.free(arg)
-    if srcPath == "" || outPath == "" { return c.null() }
+func mpRunThumbJob(mode: int, srcPath: str, outPath: str) -> nil {
+    if srcPath == "" || outPath == "" { return }
     tmpPath = outPath + ".tmp"
 
     if mode == 1 {
@@ -374,6 +365,16 @@ func mpThumbWorker(arg: Ptr) -> Ptr {
         if !fp.isNull() { mpCPclose(fp) }
         if file.exists(tmpPath + ".jpg") { mpCRename(tmpPath + ".jpg", outPath) }
     }
+}
+
+@c.callback
+func mpThumbWorker(arg: Ptr) -> Ptr {
+    if arg.isNull() { return c.null() }
+    mode = arg.readU8(0)
+    srcPath = arg.offset(16).readStr()
+    outPath = arg.offset(336).readStr()
+    c.free(arg)
+    mpRunThumbJob(mode, srcPath, outPath)
 
     prev = c.getGlobal(200).addr()
     c.setGlobal(200, c.ptr(prev + 1))
@@ -384,30 +385,65 @@ func mpThumbWorker(arg: Ptr) -> Ptr {
     return c.null()
 }
 
+func mpDrainAsyncThumbs() -> int {
+    joined = 0
+    for ti in range(8) {
+        tid = c.getGlobal(192 + ti).addr()
+        if tid != 0 {
+            c.setGlobal(192 + ti, c.null())
+            c.joinThread(tid)
+            joined += 1
+        }
+    }
+    return joined
+}
+
+func mpSpawnThumbJob(mode: int, srcPath: str, outPath: str) -> bool {
+    if platformCurrentOs() == "windows" { return false }
+    job = c.calloc(1, 660)
+    if job.isNull() { return false }
+    job.writeU8(0, mode)
+    for i in range(min(315, len(srcPath))) { job.writeU8(16 + i, srcPath.byteAt(i)) }
+    for i in range(min(315, len(outPath))) { job.writeU8(336 + i, outPath.byteAt(i)) }
+    tid = c.spawnThread(c.fnPtr(mpThumbWorker), job)
+    if tid == 0 {
+        c.free(job)
+        return false
+    }
+    # Track joinable worker handles in slots 192..199 (ring cursor in slot 203)
+    # so mpDrainAsyncThumbs() cleanly joins all workers with 0 leaked bytes on exit.
+    cur = c.getGlobal(203).addr()
+    slot = 192 + (cur % 8)
+    c.setGlobal(203, c.ptr((cur + 1) & 0x7FFFFFFF))
+    oldTid = c.getGlobal(slot).addr()
+    if oldTid != 0 {
+        c.setGlobal(slot, c.null())
+        c.joinThread(oldTid)
+    }
+    c.setGlobal(slot, c.ptr(tid))
+    return true
+}
+
 func mpEnsureAsyncThumb(mode: int, srcPath: str, ext: str) -> str {
     if platformCurrentOs() == "windows" { return "" }
     h = mpHashPath(str(mode) + ":" + srcPath)
     outPath = path.join(file.tempDir(), "upterm_mp_" + str(h) + ext)
     if file.exists(outPath) { return outPath }
+    # Only spawn async thumbnail workers when a live GUI wake handler is registered;
+    # headless/CLI inspection must never leak orphan background threads.
+    if c.getGlobal(201).isNull() { return "" }
 
-    # Dedup ring using atomic slots 202..249 (48 slots)
+    # Dedup ring using atomic slots 204..251 (48 slots; preserves 200..203 for wake/gen/cursor)
     freeSlot = -1
     for si in range(48) {
-        cur = c.getGlobal(202 + si).addr()
+        cur = c.getGlobal(204 + si).addr()
         if cur == h { return "" }
-        if cur == 0 && freeSlot < 0 { freeSlot = 202 + si }
+        if cur == 0 && freeSlot < 0 { freeSlot = 204 + si }
     }
-    if freeSlot < 0 { freeSlot = 202 + (h % 48) }
+    if freeSlot < 0 { freeSlot = 204 + (h % 48) }
     c.setGlobal(freeSlot, c.ptr(h))
 
-    job = c.calloc(1, 660)
-    if job.isNull() { return "" }
-    job.writeU8(0, mode)
-    for i in range(min(315, len(srcPath))) { job.writeU8(16 + i, srcPath.byteAt(i)) }
-    for i in range(min(315, len(outPath))) { job.writeU8(336 + i, outPath.byteAt(i)) }
-    tid = c.spawnThread(c.fnPtr(mpThumbWorker), job)
-    if tid != 0 { mpCPthreadDetach(tid) }
-    else { c.free(job) }
+    mpSpawnThumbJob(mode, srcPath, outPath)
     return ""
 }
 

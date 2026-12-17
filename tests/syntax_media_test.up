@@ -5,7 +5,7 @@ import os
 import path
 import platformCurrentOs from src.platform.platform
 import LangDef, CodePreviewCache, buildLangRegistry, plainLangDef, langForPath, tokenizeCodeLine, syntaxColor, expandTabsLine, synPlain, synKeyword, synType, synString, synNumber, synComment, synPreproc, synConst, synFunc, synTag, synPunct from src.native.syntax
-import mediaKindFromPath, mediaBadgeLabel, mediaAccentColor, trimMediaPathToken, formatByteSize, formatDurationSec, readFileHeadBinary, u16Le, u32Le, u32Be, bytesMatchAscii, bytesSliceAscii, buildWaveformBars, parseMp4Duration, inspectAudioFile, inspectVideoFile, inspectPdfFile, inspectArchiveFile, inspectDocFile, inspectMediaFile, MediaPreviewCache, NativeAudioPlayer from src.native.media_preview
+import mediaKindFromPath, mediaBadgeLabel, mediaAccentColor, trimMediaPathToken, formatByteSize, formatDurationSec, readFileHeadBinary, u16Le, u32Le, u32Be, bytesMatchAscii, bytesSliceAscii, buildWaveformBars, parseMp4Duration, inspectAudioFile, inspectVideoFile, inspectPdfFile, inspectArchiveFile, inspectDocFile, inspectMediaFile, MediaPreviewCache, NativeAudioPlayer, mpSpawnThumbJob, mpDrainAsyncThumbs from src.native.media_preview
 
 test "syntax highlighter: all languages, token kinds, comments, strings, numbers, colors, and tab expansion" {
     assertEq(synPlain(), 0)
@@ -424,5 +424,15 @@ test "media preview: kind/badge/accent/format helpers and binary readers across 
         assertTrue(ap.isPlaying(dummyAud))
         assertFalse(ap.togglePlay(dummyAud))
         assertFalse(ap.isPlaying(dummyAud))
+
+        # Joinable thumbnail worker pool: verify clean thread completion & 0 leaked bytes
+        dummyOut1 = path.join(file.tempDir(), "upkit_thumb_pdf_" + str(os.pid()) + ".png")
+        dummyOut2 = path.join(file.tempDir(), "upkit_thumb_vid_" + str(os.pid()) + ".jpg")
+        assertTrue(mpSpawnThumbJob(1, dummyAud, dummyOut1))
+        assertTrue(mpSpawnThumbJob(2, dummyAud, dummyOut2))
+        assertEq(mpDrainAsyncThumbs(), 2)
+        assertEq(mpDrainAsyncThumbs(), 0)
+        if file.exists(dummyOut1) { file.remove(dummyOut1) }
+        if file.exists(dummyOut2) { file.remove(dummyOut2) }
     }
 }

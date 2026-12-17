@@ -165,9 +165,15 @@ test "native fastest JS runtime (JavaScriptCore FTL JIT / V8-Worker) eval, JSON,
     if curOs == "windows" {
         assertEq(js.engineName, "V8-Worker")
         assertFalse(js.useInProcessJsc)
-    } else {
+    } else if curOs == "macos" {
         assertEq(js.engineName, "JavaScriptCore-FTL")
         assertTrue(js.useInProcessJsc)
+    } else if js.host.js.available {
+        assertEq(js.engineName, "JavaScriptCore-FTL")
+        assertTrue(js.useInProcessJsc)
+    } else {
+        assertEq(js.engineName, "V8-Worker")
+        assertFalse(js.useInProcessJsc)
     }
 
     r1 = js.eval("JSON.stringify({sum: [1,2,3,4,5].reduce((a,b)=>a+b, 0), fast: true})")

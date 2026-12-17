@@ -7,7 +7,7 @@ import path
 import time
 import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, StagedPasteSeg, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, detectCodeRefOnRow, saveClipboardRgbaToTempPng, decodeFileUriToPath, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle, cPopen, cPclose from native.term_state
 import tokenizeCodeLine, syntaxColor from native.syntax
-import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo from native.media_preview
+import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo, mpDrainAsyncThumbs from native.media_preview
 import decodeRemixIcon from native.remix_icons
 import ideGenerateSamplePng from native.ide_viewers
 import IdeDockState, IdeDockScene, ideHandleClick, ideHandleKey, ideHandleScroll, ideCreateDemoWorkspace, ideAuditDesignCompliance from native.ide_dock
@@ -2508,6 +2508,7 @@ func lxOnDestroy(widget: Ptr, userData: Ptr) -> nil {
     }
     c.setGlobal(201, c.null())
     c.setGlobal(202, c.null())
+    mpDrainAsyncThumbs()
     lxGtkMainQuit()
 }
 
