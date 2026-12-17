@@ -314,7 +314,7 @@ func deskOnDestroy(widget: Ptr, userData: Ptr) -> nil {
 }
 
 func deskCssDark() -> str {
-    return """window, .background { background-color: #111113; color: #f4f4f5; font-family: 'Plus Jakarta Sans', 'Inter', 'Noto Sans', sans-serif; font-size: 13px; }
+    return """window, .background { background-color: #111113; color: #f4f4f5; font-family: 'Gilroy', 'Noto Sans', sans-serif; font-size: 13px; }
 headerbar { background-color: #18181b; background-image: none; border-bottom: 1px solid #27272a; box-shadow: none; min-height: 42px; padding: 0 10px; }
 headerbar .title { color: #f4f4f5; font-weight: 600; font-size: 13px; }
 headerbar .subtitle { color: #a1a1aa; font-size: 11px; }
@@ -333,7 +333,7 @@ textview, textview text { background-color: #111113; color: #e4e4e7; font-family
 }
 
 func deskCssLight() -> str {
-    return """window, .background { background-color: #ffffff; color: #111113; font-family: 'Plus Jakarta Sans', 'Inter', 'Noto Sans', sans-serif; font-size: 13px; }
+    return """window, .background { background-color: #ffffff; color: #111113; font-family: 'Gilroy', 'Noto Sans', sans-serif; font-size: 13px; }
 headerbar { background-color: #f4f4f5; background-image: none; border-bottom: 1px solid #e4e4e7; box-shadow: none; min-height: 42px; padding: 0 10px; }
 headerbar .title { color: #111113; font-weight: 600; font-size: 13px; }
 headerbar .subtitle { color: #52525b; font-size: 11px; }

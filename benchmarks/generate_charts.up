@@ -125,8 +125,8 @@ func renderSvg(rawJson: str, theme: str) -> str {
     headerTmpl = """<svg xmlns="http://www.w3.org/2000/svg" width="960" height="520" viewBox="0 0 960 520" role="img" aria-label="GUI Toolkit Benchmarks">
   <defs>
     <style>
-      @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&amp;display=swap');
-      text { font-family: 'Plus Jakarta Sans', 'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif; fill: __MAIN__; }
+      @import url('https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&amp;display=swap');
+      text { font-family: 'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif; fill: __MAIN__; }
       .title { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
       .unit { font-size: 12px; font-weight: 700; fill: __MUTED__; }
       .panel { font-size: 13px; font-weight: 700; }

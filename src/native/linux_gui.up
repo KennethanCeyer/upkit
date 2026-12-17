@@ -70,8 +70,8 @@ class LxGuiCtx {
         if this.hasPango {
             this.pangoMono = lxPangoFontFromStr("Menlo, DejaVu Sans Mono, monospace " + str(fs - 2))
             this.pangoMonoBold = lxPangoFontFromStr("Menlo, DejaVu Sans Mono, monospace Bold " + str(fs - 2))
-            this.pangoUi = lxPangoFontFromStr("Plus Jakarta Sans, Sans 10")
-            this.pangoUiSm = lxPangoFontFromStr("Plus Jakarta Sans, Sans 8")
+            this.pangoUi = lxPangoFontFromStr("Gilroy, Sans 10")
+            this.pangoUiSm = lxPangoFontFromStr("Gilroy, Sans 8")
             # Measure actual Pango monospace glyph advance so batched text runs align exactly with procedural cells & cursor
             msurf = lxCairoImgSurfCreate(0, 64, 32)
             if !msurf.isNull() {
@@ -3033,10 +3033,10 @@ class LxIdeGuiCtx {
             this.fontMono = lxPangoFontFromStr("Roboto Mono, DejaVu Sans Mono, monospace 9.5")
             this.fontMonoBold = lxPangoFontFromStr("Roboto Mono, DejaVu Sans Mono, monospace Bold 9.5")
             this.fontMonoSm = lxPangoFontFromStr("Roboto Mono, DejaVu Sans Mono, monospace 8.2")
-            this.fontUi = lxPangoFontFromStr("Gilroy, Pretendard, Plus Jakarta Sans, Sans 9.5")
-            this.fontUiBold = lxPangoFontFromStr("Gilroy, Pretendard, Plus Jakarta Sans, Sans Bold 9.5")
-            this.fontUiSm = lxPangoFontFromStr("Gilroy, Pretendard, Plus Jakarta Sans, Sans 8.5")
-            this.fontHeading = lxPangoFontFromStr("Gilroy, Pretendard, Plus Jakarta Sans, Sans Bold 10.5")
+            this.fontUi = lxPangoFontFromStr("Gilroy, Pretendard, Sans 9.5")
+            this.fontUiBold = lxPangoFontFromStr("Gilroy, Pretendard, Sans Bold 9.5")
+            this.fontUiSm = lxPangoFontFromStr("Gilroy, Pretendard, Sans 8.5")
+            this.fontHeading = lxPangoFontFromStr("Gilroy, Pretendard, Sans Bold 10.5")
         }
     }
 

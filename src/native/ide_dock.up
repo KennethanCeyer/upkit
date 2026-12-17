@@ -41,7 +41,7 @@ class IdeThemeTokens {
         this.radiusSm = 8.0
         this.radiusMd = 12.0
         this.radiusLg = 16.0
-        this.fontSans = "Gilroy, Pretendard, Plus Jakarta Sans, sans-serif"
+        this.fontSans = "Gilroy, Pretendard, sans-serif"
         this.fontMono = "Roboto Mono, Menlo, Consolas, monospace"
         if dark {
             this.mode = "dark"
