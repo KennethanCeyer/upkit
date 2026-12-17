@@ -567,6 +567,9 @@ func lxLayoutWindow(ctx: LxGuiCtx, win: TermWindow) -> nil {
     topY = 40
     botH = win.winH - topY
     if win.histOpen { botH -= 210 }
+    if win.agentSplitOpen || ctx.app.agentHudOpen {
+        botH -= clamp(win.agentSplitHeight, 150, max(160, win.winH - 180))
+    }
     if botH < 80 { botH = 80 }
     tb.layout(0, topY, win.winW, botH)
     for i in range(len(tb.panes)) {
@@ -605,7 +608,7 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
         bg = t.bgSubtle
         if isAct { bg = t.termBg } else if win.hoverZone == 1000 + i { bg = t.bgElevated }
         lxFillBox(cr, tx, 6, tw, 34, bg)
-        if isAct { lxFillBox(cr, tx, 6, tw, 2, t.textPrimary) }
+        if isAct { lxFillBox(cr, tx, 6, tw, 1, t.textPrimary) }
         fg = t.textSecondary
         if isAct { fg = t.textPrimary }
         lxVecShellIcon(cr, float(tx + 10), 16.5, 13.0, tb.iconKind, fg)
@@ -1256,16 +1259,52 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
         }
     }
 
-    # Search overlay
+    # Search overlay (1px hairline border, visible 1px cursor, explicit close button)
     if win.searchOpen {
-        sw = 340
-        sx = w - sw - 16
+        sw = 380
+        sx = max(12, w - sw - 16)
         sy = 48
-        lxFillBox(cr, sx, sy, sw, 36, t.bgSubtle)
+        bcolS = 0x3F3F46
+        if !t.isDark { bcolS = 0xD4D4D8 }
+        lxFillRoundBox(cr, sx, sy, sw, 36, 8.0, t.bgSubtle)
+        lxDrawRoundBorder(cr, sx, sy, sw, 36, 8.0, bcolS)
         q = win.searchInput.buf
-        if q == "" { q = "Find..." }
-        lxDrawText(ctx, cr, ctx.pangoUi, q, sx + 12, sy + 10, t.textPrimary)
-        lxDrawText(ctx, cr, ctx.pangoUiSm, str(len(win.searchHits)) + " hits", sx + sw - 64, sy + 11, t.textSecondary)
+        if q == "" {
+            lxDrawText(ctx, cr, ctx.pangoUi, "Find in terminal...", sx + 12, sy + 10, t.textSecondary)
+            lxDrawLine(cr, sx + 12, sy + 8, sx + 12, sy + 28, t.textPrimary, 1.0)
+        } else {
+            lxDrawText(ctx, cr, ctx.pangoUi, q, sx + 12, sy + 10, t.textPrimary)
+            curOff = lxMeasureTextWidth(ctx, cr, ctx.pangoUi, q.readN(0, clamp(win.searchInput.cursor, 0, len(q))).toStr())
+            lxDrawLine(cr, sx + 12 + curOff, sy + 8, sx + 12 + curOff, sy + 28, t.textPrimary, 1.0)
+        }
+        lxDrawText(ctx, cr, ctx.pangoUiSm, str(len(win.searchHits)) + " hits", sx + sw - 96, sy + 11, t.textSecondary)
+        lxFillRoundBox(cr, sx + sw - 32, sy + 6, 24, 24, 5.0, t.bgElevated)
+        lxDrawRoundBorder(cr, sx + sw - 32, sy + 6, 24, 24, 5.0, bcolS)
+        lxVecCloseX(cr, float(sx + sw - 20), float(sy + 18), 4.0, t.textPrimary, 1.0)
+    }
+
+    # Full-width Bottom Split Agent View (replaces bottom-right floating box)
+    if win.agentSplitOpen || ctx.app.agentHudOpen {
+        ah = clamp(win.agentSplitHeight, 150, max(160, h - 180))
+        ay = h - ah
+        bcolA = 0x3F3F46
+        if !t.isDark { bcolA = 0xD4D4D8 }
+        lxFillBox(cr, 0, ay, w, ah, t.bgSubtle)
+        lxDrawLine(cr, 0, ay, w, ay, bcolA, 1.0)
+        lxDrawLine(cr, 0, ay + 34, w, ay + 34, bcolA, 1.0)
+        lxDrawText(ctx, cr, ctx.pangoMonoBold, "Agent · " + ctx.app.agentModelId, 16, ay + 9, t.textPrimary)
+        lxFillRoundBox(cr, w - 34, ay + 6, 24, 22, 5.0, t.bgElevated)
+        lxDrawRoundBorder(cr, w - 34, ay + 6, 24, 22, 5.0, bcolA)
+        lxVecCloseX(cr, float(w - 22), float(ay + 17), 4.0, t.textPrimary, 1.0)
+        bodyY = ay + 44
+        if len(win.agentMessages) == 0 {
+            lxDrawText(ctx, cr, ctx.pangoUi, ctx.app.agentHudText, 16, bodyY, t.textSecondary)
+        } else {
+            for mi in range(max(0, len(win.agentMessages) - 5), len(win.agentMessages)) {
+                lxDrawText(ctx, cr, ctx.pangoMono, win.agentMessages[mi], 16, bodyY, t.textPrimary)
+                bodyY += 22
+            }
+        }
     }
 
     # Bottom command history drawer
@@ -2362,6 +2401,16 @@ func lxOnPtyReadable(fd: int32, cond: uint32, userData: Ptr) -> int32 {
                     p.vt.feed(chunk)
                     rep = p.vt.drainReplies()
                     if rep != "" { ctx.app.pty.write(p.sid, rep) }
+                    ctls = p.vt.drainControlCmds()
+                    for ci in range(len(ctls)) {
+                        if ctx.app.applyControlCommand(win, ctls[ci]) {
+                            if ctx.app.fontDirty {
+                                ctx.initFonts(ctx.app.fontSize)
+                                ctx.app.fontDirty = false
+                            }
+                            lxLayoutWindow(ctx, win)
+                        }
+                    }
                     dirty = true
                 }
                 if p.vt.isSyncUpdating() { anySync = true }

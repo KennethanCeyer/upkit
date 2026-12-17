@@ -44,6 +44,9 @@ func macMsgVoidI64(obj: Ptr, sel: Ptr, v: int64) -> nil
 func macMsgVoidU64(obj: Ptr, sel: Ptr, v: uint64) -> nil
 
 @c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgVoidF64(obj: Ptr, sel: Ptr, v: float64) -> nil
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
 func macMsgVoidPtrI64(obj: Ptr, sel: Ptr, p: Ptr, idx: int64) -> nil
 
 @c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
@@ -68,6 +71,9 @@ func macMsgF64(obj: Ptr, sel: Ptr) -> float64
 
 @c.extern(lib = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", sym = "CFStringCreateWithCString")
 func macCfStrCreate(alloc: Ptr, cstr: str, encoding: uint32) -> Ptr
+
+@c.extern(lib = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", sym = "CFStringGetCString")
+func macCfStrGetCString(cfStr: Ptr, buf: Ptr, bufSize: int64, encoding: uint32) -> int8
 
 @c.extern(lib = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", sym = "CFRelease")
 func macCfRelease(cf: Ptr) -> nil
@@ -178,6 +184,15 @@ func macCgSetShouldSmoothFonts(ctx: Ptr, flag: int8) -> nil
 @c.extern(lib = "/System/Library/Frameworks/CoreText.framework/CoreText", sym = "CTFontCreateWithName")
 func macCtFontCreate(nameCf: Ptr, size: float64, matrix: Ptr) -> Ptr
 
+@c.extern(lib = "/System/Library/Frameworks/CoreText.framework/CoreText", sym = "CTFontCopyPostScriptName")
+func macCtFontCopyPsName(font: Ptr) -> Ptr
+
+@c.extern(lib = "/System/Library/Frameworks/CoreText.framework/CoreText", sym = "CTFontGetGlyphsForCharacters")
+func macCtFontGetGlyphs(font: Ptr, charsU16: Ptr, glyphsU16: Ptr, count: int64) -> int8
+
+@c.extern(lib = "/System/Library/Frameworks/CoreText.framework/CoreText", sym = "CTFontCreateForString")
+func macCtFontCreateForStr(currentFont: Ptr, cfStr: Ptr, rangeLoc: int64, rangeLen: int64) -> Ptr
+
 @c.extern(lib = "/System/Library/Frameworks/CoreText.framework/CoreText", sym = "CTLineCreateWithAttributedString")
 func macCtLineCreate(attrStr: Ptr) -> Ptr
 
@@ -222,6 +237,54 @@ func macStrFromNs(nsStr: Ptr) -> str {
 func macCfStr(s: str) -> Ptr {
     # kCFStringEncodingUTF8 = 0x08000100 = 134217984
     return macCfStrCreate(c.null(), s, 134217984)
+}
+
+func macStrFromCf(cfStr: Ptr) -> str {
+    if cfStr.isNull() { return "" }
+    buf = c.alloc(256)
+    ok = macCfStrGetCString(cfStr, buf.ptr(), 255, 134217984)
+    if ok == 0 { return "" }
+    return buf.ptr().readStr()
+}
+
+func macCtTryFontExact(psName: str, size: float, matchHint: str) -> Ptr {
+    cf = macCfStr(psName)
+    if cf.isNull() { return c.null() }
+    f = macCtFontCreate(cf, size, c.null())
+    macCfRelease(cf)
+    if f.isNull() { return c.null() }
+    if matchHint != "" {
+        psCf = macCtFontCopyPsName(f)
+        got = macStrFromCf(psCf).toLower()
+        if !psCf.isNull() { macCfRelease(psCf) }
+        if !got.contains(matchHint.toLower()) {
+            macCfRelease(f)
+            return c.null()
+        }
+    }
+    return f
+}
+
+func macCtFontHasCodepoint(font: Ptr, cp: int) -> bool {
+    if font.isNull() || cp <= 0 { return false }
+    chars = c.alloc(4)
+    glyphs = c.alloc(4)
+    cnt = 1
+    if cp < 0x10000 {
+        chars.writeU16(0, cp)
+    } else {
+        v = cp - 0x10000
+        hi = 0xD800 + (v >> 10)
+        lo = 0xDC00 + (v & 0x3FF)
+        chars.writeU16(0, hi)
+        chars.writeU16(2, lo)
+        cnt = 2
+    }
+    glyphs.writeU16(0, 0)
+    glyphs.writeU16(2, 0)
+    ok = macCtFontGetGlyphs(font, chars.ptr(), glyphs.ptr(), cnt)
+    if ok == 0 { return false }
+    return glyphs.readU16(0) != 0
 }
 
 func macResolveCtAttrKey(symName: str, fallback: str) -> Ptr {

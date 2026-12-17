@@ -5,7 +5,7 @@ import path
 import os
 import c
 import NativePtyManager from src.native.pty_native
-import TermAppState, TermWindow, TermVt, TermCell, TermTextInput, parseHexColor, ansi256Color, classifyProceduralGlyph, boxDrawingMask, trimImagePathToken, extractYouTubeVideoId, scanLineForImages, scanRowForImages, scanRowColors, computeRowLayout, detectCodeRefOnRow, writeRgbaPng, buildAtCompletions, guardrailCheckCmd, encodeUtf8Cp, countPasteLines, shouldStageLargePaste, decodeFileUriToPath, sanitizeDropFilename, formatShellPathForPane, copyFileBinary from src.native.term_state
+import TermAppState, TermWindow, TermVt, TermCell, TermTextInput, parseHexColor, ansi256Color, isCombiningCp, classifyProceduralGlyph, p10kFallbackIconName, boxDrawingMask, trimImagePathToken, extractYouTubeVideoId, scanLineForImages, scanRowForImages, scanRowColors, computeRowLayout, detectCodeRefOnRow, writeRgbaPng, buildAtCompletions, guardrailCheckCmd, encodeUtf8Cp, countPasteLines, shouldStageLargePaste, decodeFileUriToPath, sanitizeDropFilename, formatShellPathForPane, copyFileBinary from src.native.term_state
 import CodePreviewCache, tokenizeCodeLine, synKeyword, synComment from src.native.syntax
 import mediaKindFromPath, inspectMediaFile, MediaPreviewCache, formatByteSize, formatDurationSec from src.native.media_preview
 import platformCurrentOs from src.platform.platform
@@ -759,5 +759,79 @@ test "external file/image drag-and-drop confirmation popup and /tmp staging" {
     assertFalse(file.exists(preStaged))
 
     file.remove(srcPath)
+    app.shutdownAll()
+}
+
+test "Powerlevel10k Unicode glyphs, live OSC 7773 shell control, tabbed settings, and full-width bottom Agent split" {
+    # 1. Powerline & Powerline Extra procedural classification + P10k PUA fallbacks + ZWJ/VS combining
+    assertEq(classifyProceduralGlyph(0xE0B0), 4)
+    assertEq(classifyProceduralGlyph(0xE0B1), 4)
+    assertEq(classifyProceduralGlyph(0xE0B2), 4)
+    assertEq(classifyProceduralGlyph(0xE0B4), 4)
+    assertEq(classifyProceduralGlyph(0xE0B6), 4)
+    assertEq(classifyProceduralGlyph(0xE0BC), 4)
+    assertEq(classifyProceduralGlyph(0xE0D4), 4)
+    assertEq(p10kFallbackIconName(0xE0A0), "git-branch")
+    assertEq(p10kFallbackIconName(0xF07C), "folder-open")
+    assertEq(p10kFallbackIconName(0xF179), "command")
+    assertEq(p10kFallbackIconName(0xF00C), "check")
+    assertTrue(isCombiningCp(0x200D))
+    assertTrue(isCombiningCp(0xFE0F))
+    assertTrue(isCombiningCp(0xE0100))
+
+    # 2. OSC 7773 / OSC 10 / OSC 11 / OSC 50 live shell control protocol
+    pty = NativePtyManager()
+    app = TermAppState(pty)
+    app.addThemeSpec("uplight-dark|UpLight Dark|dark|#0B0B0C|#141416|#1D1D20|#27272B|#F4F4F5|#A1A1AA|#0B0B0C|#F4F4F5")
+    app.addThemeSpec("uplight-light|UpLight Light|light|#FAFAFB|#F4F4F6|#E8E8EC|#DDDDE4|#141418|#52525B|#FAFAFB|#141418")
+    app.addShellSpec("sh|sh|/bin/sh|0|1")
+    win = TermWindow(1, 1120, 720)
+    app.windows.push(win)
+    app.createTabInWindow(win, 0, 100, 30, false)
+    p = expect(win.activePaneObj(), "pane")
+
+    p.vt.feed("\x1b]7773;upterm;color;theme;uplight-light\x07")
+    p.vt.feed("\x1b]7773;upterm;font;family;MesloLGS NF\x07")
+    p.vt.feed("\x1b]7773;upterm;font;size;16\x07")
+    p.vt.feed("\x1b]7773;upterm;font;line-height;1.55\x07")
+    p.vt.feed("\x1b]7773;upterm;pref;cursor;block\x07")
+    p.vt.feed("\x1b]7773;upterm;pref;opacity;92\x07")
+    p.vt.feed("\x1b]7773;upterm;pref;padding;14\x07")
+    p.vt.feed("\x1b]7773;upterm;pref;settings;open;appearance\x07")
+    p.vt.feed("\x1b]7773;upterm;pref;search;upterm\x07")
+    p.vt.feed("\x1b]7773;upterm;layout;split;right\x07")
+    p.vt.feed("\x1b]7773;upterm;layout;agent;open;check status\x07")
+    p.vt.feed("\x1b]7773;upterm;layout;agent;height;260\x07")
+    p.vt.feed("\x1b]10;#223344\x07\x1b]11;#112233\x07\x1b]50;SF Mono\x07")
+
+    ctls = p.vt.drainControlCmds()
+    assertTrue(len(ctls) >= 15)
+    for i in range(len(ctls)) {
+        assertTrue(app.applyControlCommand(win, ctls[i]))
+    }
+    assertEq(app.getThemeId(), "uplight-light")
+    assertEq(app.fontFamily, "SF Mono")
+    assertEq(app.fontSize, 16)
+    assertEq(app.lineHeightPct, 155)
+    assertEq(app.cursorStyle, 1)
+    assertEq(app.opacityPct, 92)
+    assertEq(app.paddingPx, 14)
+    assertTrue(win.settingsOpen)
+    assertEq(win.settingsTab, 1)
+    assertTrue(win.searchOpen)
+    assertEq(win.searchInput.buf, "upterm")
+    assertEq(win.tabs[win.activeTab].livePaneCount(), 2)
+    assertTrue(win.agentSplitOpen)
+    assertEq(win.agentSplitHeight, 260)
+    assertTrue(len(win.agentMessages) >= 2)
+    assertEq(app.curTheme().termBg, 0x112233)
+    assertEq(app.curTheme().termFg, 0x223344)
+
+    # Reset custom colors & toggle dark/light mode
+    assertTrue(app.applyControlCommand(win, "color;reset"))
+    assertEq(app.customTermBg, -1)
+    assertTrue(app.applyControlCommand(win, "color;mode;toggle"))
+    assertEq(app.getThemeId(), "uplight-dark")
+
     app.shutdownAll()
 }

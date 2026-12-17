@@ -124,9 +124,11 @@ func isCombiningCp(cp: int) -> bool {
     if cp >= 0x0300 && cp <= 0x036F { return true }
     if cp >= 0x1AB0 && cp <= 0x1AFF { return true }
     if cp >= 0x1DC0 && cp <= 0x1DFF { return true }
+    if cp >= 0x200B && cp <= 0x200D { return true }
     if cp >= 0x20D0 && cp <= 0x20FF { return true }
     if cp >= 0xFE00 && cp <= 0xFE0F { return true }
     if cp >= 0xFE20 && cp <= 0xFE2F { return true }
+    if cp >= 0xE0100 && cp <= 0xE01EF { return true }
     return false
 }
 
@@ -167,13 +169,34 @@ func encodeUtf8Cp(cp: int) -> str {
     return sb.str()
 }
 
-# Procedural cell glyph decoder for pixel-exact Block Elements, Box Drawing, and Braille
-# Returns: 0 = regular font glyph, 1 = Block (U+2580..259F), 2 = Box (U+2500..257F), 3 = Braille (U+2800..28FF)
+# Procedural cell glyph decoder for pixel-exact Block Elements, Box Drawing, Braille, Powerline, and P10k fallback icons
+# Returns: 0 = regular font glyph, 1 = Block (U+2580..259F), 2 = Box (U+2500..257F), 3 = Braille (U+2800..28FF),
+#          4 = Powerline & Powerline Extra separators (U+E0B0..E0BF, U+E0D2, U+E0D4)
 func classifyProceduralGlyph(cp: int) -> int {
     if cp >= 0x2580 && cp <= 0x259F { return 1 }
     if cp >= 0x2500 && cp <= 0x257F { return 2 }
     if cp >= 0x2800 && cp <= 0x28FF { return 3 }
+    if (cp >= 0xE0B0 && cp <= 0xE0BF) || cp == 0xE0D2 || cp == 0xE0D4 { return 4 }
     return 0
+}
+
+# Maps common Powerlevel10k / Nerd Font PUA codepoints to Remix Icon names for crisp vector fallback when no Nerd Font is installed
+func p10kFallbackIconName(cp: int) -> str {
+    match cp {
+        0xE0A0, 0xF126, 0xF062C => return "git-branch"
+        0xE0A2, 0xF023, 0xF033E => return "warning"
+        0xF07B, 0xF07C, 0xF114, 0xF115, 0xF024B, 0xF0770 => return "folder-open"
+        0xF015, 0xF02DC => return "folder"
+        0xF00C, 0xF012C => return "check"
+        0xF058, 0xF05E0 => return "check-circle"
+        0xF00D, 0xF0156 => return "close"
+        0xF017, 0xF0954 => return "pulse"
+        0xF071, 0xF0026 => return "warning"
+        0xF120, 0xF018D => return "terminal"
+        0xF179, 0xF302, 0xF0035 => return "command"
+        0xF09B, 0xE709 => return "code"
+        _ => return ""
+    }
 }
 
 # Box-drawing arm mask: bit0=L, bit1=R, bit2=U, bit3=D, bit4=heavy, bit5=double
@@ -344,6 +367,7 @@ class TermVt {
     csiBuf: StrBuf
     oscBuf: StrBuf
     pendingReplies: StrBuf
+    pendingControlCmds: List<str>
     utf8Cp: int
     utf8Rem: int
 
@@ -392,6 +416,7 @@ class TermVt {
         this.csiBuf = StrBuf()
         this.oscBuf = StrBuf()
         this.pendingReplies = StrBuf()
+        this.pendingControlCmds = List<str>()
         this.utf8Cp = 0
         this.utf8Rem = 0
         this.scrollTop = 0
@@ -619,6 +644,16 @@ class TermVt {
         if this.pendingReplies.len() == 0 { return "" }
         out = this.pendingReplies.str()
         this.pendingReplies = StrBuf()
+        return out
+    }
+
+    func drainControlCmds() -> List<str> {
+        if len(this.pendingControlCmds) == 0 { return List<str>() }
+        out = List<str>()
+        for i in range(len(this.pendingControlCmds)) {
+            out.push(this.pendingControlCmds[i])
+        }
+        this.pendingControlCmds.clear()
         return out
     }
 
@@ -1248,7 +1283,7 @@ class TermVt {
                     this.escState = 0
                 } else if b == 27 {
                     this.escState = 4
-                } else if this.oscBuf.len() < 480 {
+                } else if this.oscBuf.len() < 2048 {
                     this.oscBuf.appendByte(byte(b))
                 }
             } else if this.escState == 4 {
@@ -1277,6 +1312,21 @@ class TermVt {
         } else if s == "11;?" {
             # OSC 11 background color query -> reply immediately so TUIs detect dark/light theme instantly
             this.pendingReplies.append("\x1b]11;" + this.formatOscRgb(this.defBg) + "\x1b\\")
+        } else if s.startsWith("10;") {
+            cval = s.readN(3, len(s) - 3).toStr().trim()
+            if cval != "" && cval != "?" { this.pendingControlCmds.push("color;fg;" + cval) }
+        } else if s.startsWith("11;") {
+            cval = s.readN(3, len(s) - 3).toStr().trim()
+            if cval != "" && cval != "?" { this.pendingControlCmds.push("color;bg;" + cval) }
+        } else if s.startsWith("50;") {
+            fval = s.readN(3, len(s) - 3).toStr().trim()
+            if fval != "" { this.pendingControlCmds.push("font;family;" + fval) }
+        } else if s.startsWith("7773;upterm;") {
+            cmd = s.readN(12, len(s) - 12).toStr().trim()
+            if cmd != "" { this.pendingControlCmds.push(cmd) }
+        } else if s.startsWith("7773;") {
+            cmd = s.readN(5, len(s) - 5).toStr().trim()
+            if cmd != "" { this.pendingControlCmds.push(cmd) }
         } else if s.startsWith("8;") {
             # OSC 8;<params>;<uri> hyperlinks
             rest8 = s.readN(2, len(s) - 2).toStr()
@@ -3375,7 +3425,18 @@ class TermWindow {
     shellMenuX: int
     shellMenuHover: int
     settingsOpen: bool
+    settingsTab: int
+    settingsDropdownOpen: int
     settingsThemeScroll: int
+    settingsDragSlider: int
+    settingsNumField: int
+    settingsNumInput: TermTextInput
+    agentSplitOpen: bool
+    agentSplitHeight: int
+    agentSplitResizing: bool
+    agentFocused: bool
+    agentInput: TermTextInput
+    agentMessages: List<str>
     dpiScale: int
     paintPending: bool
     frameTimerActive: bool
@@ -3446,7 +3507,18 @@ class TermWindow {
         this.shellMenuX = 0
         this.shellMenuHover = -1
         this.settingsOpen = false
+        this.settingsTab = 0
+        this.settingsDropdownOpen = 0
         this.settingsThemeScroll = 0
+        this.settingsDragSlider = 0
+        this.settingsNumField = 0
+        this.settingsNumInput = TermTextInput()
+        this.agentSplitOpen = false
+        this.agentSplitHeight = 228
+        this.agentSplitResizing = false
+        this.agentFocused = false
+        this.agentInput = TermTextInput()
+        this.agentMessages = List<str>()
         this.dpiScale = 96
         this.paintPending = false
         this.frameTimerActive = false
@@ -3598,7 +3670,17 @@ class TermAppState {
     customIconPath: str
     initialCwd: str
     configPath: str
+    fontFamily: str
     fontSize: int
+    lineHeightPct: int
+    opacityPct: int
+    paddingPx: int
+    cursorStyle: int
+    cursorBlink: bool
+    scrollbackMax: int
+    customTermBg: int
+    customTermFg: int
+    fontDirty: bool
     windows: List<TermWindow>
     nextTabId: int
     nextPaneId: int
@@ -3638,7 +3720,17 @@ class TermAppState {
         this.customIconPath = ""
         this.initialCwd = ""
         this.configPath = ""
-        this.fontSize = 13
+        this.fontFamily = "Menlo"
+        this.fontSize = 14
+        this.lineHeightPct = 140
+        this.opacityPct = 100
+        this.paddingPx = 10
+        this.cursorStyle = 0
+        this.cursorBlink = true
+        this.scrollbackMax = 10000
+        this.customTermBg = -1
+        this.customTermFg = -1
+        this.fontDirty = false
         this.windows = List<TermWindow>()
         this.nextTabId = 1
         this.nextPaneId = 1
@@ -3679,7 +3771,17 @@ class TermAppState {
         this.customIconPath = ""
         this.initialCwd = ""
         this.configPath = ""
-        this.fontSize = 13
+        this.fontFamily = "Menlo"
+        this.fontSize = 14
+        this.lineHeightPct = 140
+        this.opacityPct = 100
+        this.paddingPx = 10
+        this.cursorStyle = 0
+        this.cursorBlink = true
+        this.scrollbackMax = 10000
+        this.customTermBg = -1
+        this.customTermFg = -1
+        this.fontDirty = false
         this.nextTabId = 1
         this.nextPaneId = 1
         this.cursorBlinkOn = true
@@ -3732,10 +3834,46 @@ class TermAppState {
     }
 
     func curTheme() -> TermTheme {
+        base = TermTheme()
         if this.activeTheme >= 0 && this.activeTheme < len(this.themes) {
-            return this.themes[this.activeTheme]
+            base = this.themes[this.activeTheme]
         }
-        return TermTheme()
+        if this.customTermBg >= 0 || this.customTermFg >= 0 {
+            out = TermTheme()
+            out.id = base.id
+            out.name = base.name
+            out.isDark = base.isDark
+            out.bgCanvas = base.bgCanvas
+            out.bgSubtle = base.bgSubtle
+            out.bgElevated = base.bgElevated
+            out.bgActive = base.bgActive
+            out.textPrimary = base.textPrimary
+            out.textSecondary = base.textSecondary
+            out.termBg = base.termBg
+            out.termFg = base.termFg
+            if this.customTermBg >= 0 {
+                out.termBg = this.customTermBg
+                out.bgCanvas = this.customTermBg
+            }
+            if this.customTermFg >= 0 {
+                out.termFg = this.customTermFg
+            }
+            return out
+        }
+        return base
+    }
+
+    func applyLiveTermColors() -> nil {
+        t = this.curTheme()
+        for wi in range(len(this.windows)) {
+            w = this.windows[wi]
+            for ti in range(len(w.tabs)) {
+                tb = w.tabs[ti]
+                for pi in range(len(tb.panes)) {
+                    tb.panes[pi].vt.applyThemeColors(t.termFg, t.termBg)
+                }
+            }
+        }
     }
 
     func addThemeSpec(spec: str) -> int {
@@ -3772,21 +3910,31 @@ class TermAppState {
         for i in range(len(this.themes)) {
             if this.themes[i].id == themeId {
                 this.activeTheme = i
-                t = this.themes[i]
-                for wi in range(len(this.windows)) {
-                    w = this.windows[wi]
-                    for ti in range(len(w.tabs)) {
-                        tb = w.tabs[ti]
-                        for pi in range(len(tb.panes)) {
-                            tb.panes[pi].vt.applyThemeColors(t.termFg, t.termBg)
-                        }
-                    }
-                }
+                this.customTermBg = -1
+                this.customTermFg = -1
+                this.applyLiveTermColors()
                 this.persistPrefs()
                 return 0
             }
         }
         return -1
+    }
+
+    func toggleThemeMode() -> bool {
+        cur = this.getThemeId()
+        target = "mono-light"
+        if cur == "uplight-dark" { target = "uplight-light" }
+        else if cur == "uplight-light" { target = "uplight-dark" }
+        else if cur == "uplight-dusk" { target = "uplight-paper" }
+        else if cur == "uplight-paper" { target = "uplight-dusk" }
+        else if !this.curTheme().isDark { target = "mono-dark" }
+        if this.setThemeById(target) == 0 { return true }
+        for i in range(len(this.themes)) {
+            if this.themes[i].isDark != this.curTheme().isDark {
+                return this.setThemeById(this.themes[i].id) == 0
+            }
+        }
+        return false
     }
 
     func getDefaultShellId() -> str {
@@ -3818,7 +3966,18 @@ class TermAppState {
         }
         obj.setStr("themeId", this.getThemeId())
         obj.setStr("appIcon", ic)
+        obj.setStr("fontFamily", this.fontFamily)
         obj.setInt("fontSize", clamp(this.fontSize, 9, 36))
+        obj.setFloat("lineHeight", float(clamp(this.lineHeightPct, 110, 220)) / 100.0)
+        obj.setFloat("opacity", float(clamp(this.opacityPct, 40, 100)) / 100.0)
+        obj.setInt("paddingPx", clamp(this.paddingPx, 4, 32))
+        cStyle = "bar"
+        if this.cursorStyle == 1 { cStyle = "block" }
+        else if this.cursorStyle == 2 { cStyle = "underline" }
+        obj.setStr("cursorStyle", cStyle)
+        obj.setBool("cursorBlink", this.cursorBlink)
+        obj.setInt("scrollbackLines", clamp(this.scrollbackMax, 200, 100000))
+        obj.setStr("agentModel", this.agentModelId)
         shId = this.getDefaultShellId()
         if shId != "" { obj.setStr("defaultShellId", shId) }
         file.writeAll(this.configPath, obj.stringify())
@@ -4207,10 +4366,281 @@ class TermAppState {
         }
     }
 
+    func submitAgentPrompt(win: TermWindow, prompt: str) -> nil {
+        q = prompt.trim()
+        win.agentSplitOpen = true
+        this.agentHudOpen = true
+        this.agentEnabled = true
+        if q == "" {
+            this.agentHudTitle = "Agent · " + this.agentModelId
+            this.agentHudText = "Bottom split agent ready. Ask a question or run guarded terminal actions."
+            if len(win.agentMessages) == 0 {
+                win.agentMessages.push("agent: Ready (" + this.agentModelId + "). Guardrail active for destructive commands.")
+            }
+            return
+        }
+        win.agentMessages.push("you: " + q)
+        block = guardrailCheckCmd(q, this.guardBlockForce, this.guardBlockDrop, this.guardBlockNet)
+        if block != "" {
+            this.agentHudTitle = "Guardrail Blocked"
+            this.agentHudText = block
+            win.agentMessages.push("guardrail: [BLOCKED] " + block)
+            this.recordSessionEvent("agent-blocked", q)
+        } else {
+            this.agentHudTitle = "Agent (" + this.agentModelId + ")"
+            this.agentHudText = "Analyzing with local model " + this.agentModelId + ":\n> " + q
+            win.agentMessages.push("agent: [" + this.agentModelId + "] Planned safe action for: " + q)
+            this.recordSessionEvent("agent", q)
+        }
+        while len(win.agentMessages) > 24 {
+            win.agentMessages.remove(0)
+        }
+    }
+
+    func applyControlCommand(win: TermWindow, rawCmd: str) -> bool {
+        cmd = rawCmd.trim()
+        if cmd == "" { return false }
+        parts = cmd.split(";")
+        if len(parts) < 2 { return false }
+        dom = parts[0].trim().toLower()
+        act = parts[1].trim().toLower()
+        val = ""
+        if len(parts) >= 3 { val = parts[2].trim() }
+        val2 = ""
+        if len(parts) >= 4 { val2 = parts[3].trim() }
+
+        if dom == "color" || dom == "theme" {
+            if act == "theme" || act == "set" {
+                return this.setThemeById(val.toLower()) == 0
+            }
+            if act == "mode" {
+                vl = val.toLower()
+                if vl == "toggle" || vl == "" { return this.toggleThemeMode() }
+                wantDark = vl == "dark"
+                if this.curTheme().isDark != wantDark { return this.toggleThemeMode() }
+                return true
+            }
+            if act == "bg" {
+                c = parseHexColor(val, -1)
+                if c >= 0 {
+                    this.customTermBg = c
+                    this.applyLiveTermColors()
+                    return true
+                }
+                return false
+            }
+            if act == "fg" {
+                c = parseHexColor(val, -1)
+                if c >= 0 {
+                    this.customTermFg = c
+                    this.applyLiveTermColors()
+                    return true
+                }
+                return false
+            }
+            if act == "reset" {
+                this.customTermBg = -1
+                this.customTermFg = -1
+                this.applyLiveTermColors()
+                return true
+            }
+            return false
+        }
+
+        if dom == "font" {
+            if act == "family" && val != "" {
+                this.fontFamily = val
+                this.fontDirty = true
+                this.persistPrefs()
+                return true
+            }
+            if act == "size" {
+                vl = val.toLower()
+                if vl == "+" || vl == "up" { this.fontSize = clamp(this.fontSize + 1, 9, 36) }
+                else if vl == "-" || vl == "down" { this.fontSize = clamp(this.fontSize - 1, 9, 36) }
+                else if vl == "reset" { this.fontSize = 14 }
+                else {
+                    n = val.toInt()
+                    if n >= 9 && n <= 36 { this.fontSize = n } else { return false }
+                }
+                this.fontDirty = true
+                this.persistPrefs()
+                return true
+            }
+            if act == "line-height" || act == "lineheight" {
+                if val.contains(".") {
+                    f = val.toFloat()
+                    pct = int(f * 100.0 + 0.5)
+                    this.lineHeightPct = clamp(pct, 110, 220)
+                } else {
+                    n = val.toInt()
+                    if n >= 110 && n <= 220 { this.lineHeightPct = n } else { return false }
+                }
+                this.fontDirty = true
+                this.persistPrefs()
+                return true
+            }
+            return false
+        }
+
+        if dom == "pref" || dom == "preferences" || dom == "set" {
+            if act == "cursor" {
+                vl = val.toLower()
+                if vl == "bar" || vl == "beam" { this.cursorStyle = 0 }
+                else if vl == "block" { this.cursorStyle = 1 }
+                else if vl == "underline" { this.cursorStyle = 2 }
+                else { return false }
+                this.persistPrefs()
+                return true
+            }
+            if act == "blink" {
+                vl = val.toLower()
+                this.cursorBlink = vl == "on" || vl == "true" || vl == "1"
+                this.persistPrefs()
+                return true
+            }
+            if act == "opacity" {
+                n = val.toInt()
+                if val.contains(".") { n = int(val.toFloat() * 100.0 + 0.5) }
+                this.opacityPct = clamp(n, 40, 100)
+                this.persistPrefs()
+                return true
+            }
+            if act == "padding" {
+                this.paddingPx = clamp(val.toInt(), 4, 32)
+                this.persistPrefs()
+                return true
+            }
+            if act == "scrollback" {
+                this.scrollbackMax = clamp(val.toInt(), 200, 100000)
+                this.persistPrefs()
+                return true
+            }
+            if act == "settings" {
+                vl = val.toLower()
+                if vl == "open" || vl == "on" { win.settingsOpen = true }
+                else if vl == "close" || vl == "off" { win.settingsOpen = false; win.settingsDropdownOpen = 0 }
+                else { win.settingsOpen = !win.settingsOpen; win.settingsDropdownOpen = 0 }
+                tname = val2.toLower()
+                if tname == "general" { win.settingsTab = 0 }
+                else if tname == "appearance" || tname == "color" || tname == "theme" { win.settingsTab = 1 }
+                else if tname == "font" || tname == "typography" { win.settingsTab = 2 }
+                else if tname == "layout" { win.settingsTab = 3 }
+                else if tname == "agent" { win.settingsTab = 4 }
+                return true
+            }
+            if act == "search" {
+                vl = val.toLower()
+                if vl == "close" || vl == "off" {
+                    win.searchOpen = false
+                } else if vl == "open" || vl == "on" || vl == "" {
+                    win.searchOpen = true
+                } else {
+                    win.searchOpen = true
+                    win.searchInput.setText(val)
+                    this.runSearch(win)
+                }
+                return true
+            }
+            if act == "agent" {
+                vl = val.toLower()
+                if vl == "open" || vl == "on" {
+                    this.submitAgentPrompt(win, val2)
+                } else if vl == "close" || vl == "off" {
+                    win.agentSplitOpen = false
+                    this.agentHudOpen = false
+                    win.agentFocused = false
+                } else {
+                    win.agentSplitOpen = !win.agentSplitOpen
+                    this.agentHudOpen = win.agentSplitOpen
+                    if win.agentSplitOpen && len(win.agentMessages) == 0 {
+                        this.submitAgentPrompt(win, "")
+                    }
+                }
+                return true
+            }
+            return false
+        }
+
+        if dom == "layout" {
+            if act == "split" {
+                vl = val.toLower()
+                ax = 0
+                if vl == "v" || vl == "down" || vl == "horizontal" { ax = 1 }
+                this.splitActivePaneInWindow(win, ax)
+                return true
+            }
+            if act == "close" {
+                _ = this.closeActivePaneInWindow(win)
+                return true
+            }
+            if act == "tab" {
+                vl = val.toLower()
+                if vl == "" || vl == "new" {
+                    this.createTabInWindow(win, this.defaultShell, 100, 30, false)
+                    return true
+                }
+                if vl == "next" && len(win.tabs) > 1 {
+                    win.activeTab = (win.activeTab + 1) % len(win.tabs)
+                    return true
+                }
+                if vl == "prev" && len(win.tabs) > 1 {
+                    win.activeTab = (win.activeTab + len(win.tabs) - 1) % len(win.tabs)
+                    return true
+                }
+                if vl == "close" {
+                    _ = this.closeTabInWindow(win, win.activeTab)
+                    return true
+                }
+                idx = val.toInt() - 1
+                if idx >= 0 && idx < len(win.tabs) {
+                    win.activeTab = idx
+                    return true
+                }
+                return false
+            }
+            if act == "focus" {
+                tbOpt = win.activeTabObj()
+                if isNil(tbOpt) { return false }
+                tb = expect(tbOpt, "tab")
+                live = List<int>()
+                for pi in range(len(tb.panes)) {
+                    if tb.panes[pi].inUse { live.push(pi) }
+                }
+                if len(live) <= 1 { return true }
+                curPos = 0
+                for k in range(len(live)) {
+                    if live[k] == tb.activePane { curPos = k; break }
+                }
+                if val.toLower() == "prev" {
+                    tb.activePane = live[(curPos + len(live) - 1) % len(live)]
+                } else {
+                    tb.activePane = live[(curPos + 1) % len(live)]
+                }
+                return true
+            }
+            if act == "agent" {
+                vl = val.toLower()
+                if vl == "height" {
+                    hVal = val2.toInt()
+                    if hVal >= 140 && hVal <= 480 {
+                        win.agentSplitHeight = hVal
+                        return true
+                    }
+                    return false
+                }
+                return this.applyControlCommand(win, "pref;agent;" + val + ";" + val2)
+            }
+            return false
+        }
+        return false
+    }
+
     func handleAtCommand(win: TermWindow, rawCmd: str) -> nil {
         cmd = rawCmd.trim()
         if cmd == "@config" || cmd == "@agent-config" {
             win.settingsOpen = true
+            if cmd == "@agent-config" { win.settingsTab = 4 }
             return
         }
         if cmd == "@theme" {
@@ -4251,23 +4681,8 @@ class TermAppState {
             }
             q = ""
             if cmd.startsWith("@ ") { q = cmd.readN(2, len(cmd) - 2).toStr().trim() }
-            if q == "" {
-                this.agentHudOpen = true
-                this.agentHudTitle = "Agent (" + this.agentModelId + ")"
-                this.agentHudText = "Local agent active. Type `@ <question>` to query or run guarded terminal actions."
-                return
-            }
-            block = guardrailCheckCmd(q, this.guardBlockForce, this.guardBlockDrop, this.guardBlockNet)
-            if block != "" {
-                this.agentHudOpen = true
-                this.agentHudTitle = "Guardrail Blocked"
-                this.agentHudText = block
-                return
-            }
-            this.agentHudOpen = true
-            this.agentHudTitle = "Agent (" + this.agentModelId + ")"
-            this.agentHudText = "Analyzing with local model " + this.agentModelId + ":\n> " + q
-            this.recordSessionEvent("agent", q)
+            this.submitAgentPrompt(win, q)
+            return
         }
     }
 

@@ -146,6 +146,56 @@ class NativeHost {
         return clamp(this.appState.fontSize, 9, 36)
     }
 
+    func appSetFont(family: str, size: int, lineHeightPct: int) -> int {
+        if family.trim() != "" { this.appState.fontFamily = family.trim() }
+        this.appState.fontSize = clamp(size, 9, 36)
+        this.appState.lineHeightPct = clamp(lineHeightPct, 110, 220)
+        this.appState.fontDirty = true
+        return 0
+    }
+
+    func appGetFontFamily() -> str {
+        return this.appState.fontFamily
+    }
+
+    func appGetLineHeightPct() -> int {
+        return clamp(this.appState.lineHeightPct, 110, 220)
+    }
+
+    func appSetPrefs(opacityPct: int, paddingPx: int, cursorStyle: str, cursorBlink: bool, scrollbackMax: int) -> int {
+        this.appState.opacityPct = clamp(opacityPct, 40, 100)
+        this.appState.paddingPx = clamp(paddingPx, 4, 32)
+        cs = cursorStyle.toLower()
+        if cs == "block" { this.appState.cursorStyle = 1 }
+        else if cs == "underline" { this.appState.cursorStyle = 2 }
+        else { this.appState.cursorStyle = 0 }
+        this.appState.cursorBlink = cursorBlink
+        this.appState.scrollbackMax = clamp(scrollbackMax, 200, 100000)
+        return 0
+    }
+
+    func appGetOpacityPct() -> int {
+        return clamp(this.appState.opacityPct, 40, 100)
+    }
+
+    func appGetPaddingPx() -> int {
+        return clamp(this.appState.paddingPx, 4, 32)
+    }
+
+    func appGetCursorStyle() -> str {
+        if this.appState.cursorStyle == 1 { return "block" }
+        if this.appState.cursorStyle == 2 { return "underline" }
+        return "bar"
+    }
+
+    func appGetCursorBlink() -> bool {
+        return this.appState.cursorBlink
+    }
+
+    func appGetScrollbackMax() -> int {
+        return clamp(this.appState.scrollbackMax, 200, 100000)
+    }
+
     func appRun(title: str) -> int {
         plat = platformCurrentOs()
         if plat == "windows" { return win32RunApp(this.appState, title, 1120, 720) }

@@ -736,6 +736,9 @@ func winLayoutWindow(ctx: WinGuiCtx, win: TermWindow) -> nil {
     topY = 40
     botH = win.winH - topY
     if win.histOpen { botH -= 210 }
+    if win.agentSplitOpen || ctx.app.agentHudOpen {
+        botH -= clamp(win.agentSplitHeight, 150, max(160, win.winH - 180))
+    }
     if botH < 80 { botH = 80 }
     tb.layout(0, topY, win.winW, botH)
     for i in range(len(tb.panes)) {
@@ -1531,17 +1534,29 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         if !gMenu.isNull() { wGdipDeleteGraphics(gMenu) }
     }
 
-    # 6. Search overlay (Ctrl+F)
+    # 6. Search overlay (Ctrl+F, 1px hairline border, visible 1px cursor, explicit close button)
     if win.searchOpen {
-        sw = 340
-        sx = w - sw - 16
+        sw = 380
+        sx = max(12, w - sw - 16)
         sy = 48
-        wFillBox(hdc, sx, sy, sw, 36, t.bgSubtle)
+        bcolS = 0x3F3F46
+        if !t.isDark { bcolS = 0xD4D4D8 }
+        wFillRoundBox(hdc, sx, sy, sw, 36, 8, t.bgSubtle)
+        wDrawRoundBorder(hdc, sx, sy, sw, 36, 8, bcolS)
         qtxt = win.searchInput.buf
-        if qtxt == "" { qtxt = "Find..." }
-        wDrawTextClipped(hdc, ctx.fontUi, qtxt, sx + 12, sy + 4, sw - 90, 28, t.textPrimary, 34852)
+        if qtxt == "" {
+            wDrawTextClipped(hdc, ctx.fontUi, "Find in terminal...", sx + 12, sy + 4, sw - 120, 28, t.textSecondary, 34852)
+            wDrawLine(hdc, sx + 12, sy + 8, sx + 12, sy + 28, t.textPrimary, 1)
+        } else {
+            wDrawTextClipped(hdc, ctx.fontUi, qtxt, sx + 12, sy + 4, sw - 120, 28, t.textPrimary, 34852)
+            cxCur = sx + 12 + min(sw - 128, clamp(win.searchInput.cursor, 0, len(qtxt)) * 7)
+            wDrawLine(hdc, cxCur, sy + 8, cxCur, sy + 28, t.textPrimary, 1)
+        }
         cntLbl = str(len(win.searchHits)) + " hits"
-        wDrawTextClipped(hdc, ctx.fontUiSm, cntLbl, sx + sw - 76, sy + 4, 68, 28, t.textSecondary, 37)
+        wDrawTextClipped(hdc, ctx.fontUiSm, cntLbl, sx + sw - 98, sy + 4, 62, 28, t.textSecondary, 37)
+        wFillRoundBox(hdc, sx + sw - 32, sy + 6, 24, 24, 5, t.bgElevated)
+        wDrawRoundBorder(hdc, sx + sw - 32, sy + 6, 24, 24, 5, bcolS)
+        wDrawTextClipped(hdc, ctx.fontUiSm, "x", sx + sw - 32, sy + 6, 24, 24, t.textPrimary, 37)
     }
 
     # 7. Full-width bottom command history search (Ctrl+Shift+F)
@@ -1648,22 +1663,26 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         }
     }
 
-    # 9. Agent consent screen / Agent streaming HUD / Glowing blue border aura
+    # 9. Agent consent screen / Full-width Bottom Split Agent View / 1px blue hairline border aura
     if ctx.app.agentStreaming {
-        wDrawLine(hdc, 1, 41, w - 2, 41, 0x3B82F6, 3)
-        wDrawLine(hdc, 1, h - 2, w - 2, h - 2, 0x3B82F6, 3)
-        wDrawLine(hdc, 1, 41, 1, h - 2, 0x3B82F6, 3)
-        wDrawLine(hdc, w - 2, 41, w - 2, h - 2, 0x3B82F6, 3)
+        wDrawLine(hdc, 1, 41, w - 2, 41, 0x3B82F6, 1)
+        wDrawLine(hdc, 1, h - 2, w - 2, h - 2, 0x3B82F6, 1)
+        wDrawLine(hdc, 1, 41, 1, h - 2, 0x3B82F6, 1)
+        wDrawLine(hdc, w - 2, 41, w - 2, h - 2, 0x3B82F6, 1)
     }
-    if ctx.app.agentHudOpen {
-        hw = 460
-        hh = 140
-        hx = w - hw - 18
-        hy = h - hh - 18
-        wFillBox(hdc, hx, hy, hw, hh, t.bgSubtle)
-        wFillBox(hdc, hx, hy, hw, 28, t.bgElevated)
-        wDrawTextClipped(hdc, ctx.fontUiSm, ctx.app.agentHudTitle, hx + 12, hy + 4, hw - 24, 20, t.textPrimary, 34852)
-        wDrawTextClipped(hdc, ctx.fontMono, ctx.app.agentHudText, hx + 12, hy + 36, hw - 24, hh - 44, t.textPrimary, 16)
+    if win.agentSplitOpen || ctx.app.agentHudOpen {
+        ah = clamp(win.agentSplitHeight, 150, max(160, h - 180))
+        ay = h - ah
+        bcolA = 0x3F3F46
+        if !t.isDark { bcolA = 0xD4D4D8 }
+        wFillBox(hdc, 0, ay, w, ah, t.bgSubtle)
+        wDrawLine(hdc, 0, ay, w, ay, bcolA, 1)
+        wDrawLine(hdc, 0, ay + 34, w, ay + 34, bcolA, 1)
+        wDrawTextClipped(hdc, ctx.fontUiSm, "Agent · " + ctx.app.agentModelId, 16, ay + 6, w - 64, 22, t.textPrimary, 34852)
+        wFillRoundBox(hdc, w - 34, ay + 6, 24, 22, 5, t.bgElevated)
+        wDrawRoundBorder(hdc, w - 34, ay + 6, 24, 22, 5, bcolA)
+        wDrawTextClipped(hdc, ctx.fontUiSm, "x", w - 34, ay + 6, 24, 22, t.textPrimary, 37)
+        wDrawTextClipped(hdc, ctx.fontMono, ctx.app.agentHudText, 16, ay + 42, w - 32, ah - 50, t.textPrimary, 16)
     }
     if ctx.app.agentConsentOpen {
         mw = 560
@@ -2113,6 +2132,12 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
                         p.vt.feed(chunk)
                         rep = p.vt.drainReplies()
                         if rep != "" { ctx.app.pty.write(p.sid, rep) }
+                        ctls = p.vt.drainControlCmds()
+                        for ci in range(len(ctls)) {
+                            if ctx.app.applyControlCommand(win, ctls[ci]) {
+                                winLayoutWindow(ctx, win)
+                            }
+                        }
                         dirty = true
                     }
                     if p.vt.isSyncUpdating() { anySync = true }
