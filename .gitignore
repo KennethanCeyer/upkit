@@ -9,4 +9,4 @@ benchmarks/.build/
 benchmarks/.deps/
 benchmarks/apps/avalonia_cs/bin/
 benchmarks/apps/avalonia_cs/obj/
-upkit
+/upkit

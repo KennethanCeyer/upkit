@@ -1,0 +1,33 @@
+##! Reproducible upkit native GTK3/Cairo split-pane desktop window benchmark entry.
+
+import os
+import NativeHost from src.platform.native_host
+
+## Parses a positive decimal integer from CLI arguments, defaulting to 1.
+func parseFrames(s: str) -> int {
+    t = s.trim()
+    if len(t) == 0 { return 1 }
+    v = 0
+    for i in range(len(t)) {
+        b = t.byteAt(i)
+        if b < 48 || b > 57 { return 1 }
+        v = v * 10 + (b - 48)
+    }
+    if v <= 0 { return 1 }
+    return v
+}
+
+func main() {
+    args = os.args()
+    frames = 1
+    if len(args) >= 2 {
+        frames = parseFrames(args[1])
+    }
+    host = NativeHost("native")
+    rc = host.desktopBench(frames)
+    if rc < 0 {
+        print("UPKIT_BENCH_ERR " + str(rc))
+        os.exit(1)
+    }
+    print("UPKIT_BENCH_OK " + str(frames))
+}
