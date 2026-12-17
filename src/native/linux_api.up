@@ -253,6 +253,9 @@ func lxCairoRect(cr: Ptr, x: float64, y: float64, w: float64, h: float64) -> nil
 @c.extern(lib = "libcairo.so.2", sym = "cairo_fill")
 func lxCairoFill(cr: Ptr) -> nil
 
+@c.extern(lib = "libcairo.so.2", sym = "cairo_set_fill_rule")
+func lxCairoSetFillRule(cr: Ptr, rule: int32) -> nil
+
 @c.extern(lib = "libcairo.so.2", sym = "cairo_stroke")
 func lxCairoStroke(cr: Ptr) -> nil
 

@@ -1,0 +1,658 @@
+# upkit/src/native/ide_scene_render.up - JetBrains-grade multi-dock IDE scene composer & native Image/JSON/CSV viewer renderer
+# All panels/cards use gently rounded flat monochrome borders (roundRect/strokeRoundRect), 0 shadows, 0 emojis, Remix Icons.
+
+import path
+import tokenizeCodeLine, expandTabsLine from native.syntax
+import ideSyntaxColor, ideLangForPath, ideInspectImage, ideParseJsonDoc, ideParseCsv from native.ide_viewers
+import IdeThemeTokens, IdeDockScene, IdeDockState, IdeEditorTab from native.ide_dock
+
+func ideTruncate(s: str, maxChars: int) -> str {
+    if maxChars <= 0 { return "" }
+    if len(s) <= maxChars { return s }
+    if maxChars <= 3 { return s.readN(0, maxChars).toStr() }
+    return s.readN(0, maxChars - 3).toStr() + "..."
+}
+
+func ideRenderCodePane(sc: IdeDockScene, st: IdeDockState, t: IdeThemeTokens, tab: IdeEditorTab, x: int, y: int, w: int, h: int, isPrimary: bool) -> nil {
+    sc.clipPush(float(x), float(y), float(w), float(h))
+    sc.rect(float(x), float(y), float(w), float(h), t.bgCanvas, 1.0)
+
+    gutterW = 54
+    sc.rect(float(x), float(y), float(gutterW), float(h), t.bgSubtle, 1.0)
+    sc.line(float(x + gutterW), float(y), float(x + gutterW), float(y + h), 1.0, t.borderSubtle, 1.0)
+
+    lang = ideLangForPath(st.langs, tab.filePath)
+    rowH = 20
+    visRows = max(1, (h - 12) / rowH)
+    startIdx = clamp(tab.scrollLine, 0, max(0, len(tab.lines) - 1))
+
+    # Pre-scan block comment state for lines before startIdx
+    inBlk = false
+    if lang.blockOpen != "" && startIdx > 0 {
+        scanStart = max(0, startIdx - 24)
+        for sl in range(scanStart, startIdx) {
+            rPre = tokenizeCodeLine(lang, tab.lines[sl], inBlk)
+            inBlk = rPre.inBlock
+        }
+    }
+
+    charW = 7.4
+    codeX = float(x + gutterW + 12)
+    maxCodeChars = max(12, int(float(w - gutterW - 24) / charW))
+
+    for vi in range(visRows) {
+        li = startIdx + vi
+        if li >= len(tab.lines) { break }
+        lineNo = li + 1
+        ry = y + 6 + vi * rowH
+
+        isPaused = st.debugState == "paused" && st.pausedFile == tab.filePath && st.pausedLine == lineNo
+        isCur = isPrimary && tab.cursorLine == lineNo
+        if isPaused {
+            sc.rect(float(x + gutterW + 1), float(ry), float(w - gutterW - 1), float(rowH), t.pausedLineBg, 1.0)
+        } else if isCur {
+            sc.rect(float(x + gutterW + 1), float(ry), float(w - gutterW - 1), float(rowH), t.activeLineBg, 1.0)
+        }
+
+        # Breakpoint gutter hit-box & indicator
+        if isPrimary {
+            sc.hit("gutter-bp", str(lineNo), x, ry, gutterW, rowH)
+        }
+        if st.hasBreakpoint(tab.filePath, lineNo) {
+            sc.circle(float(x + 12), float(ry + rowH / 2), 4.0, t.dangerInk, 1.0)
+        }
+        if isPaused {
+            sc.icon("play", float(x + 18), float(ry + 5), 10.0, t.textPrimary)
+        }
+
+        lnStr = str(lineNo)
+        lnCol = t.textMuted
+        if isCur || isPaused { lnCol = t.textPrimary }
+        lnX = float(x + gutterW - 8) - float(len(lnStr)) * 6.8
+        sc.text(lnStr, lnX, float(ry + 3), 34.0, lnCol, "monoSm")
+
+        rawLine = expandTabsLine(tab.lines[li], maxCodeChars)
+        res = tokenizeCodeLine(lang, rawLine, inBlk)
+        inBlk = res.inBlock
+        cx = codeX
+        for si in range(len(res.spans)) {
+            sp = res.spans[si]
+            seg = rawLine.readN(sp.start, sp.length).toStr()
+            col = ideSyntaxColor(sp.kind, t.isDark)
+            fk = "mono"
+            if sp.kind == 1 { fk = "monoBold" }
+            sc.text(seg, cx, float(ry + 3), float(w - gutterW - 20), col, fk)
+            cx += float(len(seg)) * charW
+        }
+    }
+    sc.clipPop()
+}
+
+func ideRenderImageViewerPane(sc: IdeDockScene, t: IdeThemeTokens, tab: IdeEditorTab, x: int, y: int, w: int, h: int) -> nil {
+    sc.clipPush(float(x), float(y), float(w), float(h))
+    sc.rect(float(x), float(y), float(w), float(h), t.bgCanvas, 1.0)
+
+    # Top metadata + zoom toolbar
+    barH = 34
+    sc.rect(float(x), float(y), float(w), float(barH), t.bgSubtle, 1.0)
+    sc.line(float(x), float(y + barH), float(x + w), float(y + barH), 1.0, t.borderSubtle, 1.0)
+    meta = ideInspectImage(tab.filePath)
+    sc.icon("image", float(x + 12), float(y + 10), 14.0, t.textPrimary)
+    sc.text(ideTruncate(meta.summary + "  " + str(tab.imageZoomPct) + "%", max(18, (w - 180) / 7)), float(x + 32), float(y + 10), float(w - 180), t.textSecondary, "monoSm")
+
+    # Zoom controls (flat rounded pills)
+    bx = x + w - 134
+    sc.roundRect(float(bx), float(y + 6), 28.0, 22.0, t.radiusXs, t.bgElevated, 1.0)
+    sc.strokeRoundRect(float(bx), float(y + 6), 28.0, 22.0, t.radiusXs, t.borderSubtle, 1.0)
+    sc.icon("zoom-out", float(bx + 8), float(y + 11), 12.0, t.textPrimary)
+    sc.hit("img-zoom", "out", bx, y + 6, 28, 22)
+
+    sc.roundRect(float(bx + 34), float(y + 6), 44.0, 22.0, t.radiusXs, t.bgElevated, 1.0)
+    sc.strokeRoundRect(float(bx + 34), float(y + 6), 44.0, 22.0, t.radiusXs, t.borderSubtle, 1.0)
+    sc.text("Fit", float(bx + 47), float(y + 10), 30.0, t.textPrimary, "uiSm")
+    sc.hit("img-zoom", "fit", bx + 34, y + 6, 44, 22)
+
+    sc.roundRect(float(bx + 84), float(y + 6), 28.0, 22.0, t.radiusXs, t.bgElevated, 1.0)
+    sc.strokeRoundRect(float(bx + 84), float(y + 6), 28.0, 22.0, t.radiusXs, t.borderSubtle, 1.0)
+    sc.icon("zoom-in", float(bx + 92), float(y + 11), 12.0, t.textPrimary)
+    sc.hit("img-zoom", "in", bx + 84, y + 6, 28, 22)
+
+    # Rounded preview frame with monochrome checkerboard & native raster image blit command
+    pad = 16
+    fx = x + pad
+    fy = y + barH + pad
+    fw = max(60, w - pad * 2)
+    fh = max(60, h - barH - pad * 2)
+    sc.roundRect(float(fx), float(fy), float(fw), float(fh), t.radiusSm, t.bgSubtle, 1.0)
+    sc.strokeRoundRect(float(fx), float(fy), float(fw), float(fh), t.radiusSm, t.borderSubtle, 1.0)
+
+    # Subtle 12px monochrome checkerboard inside preview canvas
+    cell = 16
+    ix = fx + 8
+    iy = fy + 8
+    iw = max(32, fw - 16)
+    ih = max(32, fh - 16)
+    cols = min(28, max(1, iw / cell))
+    rows = min(18, max(1, ih / cell))
+    for cr in range(rows) {
+        for cc in range(cols) {
+            if ((cr + cc) % 2) == 0 {
+                sc.rect(float(ix + cc * cell), float(iy + cr * cell), float(min(cell, ix + iw - (ix + cc * cell))), float(min(cell, iy + ih - (iy + cr * cell))), t.bgElevated, 1.0)
+            }
+        }
+    }
+    sc.image(tab.filePath, float(ix), float(iy), float(iw), float(ih), tab.imageZoomPct, t.bgSubtle)
+    sc.clipPop()
+}
+
+func ideRenderJsonViewerPane(sc: IdeDockScene, t: IdeThemeTokens, tab: IdeEditorTab, x: int, y: int, w: int, h: int) -> nil {
+    sc.clipPush(float(x), float(y), float(w), float(h))
+    sc.rect(float(x), float(y), float(w), float(h), t.bgCanvas, 1.0)
+    doc = ideParseJsonDoc(tab.rawContent)
+
+    barH = 34
+    sc.rect(float(x), float(y), float(w), float(barH), t.bgSubtle, 1.0)
+    sc.line(float(x), float(y + barH), float(x + w), float(y + barH), 1.0, t.borderSubtle, 1.0)
+    sc.icon("braces", float(x + 12), float(y + 10), 14.0, t.textPrimary)
+    hdr = "JSON " + doc.rootKind + "  " + str(doc.totalNodes) + " nodes"
+    if !doc.valid { hdr = "JSON Error: " + doc.error }
+    sc.text(ideTruncate(hdr, max(16, (w - 48) / 7)), float(x + 32), float(y + 10), float(w - 48), t.textSecondary, "monoSm")
+
+    rowH = 22
+    visRows = max(1, (h - barH - 12) / rowH)
+    for i in range(min(visRows, len(doc.nodes))) {
+        nd = doc.nodes[i]
+        ry = y + barH + 8 + i * rowH
+        if (i % 2) == 1 {
+            sc.rect(float(x + 8), float(ry), float(w - 16), float(rowH), t.bgSubtle, 1.0)
+        }
+        indent = x + 14 + nd.depth * 16
+        if nd.kind == "object" || nd.kind == "array" {
+            sc.icon("chevron-down", float(indent), float(ry + 5), 11.0, t.textSecondary)
+        }
+        sc.text(nd.keyLabel, float(indent + 16), float(ry + 4), 160.0, t.textPrimary, "monoBold")
+        valX = float(indent + 16) + float(len(nd.keyLabel)) * 7.6 + 10.0
+        sc.text(ideTruncate(nd.preview, max(10, int((float(x + w - 72) - valX) / 7.2))), valX, float(ry + 4), max(40.0, float(x + w - 72) - valX), t.textSecondary, "monoSm")
+        # Kind pill on right
+        sc.roundRect(float(x + w - 66), float(ry + 3), 52.0, 16.0, 4.0, t.bgElevated, 1.0)
+        sc.text(nd.kind, float(x + w - 60), float(ry + 4), 44.0, t.textMuted, "monoSm")
+    }
+    sc.clipPop()
+}
+
+func ideRenderCsvViewerPane(sc: IdeDockScene, t: IdeThemeTokens, tab: IdeEditorTab, x: int, y: int, w: int, h: int) -> nil {
+    sc.clipPush(float(x), float(y), float(w), float(h))
+    sc.rect(float(x), float(y), float(w), float(h), t.bgCanvas, 1.0)
+    delim = ","
+    if path.base(tab.filePath).toLower().endsWith(".tsv") { delim = "\t" }
+    tbl = ideParseCsv(tab.rawContent, delim)
+    rows = tbl.filterRows(tab.viewerFilter)
+
+    barH = 34
+    sc.rect(float(x), float(y), float(w), float(barH), t.bgSubtle, 1.0)
+    sc.line(float(x), float(y + barH), float(x + w), float(y + barH), 1.0, t.borderSubtle, 1.0)
+    sc.icon("table", float(x + 12), float(y + 10), 14.0, t.textPrimary)
+    sc.text("CSV Grid  " + str(len(rows)) + " rows x " + str(tbl.colCount()) + " cols", float(x + 32), float(y + 10), float(w - 48), t.textSecondary, "monoSm")
+
+    # Rounded data grid card
+    gx = x + 10
+    gy = y + barH + 10
+    gw = max(80, w - 20)
+    gh = max(60, h - barH - 20)
+    sc.roundRect(float(gx), float(gy), float(gw), float(gh), t.radiusSm, t.bgCanvas, 1.0)
+    sc.strokeRoundRect(float(gx), float(gy), float(gw), float(gh), t.radiusSm, t.borderSubtle, 1.0)
+
+    nCols = max(1, min(6, tbl.colCount()))
+    idxColW = 36
+    colW = max(64, (gw - idxColW) / nCols)
+    hdrH = 26
+    sc.rect(float(gx + 1), float(gy + 1), float(gw - 2), float(hdrH), t.bgSubtle, 1.0)
+    sc.line(float(gx), float(gy + hdrH), float(gx + gw), float(gy + hdrH), 1.0, t.borderSubtle, 1.0)
+    sc.text("#", float(gx + 12), float(gy + 6), 20.0, t.textMuted, "monoSm")
+    for c in range(nCols) {
+        cx = gx + idxColW + c * colW
+        sc.line(float(cx), float(gy), float(cx), float(gy + gh), 1.0, t.borderSubtle, 1.0)
+        if c < len(tbl.headers) {
+            sc.text(ideTruncate(tbl.headers[c], max(4, (colW - 12) / 7)), float(cx + 8), float(gy + 6), float(colW - 12), t.textPrimary, "monoBold")
+        }
+    }
+
+    rowH = 24
+    visRows = max(1, (gh - hdrH - 6) / rowH)
+    for r in range(min(visRows, len(rows))) {
+        ry = gy + hdrH + r * rowH
+        if (r % 2) == 1 {
+            sc.rect(float(gx + 1), float(ry), float(gw - 2), float(rowH), t.bgSubtle, 1.0)
+        }
+        sc.line(float(gx), float(ry + rowH), float(gx + gw), float(ry + rowH), 1.0, t.borderSubtle, 0.5)
+        sc.text(str(r + 1), float(gx + 10), float(ry + 5), 24.0, t.textMuted, "monoSm")
+        row = rows[r]
+        for c in range(nCols) {
+            if c < len(row) {
+                cx = gx + idxColW + c * colW
+                sc.text(ideTruncate(row[c], max(4, (colW - 12) / 7)), float(cx + 8), float(ry + 5), float(colW - 12), t.textSecondary, "monoSm")
+            }
+        }
+    }
+    sc.clipPop()
+}
+
+func ideRenderTabPane(sc: IdeDockScene, st: IdeDockState, t: IdeThemeTokens, tab: IdeEditorTab, x: int, y: int, w: int, h: int, isPrimary: bool) -> nil {
+    if tab.viewerKind == "image" {
+        ideRenderImageViewerPane(sc, t, tab, x, y, w, h)
+    } else if tab.viewerKind == "json" {
+        ideRenderJsonViewerPane(sc, t, tab, x, y, w, h)
+    } else if tab.viewerKind == "csv" {
+        ideRenderCsvViewerPane(sc, t, tab, x, y, w, h)
+    } else {
+        ideRenderCodePane(sc, st, t, tab, x, y, w, h, isPrimary)
+    }
+}
+
+func ideBuildToolbar(sc: IdeDockScene, st: IdeDockState, t: IdeThemeTokens, winW: int, topH: int) -> nil {
+    sc.rect(0.0, 0.0, float(winW), float(topH), t.bgSubtle, 1.0)
+    sc.line(0.0, float(topH - 1), float(winW), float(topH - 1), 1.0, t.borderSubtle, 1.0)
+
+    # Project mark + name
+    sc.roundRect(12.0, 7.0, 24.0, 24.0, t.radiusXs, t.accentInk, 1.0)
+    sc.icon("code", 17.0, 12.0, 14.0, t.accentInkFg)
+    sc.text(st.projectName, 44.0, 11.0, 140.0, t.textPrimary, "heading")
+
+    # Search Everywhere pill (Cmd+K)
+    palW = min(320, max(180, winW / 3))
+    palX = (winW - palW) / 2
+    sc.roundRect(float(palX), 6.0, float(palW), 26.0, t.radiusSm, t.bgElevated, 1.0)
+    sc.strokeRoundRect(float(palX), 6.0, float(palW), 26.0, t.radiusSm, t.borderSubtle, 1.0)
+    sc.icon("search", float(palX + 10), 12.0, 13.0, t.textSecondary)
+    sc.text("Search Everywhere", float(palX + 28), 11.0, float(palW - 88), t.textSecondary, "uiSm")
+    sc.text("Cmd+K", float(palX + palW - 48), 11.0, 42.0, t.textMuted, "monoSm")
+    sc.hit("palette-open", "", palX, 6, palW, 26)
+
+    # Right toolbar action pills: Run, Split, Theme, Agent
+    rx = winW - 148
+    sc.roundRect(float(rx), 7.0, 28.0, 24.0, t.radiusXs, t.bgElevated, 1.0)
+    sc.strokeRoundRect(float(rx), 7.0, 28.0, 24.0, t.radiusXs, t.borderSubtle, 1.0)
+    sc.icon("play", float(rx + 8), 13.0, 12.0, t.textPrimary)
+    sc.hit("debug-action", "play", rx, 7, 28, 24)
+
+    sc.roundRect(float(rx + 34), 7.0, 28.0, 24.0, t.radiusXs, t.bgElevated, 1.0)
+    sc.strokeRoundRect(float(rx + 34), 7.0, 28.0, 24.0, t.radiusXs, t.borderSubtle, 1.0)
+    sc.icon("split", float(rx + 41), 12.0, 14.0, t.textPrimary)
+    sc.hit("split-toggle", "", rx + 34, 7, 28, 24)
+
+    sc.roundRect(float(rx + 68), 7.0, 28.0, 24.0, t.radiusXs, t.bgElevated, 1.0)
+    sc.strokeRoundRect(float(rx + 68), 7.0, 28.0, 24.0, t.radiusXs, t.borderSubtle, 1.0)
+    tIcon = "sun"
+    if !t.isDark { tIcon = "moon" }
+    sc.icon(tIcon, float(rx + 75), 12.0, 14.0, t.textPrimary)
+    sc.hit("theme-toggle", "", rx + 68, 7, 28, 24)
+
+    agBg = t.bgElevated
+    if st.rightDockOpen { agBg = t.bgActive }
+    sc.roundRect(float(rx + 102), 7.0, 32.0, 24.0, t.radiusXs, agBg, 1.0)
+    sc.strokeRoundRect(float(rx + 102), 7.0, 32.0, 24.0, t.radiusXs, t.borderSubtle, 1.0)
+    sc.icon("sparkling", float(rx + 111), 12.0, 14.0, t.textPrimary)
+    sc.hit("right-toggle", "", rx + 102, 7, 32, 24)
+}
+
+func ideBuildLeftDock(sc: IdeDockScene, st: IdeDockState, t: IdeThemeTokens, railW: int, topH: int, bodyH: int) -> int {
+    # Activity rail
+    sc.rect(0.0, float(topH), float(railW), float(bodyH), t.bgSubtle, 1.0)
+    sc.line(float(railW - 1), float(topH), float(railW - 1), float(topH + bodyH), 1.0, t.borderSubtle, 1.0)
+
+    panels = ["project", "outline", "search", "git", "modules"]
+    icons = ["folder", "outline", "search", "git-branch", "modules"]
+    for i in range(len(panels)) {
+        py = topH + 10 + i * 36
+        active = st.leftDockOpen && st.leftDockPanel == panels[i]
+        if active {
+            sc.roundRect(5.0, float(py), float(railW - 10), 28.0, t.radiusXs, t.bgActive, 1.0)
+            sc.strokeRoundRect(5.0, float(py), float(railW - 10), 28.0, t.radiusXs, t.borderStrong, 1.0)
+        }
+        icCol = t.textSecondary
+        if active { icCol = t.textPrimary }
+        sc.icon(icons[i], 12.0, float(py + 7), 14.0, icCol)
+        sc.hit("left-rail", panels[i], 4, py, railW - 8, 28)
+    }
+
+    if !st.leftDockOpen { return railW }
+    dw = st.leftDockW
+    px = railW + 6
+    py = topH + 6
+    pw = dw - 12
+    ph = bodyH - 12
+    sc.roundRect(float(px), float(py), float(pw), float(ph), t.radiusSm, t.bgSubtle, 1.0)
+    sc.strokeRoundRect(float(px), float(py), float(pw), float(ph), t.radiusSm, t.borderSubtle, 1.0)
+    sc.clipPush(float(px), float(py), float(pw), float(ph))
+
+    hdr = "PROJECT"
+    if st.leftDockPanel == "outline" { hdr = "OUTLINE" }
+    else if st.leftDockPanel == "search" { hdr = "SEARCH" }
+    else if st.leftDockPanel == "git" { hdr = "CHANGES" }
+    else if st.leftDockPanel == "modules" { hdr = "MODULES" }
+    sc.text(hdr, float(px + 12), float(py + 10), float(pw - 24), t.textMuted, "monoSm")
+    sc.line(float(px), float(py + 30), float(px + pw), float(py + 30), 1.0, t.borderSubtle, 1.0)
+
+    if st.leftDockPanel == "project" {
+        actPath = ""
+        at = st.activeTab()
+        if !isNil(at) { actPath = expect(at, "tab").filePath }
+        rowH = 24
+        for i in range(len(st.treeEntries)) {
+            ry = py + 36 + i * rowH
+            if ry + rowH > py + ph { break }
+            ent = st.treeEntries[i]
+            isSel = !ent.isDir && ent.filePath == actPath
+            if isSel {
+                sc.roundRect(float(px + 6), float(ry), float(pw - 12), float(rowH - 2), t.radiusXs, t.bgActive, 1.0)
+            }
+            ix = px + 10 + ent.depth * 14
+            ic = "file-text"
+            if ent.isDir {
+                if ent.expanded { ic = "folder-open" } else { ic = "folder" }
+            } else {
+                ic = ideViewerIconName(ideDetectViewerKind(ent.filePath), ent.filePath)
+            }
+            sc.icon(ic, float(ix), float(ry + 5), 12.0, t.textSecondary)
+            txCol = t.textSecondary
+            if isSel || ent.isDir { txCol = t.textPrimary }
+            sc.text(ideTruncate(ent.name, max(8, (pw - (ix - px) - 34) / 7)), float(ix + 18), float(ry + 5), float(pw - 36), txCol, "uiSm")
+            if ent.gitBadge != "" {
+                sc.text(ent.gitBadge, float(px + pw - 20), float(ry + 5), 14.0, t.textMuted, "monoSm")
+            }
+            sc.hit("tree-row", str(i), px + 6, ry, pw - 12, rowH)
+        }
+    } else if st.leftDockPanel == "outline" {
+        syms = ["UpStudioApp", "init()", "openFile()", "buildIdeDockScene()"]
+        sIcons = ["class", "function", "function", "function"]
+        for i in range(len(syms)) {
+            ry = py + 38 + i * 24
+            sc.icon(sIcons[i], float(px + 12), float(ry + 5), 12.0, t.textSecondary)
+            sc.text(syms[i], float(px + 30), float(ry + 4), float(pw - 40), t.textPrimary, "monoSm")
+        }
+    } else if st.leftDockPanel == "git" {
+        sc.icon("git-branch", float(px + 12), float(py + 40), 13.0, t.textPrimary)
+        sc.text("Branch: " + st.gitBranch, float(px + 30), float(py + 40), float(pw - 40), t.textPrimary, "monoSm")
+        sc.text("M  src/ide/studio_app.up", float(px + 12), float(py + 66), float(pw - 24), t.textSecondary, "monoSm")
+        sc.text("A  benchmarks/ide_speed.csv", float(px + 12), float(py + 88), float(pw - 24), t.textSecondary, "monoSm")
+    } else {
+        sc.text("Workspace index ready", float(px + 12), float(py + 42), float(pw - 24), t.textSecondary, "uiSm")
+        sc.text("27 syntax grammars", float(px + 12), float(py + 64), float(pw - 24), t.textMuted, "monoSm")
+    }
+    sc.clipPop()
+    return railW + dw
+}
+
+func ideBuildBottomDock(sc: IdeDockScene, st: IdeDockState, t: IdeThemeTokens, x: int, y: int, w: int, h: int) -> nil {
+    px = x + 6
+    py = y + 4
+    pw = w - 12
+    ph = h - 10
+    sc.roundRect(float(px), float(py), float(pw), float(ph), t.radiusSm, t.bgSubtle, 1.0)
+    sc.strokeRoundRect(float(px), float(py), float(pw), float(ph), t.radiusSm, t.borderSubtle, 1.0)
+    sc.clipPush(float(px), float(py), float(pw), float(ph))
+
+    tabH = 30
+    sc.line(float(px), float(py + tabH), float(px + pw), float(py + tabH), 1.0, t.borderSubtle, 1.0)
+    bIds = ["debug", "profile", "terminal", "problems"]
+    bLbls = ["Debugger", "Profiler", "Terminal", "Problems"]
+    bIcons = ["bug", "pulse", "terminal", "warning"]
+    tx = px + 8
+    for i in range(len(bIds)) {
+        act = st.bottomDockPanel == bIds[i]
+        tw = 88
+        if act {
+            sc.roundRect(float(tx), float(py + 4), float(tw), 22.0, t.radiusXs, t.bgActive, 1.0)
+        }
+        col = t.textSecondary
+        if act { col = t.textPrimary }
+        sc.icon(bIcons[i], float(tx + 8), float(py + 9), 12.0, col)
+        sc.text(bLbls[i], float(tx + 25), float(py + 8), float(tw - 28), col, "uiSm")
+        sc.hit("bottom-tab", bIds[i], tx, py + 4, tw, 22)
+        tx += tw + 6
+    }
+
+    cy = py + tabH + 8
+    if st.bottomDockPanel == "debug" {
+        # Debugger controls
+        acts = ["play", "step-over", "step-into", "step-out", "stop"]
+        ax = px + pw - 166
+        for i in range(len(acts)) {
+            sc.roundRect(float(ax + i * 30), float(py + 4), 24.0, 22.0, t.radiusXs, t.bgElevated, 1.0)
+            sc.icon(acts[i], float(ax + i * 30 + 6), float(py + 9), 12.0, t.textPrimary)
+            sc.hit("debug-action", acts[i], ax + i * 30, py + 4, 24, 22)
+        }
+        mid = pw / 2
+        sc.text("CALL STACK", float(px + 12), float(cy), 120.0, t.textMuted, "monoSm")
+        sc.text("LOCALS", float(px + mid + 12), float(cy), 120.0, t.textMuted, "monoSm")
+        sc.line(float(px + mid), float(py + tabH), float(px + mid), float(py + ph), 1.0, t.borderSubtle, 1.0)
+        for i in range(min(5, len(st.debugFrames))) {
+            fr = st.debugFrames[i]
+            ry = cy + 20 + i * 20
+            sc.text(fr.funcName + "  (" + path.base(fr.filePath) + ":" + str(fr.line) + ")", float(px + 12), float(ry), float(mid - 20), t.textPrimary, "monoSm")
+        }
+        for i in range(min(5, len(st.debugVars))) {
+            vr = st.debugVars[i]
+            ry = cy + 20 + i * 20
+            sc.text(vr.name + ": " + vr.typeName + " = " + vr.value, float(px + mid + 12), float(ry), float(pw - mid - 24), t.textSecondary, "monoSm")
+        }
+    } else if st.bottomDockPanel == "profile" {
+        sc.text(st.profileSummary, float(px + 12), float(cy), float(pw - 24), t.textSecondary, "monoSm")
+        for i in range(min(5, len(st.profileNodes))) {
+            pn = st.profileNodes[i]
+            ry = cy + 24 + i * 24
+            barW = max(24.0, float(pw - 24) * float(clamp(pn.pct, 5, 100)) / 100.0)
+            fillCol = t.flame0
+            if pn.depth == 1 { fillCol = t.flame1 } else if pn.depth >= 2 { fillCol = t.flame2 }
+            sc.roundRect(float(px + 12), float(ry), barW, 18.0, 4.0, fillCol, 1.0)
+            sc.text(pn.name + "  " + str(pn.pct) + "%", float(px + 18), float(ry + 3), barW - 12.0, t.textPrimary, "monoSm")
+        }
+    } else if st.bottomDockPanel == "terminal" {
+        for i in range(min(6, len(st.terminalLines))) {
+            ry = cy + i * 20
+            col = t.textSecondary
+            if i == 0 { col = t.textPrimary }
+            sc.text(ideTruncate(st.terminalLines[i], max(20, (pw - 24) / 7)), float(px + 12), float(ry), float(pw - 24), col, "monoSm")
+        }
+    } else {
+        for i in range(min(6, len(st.diagnostics))) {
+            dg = st.diagnostics[i]
+            ry = cy + i * 22
+            ic = "check-circle"
+            if dg.severity == "error" || dg.severity == "warn" { ic = "warning" }
+            sc.icon(ic, float(px + 12), float(ry + 3), 12.0, t.textSecondary)
+            sc.text(dg.filePath + ":" + str(dg.line) + "  " + dg.message, float(px + 30), float(ry + 2), float(pw - 42), t.textPrimary, "monoSm")
+        }
+    }
+    sc.clipPop()
+}
+
+func ideBuildRightAgentDock(sc: IdeDockScene, st: IdeDockState, t: IdeThemeTokens, x: int, y: int, w: int, h: int) -> nil {
+    px = x + 4
+    py = y + 6
+    pw = w - 10
+    ph = h - 12
+    sc.roundRect(float(px), float(py), float(pw), float(ph), t.radiusSm, t.bgSubtle, 1.0)
+    sc.strokeRoundRect(float(px), float(py), float(pw), float(ph), t.radiusSm, t.borderSubtle, 1.0)
+    sc.clipPush(float(px), float(py), float(pw), float(ph))
+
+    # Header + build/plan profile switch
+    sc.icon("sparkling", float(px + 12), float(py + 10), 14.0, t.textPrimary)
+    sc.text("Agent", float(px + 32), float(py + 10), 80.0, t.textPrimary, "uiBold")
+    sc.roundRect(float(px + pw - 68), float(py + 6), 56.0, 22.0, t.radiusXs, t.bgElevated, 1.0)
+    sc.strokeRoundRect(float(px + pw - 68), float(py + 6), 56.0, 22.0, t.radiusXs, t.borderSubtle, 1.0)
+    sc.text(st.agentProfile, float(px + pw - 56), float(py + 10), 40.0, t.textPrimary, "monoSm")
+    sc.hit("agent-profile", "", px + pw - 68, py + 6, 56, 22)
+    sc.line(float(px), float(py + 34), float(px + pw), float(py + 34), 1.0, t.borderSubtle, 1.0)
+
+    my = py + 44
+    for i in range(len(st.agentMessages)) {
+        msg = st.agentMessages[i]
+        cardH = 68
+        if msg.collapsed { cardH = 30 }
+        if my + cardH > py + ph - 54 { break }
+        bg = t.bgElevated
+        if msg.role == "user" { bg = t.bgActive }
+        sc.roundRect(float(px + 10), float(my), float(pw - 20), float(cardH), t.radiusSm, bg, 1.0)
+        sc.strokeRoundRect(float(px + 10), float(my), float(pw - 20), float(cardH), t.radiusSm, t.borderSubtle, 1.0)
+        sc.icon(msg.iconName, float(px + 18), float(my + 9), 12.0, t.textPrimary)
+        sc.text(ideTruncate(msg.header, max(12, (pw - 56) / 7)), float(px + 36), float(my + 8), float(pw - 56), t.textPrimary, "uiSm")
+        if !msg.collapsed {
+            sc.text(ideTruncate(msg.body, max(14, (pw - 44) / 7)), float(px + 18), float(my + 30), float(pw - 36), t.textSecondary, "monoSm")
+        }
+        sc.hit("agent-msg", str(i), px + 10, my, pw - 20, cardH)
+        my += cardH + 8
+    }
+
+    # Bottom composer box
+    compY = py + ph - 46
+    sc.roundRect(float(px + 10), float(compY), float(pw - 20), 36.0, t.radiusSm, t.bgCanvas, 1.0)
+    sc.strokeRoundRect(float(px + 10), float(compY), float(pw - 20), 36.0, t.radiusSm, t.borderStrong, 1.0)
+    sc.text("Ask " + st.agentModel + "...", float(px + 20), float(compY + 11), float(pw - 44), t.textMuted, "uiSm")
+    sc.clipPop()
+}
+
+func ideBuildCommandPalette(sc: IdeDockScene, st: IdeDockState, t: IdeThemeTokens, winW: int, winH: int) -> nil {
+    sc.rect(0.0, 0.0, float(winW), float(winH), 0x000000, 0.42)
+    sc.hit("palette-backdrop", "", 0, 0, winW, winH)
+
+    items = st.filteredPalette()
+    mw = min(560, winW - 48)
+    rowH = 34
+    mh = min(380, 56 + max(1, len(items)) * rowH + 12)
+    mx = (winW - mw) / 2
+    my = max(56, winH / 6)
+
+    # Flat crisp rounded modal with 1px hairline border (0 drop shadow!)
+    sc.roundRect(float(mx), float(my), float(mw), float(mh), t.radiusMd, t.bgSubtle, 1.0)
+    sc.strokeRoundRect(float(mx), float(my), float(mw), float(mh), t.radiusMd, t.borderStrong, 1.0)
+    sc.hit("palette-modal", "", mx, my, mw, mh)
+
+    # Search input header
+    sc.icon("search", float(mx + 16), float(my + 16), 15.0, t.textPrimary)
+    qDisp = st.paletteQuery
+    qCol = t.textPrimary
+    if qDisp == "" { qDisp = "Type a command, file, or symbol..."; qCol = t.textMuted }
+    sc.text(ideTruncate(qDisp, max(16, (mw - 60) / 7)), float(mx + 40), float(my + 16), float(mw - 64), qCol, "ui")
+    sc.line(float(mx), float(my + 46), float(mx + mw), float(my + 46), 1.0, t.borderSubtle, 1.0)
+
+    for i in range(min(8, len(items))) {
+        it = items[i]
+        ry = my + 52 + i * rowH
+        if i == st.paletteSelected {
+            sc.roundRect(float(mx + 8), float(ry), float(mw - 16), float(rowH - 4), t.radiusXs, t.bgActive, 1.0)
+        }
+        sc.icon(it.iconName, float(mx + 18), float(ry + 9), 13.0, t.textPrimary)
+        sc.text(ideTruncate(it.title, max(16, (mw - 130) / 7)), float(mx + 40), float(ry + 8), float(mw - 130), t.textPrimary, "uiSm")
+        sc.text(it.shortcut, float(mx + mw - 76), float(ry + 9), 64.0, t.textMuted, "monoSm")
+        sc.hit("palette-item", it.id, mx + 8, ry, mw - 16, rowH - 4)
+    }
+}
+
+func buildIdeDockScene(st: IdeDockState, winW: int, winH: int) -> IdeDockScene {
+    w = max(640, winW)
+    h = max(420, winH)
+    t = st.tokens()
+    sc = IdeDockScene(w, h, t.isDark)
+
+    # Root flat monochrome canvas (#000000 dark / #FFFFFF light)
+    sc.rect(0.0, 0.0, float(w), float(h), t.bgCanvas, 1.0)
+
+    topH = 38
+    statusH = 24
+    railW = 38
+    bodyH = h - topH - statusH
+
+    ideBuildToolbar(sc, st, t, w, topH)
+    leftEnd = ideBuildLeftDock(sc, st, t, railW, topH, bodyH)
+
+    rightW = 0
+    if st.rightDockOpen { rightW = st.rightDockW }
+    centerW = max(260, w - leftEnd - rightW)
+    bottomH = 0
+    if st.bottomDockOpen { bottomH = min(st.bottomDockH, bodyH / 2) }
+    editorTotalH = max(140, bodyH - bottomH)
+
+    # Center editor container (gently rounded flat card)
+    ex = leftEnd + 4
+    ey = topH + 6
+    ew = centerW - 8
+    eh = editorTotalH - 10
+    sc.roundRect(float(ex), float(ey), float(ew), float(eh), t.radiusSm, t.bgCanvas, 1.0)
+    sc.strokeRoundRect(float(ex), float(ey), float(ew), float(eh), t.radiusSm, t.borderSubtle, 1.0)
+
+    # Editor tab strip
+    tabBarH = 32
+    sc.rect(float(ex + 1), float(ey + 1), float(ew - 2), float(tabBarH), t.bgSubtle, 1.0)
+    sc.line(float(ex), float(ey + tabBarH), float(ex + ew), float(ey + tabBarH), 1.0, t.borderSubtle, 1.0)
+    tx = ex + 6
+    for i in range(len(st.tabs)) {
+        tb = st.tabs[i]
+        tw = clamp(len(tb.title) * 7 + 52, 92, 180)
+        if tx + tw > ex + ew - 8 { break }
+        isAct = i == st.activeTabIdx
+        if isAct {
+            sc.roundRect(float(tx), float(ey + 4), float(tw), 24.0, t.radiusXs, t.bgCanvas, 1.0)
+            sc.strokeRoundRect(float(tx), float(ey + 4), float(tw), 24.0, t.radiusXs, t.borderSubtle, 1.0)
+        }
+        sc.icon(tb.iconName(), float(tx + 8), float(ey + 10), 12.0, t.textPrimary)
+        tCol = t.textSecondary
+        if isAct { tCol = t.textPrimary }
+        sc.text(ideTruncate(tb.title, max(6, (tw - 42) / 7)), float(tx + 24), float(ey + 9), float(tw - 42), tCol, "uiSm")
+        sc.icon("close", float(tx + tw - 18), float(ey + 11), 10.0, t.textMuted)
+        sc.hit("tab-select", str(i), tx, ey + 4, tw - 20, 24)
+        sc.hit("tab-close", str(i), tx + tw - 20, ey + 4, 20, 24)
+        tx += tw + 4
+    }
+
+    paneX = ex + 1
+    paneY = ey + tabBarH + 1
+    paneW = ew - 2
+    paneH = max(60, eh - tabBarH - 2)
+
+    at = st.activeTab()
+    if !isNil(at) {
+        tab1 = expect(at, "tab1")
+        st2 = st.secondaryTab()
+        if st.splitMode == "vertical" && !isNil(st2) {
+            tab2 = expect(st2, "tab2")
+            w1 = paneW / 2
+            ideRenderTabPane(sc, st, t, tab1, paneX, paneY, w1 - 1, paneH, true)
+            sc.line(float(paneX + w1), float(paneY), float(paneX + w1), float(paneY + paneH), 1.0, t.borderSubtle, 1.0)
+            ideRenderTabPane(sc, st, t, tab2, paneX + w1 + 1, paneY, paneW - w1 - 1, paneH, false)
+        } else if st.splitMode == "horizontal" && !isNil(st2) {
+            tab2 = expect(st2, "tab2")
+            h1 = paneH / 2
+            ideRenderTabPane(sc, st, t, tab1, paneX, paneY, paneW, h1 - 1, true)
+            sc.line(float(paneX), float(paneY + h1), float(paneX + paneW), float(paneY + h1), 1.0, t.borderSubtle, 1.0)
+            ideRenderTabPane(sc, st, t, tab2, paneX, paneY + h1 + 1, paneW, paneH - h1 - 1, false)
+        } else {
+            ideRenderTabPane(sc, st, t, tab1, paneX, paneY, paneW, paneH, true)
+        }
+    }
+
+    if st.bottomDockOpen {
+        ideBuildBottomDock(sc, st, t, leftEnd, topH + editorTotalH, centerW, bottomH)
+    }
+    if st.rightDockOpen {
+        ideBuildRightAgentDock(sc, st, t, leftEnd + centerW, topH, rightW, bodyH)
+    }
+
+    # Bottom status bar
+    sy = h - statusH
+    sc.rect(0.0, float(sy), float(w), float(statusH), t.bgSubtle, 1.0)
+    sc.line(0.0, float(sy), float(w), float(sy), 1.0, t.borderSubtle, 1.0)
+    sc.icon("git-branch", 12.0, float(sy + 6), 11.0, t.textSecondary)
+    sc.text(st.gitBranch + "   " + st.statusMessage, 28.0, float(sy + 5), float(w - 280), t.textSecondary, "monoSm")
+    curInfo = "Ln 1, Col 1   UTF-8   LF"
+    if !isNil(at) {
+        tab1 = expect(at, "tab1")
+        curInfo = "Ln " + str(tab1.cursorLine) + ", Col " + str(tab1.cursorCol) + "   " + tab1.viewerKind.toUpper() + "   UTF-8"
+    }
+    sc.text(curInfo, float(w - 220), float(sy + 5), 210.0, t.textMuted, "monoSm")
+
+    if st.paletteOpen {
+        ideBuildCommandPalette(sc, st, t, w, h)
+    }
+    return sc
+}

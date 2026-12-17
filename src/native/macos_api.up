@@ -149,6 +149,12 @@ func macCgClosePath(ctx: Ptr) -> nil
 @c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextFillPath")
 func macCgFillPath(ctx: Ptr) -> nil
 
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextEOFillPath")
+func macCgEoFillPath(ctx: Ptr) -> nil
+
+@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextFlush")
+func macCgFlush(ctx: Ptr) -> nil
+
 @c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextStrokePath")
 func macCgStrokePath(ctx: Ptr) -> nil
 
@@ -340,13 +346,12 @@ func macStrokeRectTd(cg: Ptr, winH: float, x: float, y: float, w: float, h: floa
     macCgStrokePath(cg)
 }
 
-func macFillRoundRectTd(cg: Ptr, winH: float, x: float, y: float, w: float, h: float, rad: float) -> nil {
-    if w <= 0.0 || h <= 0.0 { return }
+func macPathRoundRectTopDown(cg: Ptr, winH: float, x: float, y: float, w: float, h: float, rad: float) -> nil {
     r = rad
     if r > w * 0.5 { r = w * 0.5 }
     if r > h * 0.5 { r = h * 0.5 }
     if r <= 0.5 {
-        macFillRectTd(cg, winH, x, y, w, h)
+        macPathRectTopDown(cg, winH, x, y, w, h)
         return
     }
     pi = 3.141592653589793
@@ -364,7 +369,18 @@ func macFillRoundRectTd(cg: Ptr, winH: float, x: float, y: float, w: float, h: f
     macCgLineTo(cg, x, yBot + r)
     macCgAddArc(cg, x + r, yBot + r, r, pi, pi + halfPi, 0)
     macCgClosePath(cg)
+}
+
+func macFillRoundRectTd(cg: Ptr, winH: float, x: float, y: float, w: float, h: float, rad: float) -> nil {
+    if w <= 0.0 || h <= 0.0 { return }
+    macPathRoundRectTopDown(cg, winH, x, y, w, h, rad)
     macCgFillPath(cg)
+}
+
+func macStrokeRoundRectTd(cg: Ptr, winH: float, x: float, y: float, w: float, h: float, rad: float) -> nil {
+    if w <= 1.0 || h <= 1.0 { return }
+    macPathRoundRectTopDown(cg, winH, x + 0.5, y + 0.5, w - 1.0, h - 1.0, rad)
+    macCgStrokePath(cg)
 }
 
 func macClipboardGet() -> str {
@@ -389,4 +405,49 @@ func macClipboardSet(text: str) -> nil {
     macMsgI64(pb, macSel("clearContents"))
     nsType = macNsStr("public.utf8-plain-text")
     macMsgBool2(pb, macSel("setString:forType:"), macNsStr(text), nsType)
+}
+
+class MacBitmapImage {
+    width: int
+    height: int
+    bytesPerRow: int
+    samplesPerPixel: int
+    dataPtr: Ptr
+    nsRep: Ptr
+
+    func init() {
+        this.width = 0
+        this.height = 0
+        this.bytesPerRow = 0
+        this.samplesPerPixel = 0
+        this.dataPtr = c.null()
+        this.nsRep = c.null()
+    }
+}
+
+func macLoadBitmapImage(filePath: str) -> MacBitmapImage? {
+    if filePath == "" { return nil }
+    nsDataCls = macCls("NSData")
+    nsRepCls = macCls("NSBitmapImageRep")
+    if nsDataCls.isNull() || nsRepCls.isNull() { return nil }
+    nsPath = macNsStr(filePath)
+    if nsPath.isNull() { return nil }
+    data = macMsgPtr1(nsDataCls, macSel("dataWithContentsOfFile:"), nsPath)
+    if data.isNull() { return nil }
+    rep = macMsgPtr1(nsRepCls, macSel("imageRepWithData:"), data)
+    if rep.isNull() { return nil }
+    w = int(macMsgI64(rep, macSel("pixelsWide")))
+    h = int(macMsgI64(rep, macSel("pixelsHigh")))
+    bpr = int(macMsgI64(rep, macSel("bytesPerRow")))
+    spp = int(macMsgI64(rep, macSel("samplesPerPixel")))
+    dp = macMsgPtr0(rep, macSel("bitmapData"))
+    if w <= 0 || h <= 0 || bpr <= 0 || spp < 3 || dp.isNull() { return nil }
+    out = MacBitmapImage()
+    out.width = w
+    out.height = h
+    out.bytesPerRow = bpr
+    out.samplesPerPixel = spp
+    out.dataPtr = dp
+    out.nsRep = rep
+    return out
 }

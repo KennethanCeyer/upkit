@@ -1,7 +1,7 @@
 /* upkit.uplang.dev monochrome minimalist design system */
 
 :root {
-  --font-sans: "Plus Jakarta Sans", "Pretendard", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-sans: "Gilroy", "Pretendard", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --font-mono: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --space-1: 4px;
@@ -14,9 +14,10 @@
   --space-12: 48px;
   --space-16: 64px;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 12px;
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
   --radius-pill: 9999px;
 
   --max-width: 1200px;
@@ -63,19 +64,19 @@
 
 html[data-theme="dark"] {
   --bg-canvas: #000000;
-  --bg-subtle: #0b0b0c;
-  --bg-elevated: #141416;
-  --bg-active: #1d1d20;
-  --bg-code: #0f0f10;
+  --bg-subtle: #111111;
+  --bg-elevated: #1a1a1a;
+  --bg-active: #242424;
+  --bg-code: #111111;
 
   --text-primary: #ffffff;
   --text-secondary: #a1a1aa;
   --text-tertiary: #71717a;
 
-  --border-subtle: rgba(255, 255, 255, 0.12);
+  --border-subtle: #262626;
   --border-strong: #333333;
   --border-focus: rgba(255, 255, 255, 0.36);
-  --border: rgba(255, 255, 255, 0.12);
+  --border: #262626;
   --fg: #ffffff;
   --fg-muted: #a1a1aa;
 
@@ -1406,7 +1407,7 @@ pre {
 }
 
 .native-grid-card {
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--win-border);
   background-color: var(--win-subtle);
   display: flex;
@@ -2917,6 +2918,8 @@ pre {
   background-color: var(--bg-canvas);
   border-top: 1px solid var(--border-subtle);
   border-bottom: 1px solid var(--border-strong);
+  border-bottom-left-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
 }
 
 .docs-mega-inner {
@@ -3517,7 +3520,7 @@ pre {
   }
   .uk-mobile-callout {
     padding: 12px;
-    border-radius: 7px;
+    border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
     background-color: var(--bg-canvas);
     display: flex;

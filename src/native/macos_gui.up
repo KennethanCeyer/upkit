@@ -6,7 +6,11 @@ import file
 import path
 import time
 import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, ColorSwatch, RowLayout, classifyProceduralGlyph, boxDrawingMask, colFromPixelX, writeRgbaPng, decodeFileUriToPath from native.term_state
-import macLoadFrameworks, macCls, macSel, macNsStr, macStrFromNs, macCfStr, macResolveCtAttrKey, macResolveCfCallbacks, macInvokeWindowInit, macInvokeGetRect, macInvokeGetPoint, macInvokeGetF64, macMsgPtr0, macMsgPtr1, macMsgPtr2, macMsgPtrNextEvent, macMsgVoid0, macMsgVoid1, macMsgVoidBool, macMsgVoidI64, macMsgVoidU64, macMsgBool0, macMsgU64, macMsgU16, macCfRelease, macCfDictCreateMutable, macCfDictSetValue, macCfAttrStrCreate, macCgColorSpaceRgb, macCgColorSpaceRelease, macCgColorCreate, macCgColorRelease, macCgBitmapCreate, macCgBitmapCreateImage, macCgImageRelease, macCgContextRelease, macCgSave, macCgRestore, macCgScale, macCgSetLineWidth, macCgBeginPath, macCgMoveTo, macCgLineTo, macCgClosePath, macCgFillPath, macCgStrokePath, macCgClip, macCgSetTextPos, macCgSetAntialias, macCgSetAllowsFontSmooth, macCgSetShouldSmoothFonts, macCtFontCreate, macCtLineCreate, macCtLineDraw, macCtLineBounds, macSetHexFill, macSetHexStroke, macPathRectTopDown, macFillRectTd, macStrokeRectTd, macFillRoundRectTd, macClipboardGet, macClipboardGetFileUrl, macClipboardSet from native.macos_api
+import decodeRemixIcon from native.remix_icons
+import ideGenerateSamplePng from native.ide_viewers
+import IdeDockState, IdeDockScene, ideHandleClick, ideHandleKey, ideHandleScroll, ideCreateDemoWorkspace, ideAuditDesignCompliance from native.ide_dock
+import buildIdeDockScene from native.ide_scene_render
+import macLoadFrameworks, macCls, macSel, macNsStr, macStrFromNs, macCfStr, macResolveCtAttrKey, macResolveCfCallbacks, macInvokeWindowInit, macInvokeGetRect, macInvokeGetPoint, macInvokeGetF64, macMsgPtr0, macMsgPtr1, macMsgPtr2, macMsgPtrNextEvent, macMsgVoid0, macMsgVoid1, macMsgVoidBool, macMsgVoidI64, macMsgVoidU64, macMsgBool0, macMsgU64, macMsgU16, macCfRelease, macCfDictCreateMutable, macCfDictSetValue, macCfAttrStrCreate, macCgColorSpaceRgb, macCgColorSpaceRelease, macCgColorCreate, macCgColorRelease, macCgBitmapCreate, macCgBitmapCreateImage, macCgImageRelease, macCgContextRelease, macCgSave, macCgRestore, macCgScale, macCgSetLineWidth, macCgBeginPath, macCgMoveTo, macCgLineTo, macCgAddArc, macCgClosePath, macCgFillPath, macCgEoFillPath, macCgFlush, macCgStrokePath, macCgClip, macCgSetTextPos, macCgSetAntialias, macCgSetAllowsFontSmooth, macCgSetShouldSmoothFonts, macCtFontCreate, macCtLineCreate, macCtLineDraw, macCtLineBounds, macSetHexFill, macSetHexStroke, macPathRectTopDown, macFillRectTd, macStrokeRectTd, macFillRoundRectTd, macStrokeRoundRectTd, macClipboardGet, macClipboardGetFileUrl, macClipboardSet, MacBitmapImage, macLoadBitmapImage from native.macos_api
 
 class MacGuiCtx {
     app: TermAppState
@@ -332,7 +336,7 @@ func macDrawColorSwatch(cg: Ptr, winH: float, x: int, y: int, sz: int, sw: Color
     if !isDark { bcol = 0x90909A }
     macSetHexStroke(cg, bcol, 1.0)
     macCgSetLineWidth(cg, 1.0)
-    macStrokeRectTd(cg, winH, fx, fy, fsz, fsz)
+    macStrokeRoundRectTd(cg, winH, fx, fy, fsz, fsz, 3.0)
 }
 
 func macHitTitlebarZone(win: TermWindow, x: int, y: int) -> int {
@@ -668,7 +672,7 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
                         macFillRoundRectTd(cg, fh, float(drawX), float(pillY), float(pillW), float(pillH), 6.0)
                         macSetHexStroke(cg, pillBorder, 1.0)
                         macCgSetLineWidth(cg, 1.0)
-                        macStrokeRectTd(cg, fh, float(drawX), float(pillY), float(pillW), float(pillH))
+                        macStrokeRoundRectTd(cg, fh, float(drawX), float(pillY), float(pillW), float(pillH), 6.0)
                         macSetHexFill(cg, pillTagBg, 1.0)
                         macFillRoundRectTd(cg, fh, float(drawX + 4), float(pillY + 3), float(tagW), float(pillH - 6), 4.0)
                         macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, tagStr, float(drawX + 9), float(pillY + 4), ctx.uiSmAscent, pillMuted)
@@ -749,7 +753,7 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
             macFillRoundRectTd(cg, fh, float(dx + 18), float(ty + 5), 14.0, 14.0, 3.0)
             macSetHexStroke(cg, bcol, 1.0)
             macCgSetLineWidth(cg, 1.0)
-            macStrokeRectTd(cg, fh, float(dx + 18), float(ty + 5), 14.0, 14.0)
+            macStrokeRoundRectTd(cg, fh, float(dx + 18), float(ty + 5), 14.0, 14.0, 3.0)
             tCol = t.textSecondary
             if isCur { tCol = t.textPrimary }
             macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, th.name, float(dx + 40), float(ty + 6), ctx.uiSmAscent, tCol)
@@ -766,7 +770,7 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
         macFillRoundRectTd(cg, fh, float(sx), 48.0, float(sw), 34.0, 6.0)
         macSetHexStroke(cg, bcol, 1.0)
         macCgSetLineWidth(cg, 1.0)
-        macStrokeRectTd(cg, fh, float(sx), 48.0, float(sw), 34.0)
+        macStrokeRoundRectTd(cg, fh, float(sx), 48.0, float(sw), 34.0, 6.0)
         qtxt = win.searchInput.buf
         if qtxt == "" { qtxt = "Find in terminal..." }
         qcol = t.textPrimary
@@ -796,7 +800,7 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
         macFillRoundRectTd(cg, fh, float(mx), float(my), float(mw), float(mh), 10.0)
         macSetHexStroke(cg, bcol, 1.0)
         macCgSetLineWidth(cg, 1.0)
-        macStrokeRectTd(cg, fh, float(mx), float(my), float(mw), float(mh))
+        macStrokeRoundRectTd(cg, fh, float(mx), float(my), float(mw), float(mh), 10.0)
         nDrop = len(win.dropSrcPaths)
         titleStr = "Drop File"
         if nDrop > 1 { titleStr = "Drop " + str(nDrop) + " Files" }
@@ -1615,5 +1619,444 @@ func macCaptureE2e(app: TermAppState, outDir: str) -> int {
     app.shutdownAll()
     ctx.cleanup()
     if ok { return 0 }
+    return -3
+}
+
+# === JetBrains-Grade Native Multi-Dock IDE & Image/JSON/CSV Viewer Renderer (macOS Cocoa + CoreGraphics/CoreText) ===
+
+class MacIdeGuiCtx {
+    colorSpace: Ptr
+    ctFontKey: Ptr
+    ctColorKey: Ptr
+    cfKeyCbs: Ptr
+    cfValCbs: Ptr
+    fontMono: Ptr
+    fontMonoBold: Ptr
+    fontMonoSm: Ptr
+    fontUi: Ptr
+    fontUiBold: Ptr
+    fontUiSm: Ptr
+    fontHeading: Ptr
+    bufW: int
+    bufH: int
+    scale: float
+    pixBuf: CMem?
+    cgCtx: Ptr
+
+    func init() {
+        this.colorSpace = macCgColorSpaceRgb()
+        this.ctFontKey = macResolveCtAttrKey("kCTFontAttributeName", "NSFont")
+        this.ctColorKey = macResolveCtAttrKey("kCTForegroundColorAttributeName", "CTForegroundColor")
+        this.cfKeyCbs = macResolveCfCallbacks("kCFTypeDictionaryKeyCallBacks")
+        this.cfValCbs = macResolveCfCallbacks("kCFTypeDictionaryValueCallBacks")
+        this.fontMono = this.loadFontFallback("RobotoMono-Regular", "Menlo-Regular", 12.0)
+        this.fontMonoBold = this.loadFontFallback("RobotoMono-Bold", "Menlo-Bold", 12.0)
+        this.fontMonoSm = this.loadFontFallback("RobotoMono-Regular", "Menlo-Regular", 10.5)
+        this.fontUi = this.loadFontFallback("Gilroy-Medium", "HelveticaNeue", 12.5)
+        this.fontUiBold = this.loadFontFallback("Gilroy-SemiBold", "HelveticaNeue-Medium", 12.5)
+        this.fontUiSm = this.loadFontFallback("Pretendard-Regular", "HelveticaNeue", 11.5)
+        this.fontHeading = this.loadFontFallback("Gilroy-Bold", "HelveticaNeue-Bold", 13.0)
+        this.bufW = 0
+        this.bufH = 0
+        this.scale = 1.0
+        this.pixBuf = nil
+        this.cgCtx = c.null()
+    }
+
+    func loadFontFallback(primary: str, fallback: str, sz: float) -> Ptr {
+        cf1 = macCfStr(primary)
+        f1 = macCtFontCreate(cf1, sz, c.null())
+        macCfRelease(cf1)
+        if !f1.isNull() { return f1 }
+        cf2 = macCfStr(fallback)
+        f2 = macCtFontCreate(cf2, sz, c.null())
+        macCfRelease(cf2)
+        return f2
+    }
+
+    func fontFor(kind: str) -> Ptr {
+        if kind == "monoBold" { return this.fontMonoBold }
+        if kind == "monoSm" { return this.fontMonoSm }
+        if kind == "mono" { return this.fontMono }
+        if kind == "uiBold" { return this.fontUiBold }
+        if kind == "uiSm" { return this.fontUiSm }
+        if kind == "heading" { return this.fontHeading }
+        return this.fontUi
+    }
+
+    func ascentFor(kind: str) -> float {
+        if kind == "monoSm" || kind == "uiSm" { return 10.5 }
+        if kind == "heading" { return 12.5 }
+        return 11.8
+    }
+
+    func ensureSurface(logW: int, logH: int, sc: float) -> bool {
+        pw = max(16, int(float(logW) * sc + 0.5))
+        ph = max(16, int(float(logH) * sc + 0.5))
+        if pw == this.bufW && ph == this.bufH && !this.cgCtx.isNull() {
+            this.scale = sc
+            return true
+        }
+        if !this.cgCtx.isNull() {
+            macCgContextRelease(this.cgCtx)
+            this.cgCtx = c.null()
+        }
+        this.pixBuf = nil
+        mem = c.alloc(pw * ph * 4)
+        cg = macCgBitmapCreate(mem.ptr(), pw, ph, 8, pw * 4, this.colorSpace, 1)
+        if cg.isNull() { return false }
+        this.pixBuf = mem
+        this.cgCtx = cg
+        this.bufW = pw
+        this.bufH = ph
+        this.scale = sc
+        return true
+    }
+
+    func drawTextTd(cg: Ptr, winH: float, text: str, x: float, yTop: float, colHex: int, fontKind: str) -> nil {
+        font = this.fontFor(fontKind)
+        if text == "" || font.isNull() { return }
+        cfStr = macCfStr(text)
+        if cfStr.isNull() { return }
+        comps = c.alloc(32)
+        comps.writeF64(0, float((colHex >> 16) & 255) / 255.0)
+        comps.writeF64(8, float((colHex >> 8) & 255) / 255.0)
+        comps.writeF64(16, float(colHex & 255) / 255.0)
+        comps.writeF64(24, 1.0)
+        col = macCgColorCreate(this.colorSpace, comps.ptr())
+        dict = macCfDictCreateMutable(c.null(), 4, this.cfKeyCbs, this.cfValCbs)
+        if !dict.isNull() {
+            macCfDictSetValue(dict, this.ctFontKey, font)
+            if !col.isNull() { macCfDictSetValue(dict, this.ctColorKey, col) }
+            astr = macCfAttrStrCreate(c.null(), cfStr, dict)
+            if !astr.isNull() {
+                line = macCtLineCreate(astr)
+                if !line.isNull() {
+                    macCgSetTextPos(cg, x, winH - (yTop + this.ascentFor(fontKind)))
+                    macCtLineDraw(line, cg)
+                    macCfRelease(line)
+                }
+                macCfRelease(astr)
+            }
+            macCfRelease(dict)
+        }
+        if !col.isNull() { macCgColorRelease(col) }
+        macCfRelease(cfStr)
+    }
+
+    func cleanup() -> nil {
+        if !this.cgCtx.isNull() { macCgContextRelease(this.cgCtx); this.cgCtx = c.null() }
+        this.pixBuf = nil
+        if !this.fontMono.isNull() { macCfRelease(this.fontMono); this.fontMono = c.null() }
+        if !this.fontMonoBold.isNull() { macCfRelease(this.fontMonoBold); this.fontMonoBold = c.null() }
+        if !this.fontMonoSm.isNull() { macCfRelease(this.fontMonoSm); this.fontMonoSm = c.null() }
+        if !this.fontUi.isNull() { macCfRelease(this.fontUi); this.fontUi = c.null() }
+        if !this.fontUiBold.isNull() { macCfRelease(this.fontUiBold); this.fontUiBold = c.null() }
+        if !this.fontUiSm.isNull() { macCfRelease(this.fontUiSm); this.fontUiSm = c.null() }
+        if !this.fontHeading.isNull() { macCfRelease(this.fontHeading); this.fontHeading = c.null() }
+        if !this.colorSpace.isNull() { macCgColorSpaceRelease(this.colorSpace); this.colorSpace = c.null() }
+    }
+}
+
+func macIdeBlitImage(ctx: MacIdeGuiCtx, filePath: str, rx: float, ry: float, rw: float, rh: float, zoomPct: float) -> nil {
+    if isNil(ctx.pixBuf) || filePath == "" { return }
+    imgOpt = macLoadBitmapImage(filePath)
+    if isNil(imgOpt) { return }
+    img = expect(imgOpt, "mac_img")
+    macCgFlush(ctx.cgCtx)
+    dst = expect(ctx.pixBuf, "pixbuf")
+
+    boxX = int(rx * ctx.scale + 0.5)
+    boxY = int(ry * ctx.scale + 0.5)
+    boxW = max(1, int(rw * ctx.scale + 0.5))
+    boxH = max(1, int(rh * ctx.scale + 0.5))
+
+    fitScale = min(float(boxW) / float(img.width), float(boxH) / float(img.height))
+    zScale = fitScale * clamp(zoomPct, 25.0, 400.0) / 100.0
+    drawW = max(1, min(boxW, int(float(img.width) * zScale + 0.5)))
+    drawH = max(1, min(boxH, int(float(img.height) * zScale + 0.5)))
+    offX = boxX + (boxW - drawW) / 2
+    offY = boxY + (boxH - drawH) / 2
+
+    for dy in range(drawH) {
+        py = offY + dy
+        if py < 0 || py >= ctx.bufH { continue }
+        sy = min(img.height - 1, (dy * img.height) / drawH)
+        for dx in range(drawW) {
+            px = offX + dx
+            if px < 0 || px >= ctx.bufW { continue }
+            sx = min(img.width - 1, (dx * img.width) / drawW)
+            srcOff = sy * img.bytesPerRow + sx * img.samplesPerPixel
+            sr = img.dataPtr.readU8(srcOff)
+            sg = img.dataPtr.readU8(srcOff + 1)
+            sb = img.dataPtr.readU8(srcOff + 2)
+            sa = 255
+            if img.samplesPerPixel >= 4 { sa = img.dataPtr.readU8(srcOff + 3) }
+            dstOff = (py * ctx.bufW + px) * 4
+            if sa >= 250 {
+                dst.writeU8(dstOff, sr)
+                dst.writeU8(dstOff + 1, sg)
+                dst.writeU8(dstOff + 2, sb)
+                dst.writeU8(dstOff + 3, 255)
+            } else if sa > 0 {
+                inv = 255 - sa
+                dr = (sr * sa + dst.readU8(dstOff) * inv) / 255
+                dg = (sg * sa + dst.readU8(dstOff + 1) * inv) / 255
+                db = (sb * sa + dst.readU8(dstOff + 2) * inv) / 255
+                dst.writeU8(dstOff, dr)
+                dst.writeU8(dstOff + 1, dg)
+                dst.writeU8(dstOff + 2, db)
+                dst.writeU8(dstOff + 3, 255)
+            }
+        }
+    }
+}
+
+func macIdePaintScene(ctx: MacIdeGuiCtx, sc: IdeDockScene) -> nil {
+    if ctx.cgCtx.isNull() { return }
+    cg = ctx.cgCtx
+    winH = float(sc.winH)
+    macCgSave(cg)
+    macCgScale(cg, ctx.scale, ctx.scale)
+    macCgSetAntialias(cg, 1)
+    macCgSetAllowsFontSmooth(cg, 1)
+    macCgSetShouldSmoothFonts(cg, 1)
+
+    for i in range(len(sc.cmds)) {
+        cmd = sc.cmds[i]
+        if cmd.kind == "rect" {
+            macSetHexFill(cg, cmd.color, cmd.alpha)
+            macFillRectTd(cg, winH, cmd.x, cmd.y, cmd.w, cmd.h)
+        } else if cmd.kind == "roundRect" {
+            macSetHexFill(cg, cmd.color, cmd.alpha)
+            macFillRoundRectTd(cg, winH, cmd.x, cmd.y, cmd.w, cmd.h, cmd.r)
+        } else if cmd.kind == "strokeRect" {
+            macSetHexStroke(cg, cmd.color, cmd.alpha)
+            macCgSetLineWidth(cg, 1.0)
+            macStrokeRectTd(cg, winH, cmd.x, cmd.y, cmd.w, cmd.h)
+        } else if cmd.kind == "strokeRoundRect" {
+            macSetHexStroke(cg, cmd.color, cmd.alpha)
+            macCgSetLineWidth(cg, 1.0)
+            macStrokeRoundRectTd(cg, winH, cmd.x, cmd.y, cmd.w, cmd.h, cmd.r)
+        } else if cmd.kind == "line" {
+            macSetHexStroke(cg, cmd.color, cmd.alpha)
+            macCgSetLineWidth(cg, cmd.r)
+            macCgBeginPath(cg)
+            macCgMoveTo(cg, cmd.x, winH - cmd.y)
+            macCgLineTo(cg, cmd.w, winH - cmd.h)
+            macCgStrokePath(cg)
+        } else if cmd.kind == "circle" {
+            macSetHexFill(cg, cmd.color, cmd.alpha)
+            macCgBeginPath(cg)
+            macCgAddArc(cg, cmd.x, winH - cmd.y, cmd.r, 0.0, 6.283185307179586, 0)
+            macCgFillPath(cg)
+        } else if cmd.kind == "icon" {
+            subs = decodeRemixIcon(cmd.text)
+            if len(subs) > 0 {
+                macSetHexFill(cg, cmd.color, cmd.alpha)
+                macCgBeginPath(cg)
+                for s in range(len(subs)) {
+                    sp = subs[s]
+                    for p in range(len(sp.xs)) {
+                        px = cmd.x + (sp.xs[p] / 24.0) * cmd.w
+                        py = cmd.y + (sp.ys[p] / 24.0) * cmd.h
+                        if p == 0 { macCgMoveTo(cg, px, winH - py) }
+                        else { macCgLineTo(cg, px, winH - py) }
+                    }
+                    macCgClosePath(cg)
+                }
+                macCgEoFillPath(cg)
+            }
+        } else if cmd.kind == "image" {
+            macIdeBlitImage(ctx, cmd.text, cmd.x, cmd.y, cmd.w, cmd.h, cmd.r)
+        } else if cmd.kind == "text" {
+            ctx.drawTextTd(cg, winH, cmd.text, cmd.x, cmd.y, cmd.color, cmd.fontKind)
+        } else if cmd.kind == "clipPush" {
+            macCgSave(cg)
+            macPathRectTopDown(cg, winH, cmd.x, cmd.y, cmd.w, cmd.h)
+            macCgClip(cg)
+        } else if cmd.kind == "clipPop" {
+            macCgRestore(cg)
+        }
+    }
+    macCgRestore(cg)
+}
+
+func macRunIdeApp(state: IdeDockState, title: str, initW: int, initH: int) -> int {
+    if !macLoadFrameworks() { return -1 }
+    nsApp = macMsgPtr0(macCls("NSApplication"), macSel("sharedApplication"))
+    if nsApp.isNull() { return -2 }
+    macMsgVoidI64(nsApp, macSel("setActivationPolicy:"), 0)
+
+    winAlloc = macMsgPtr0(macCls("NSWindow"), macSel("alloc"))
+    nsWin = macInvokeWindowInit(winAlloc, 100.0, 100.0, float(initW), float(initH), 15, 2, 0)
+    if nsWin.isNull() { return -3 }
+
+    macMsgVoid1(nsWin, macSel("setTitle:"), macNsStr(title))
+    macMsgVoid0(nsWin, macSel("center"))
+    contentView = macMsgPtr0(nsWin, macSel("contentView"))
+    macMsgVoidBool(contentView, macSel("setWantsLayer:"), 1)
+    layer = macMsgPtr0(contentView, macSel("layer"))
+    macMsgVoid1(nsWin, macSel("makeKeyAndOrderFront:"), c.null())
+    macMsgVoidBool(nsApp, macSel("activateIgnoringOtherApps:"), 1)
+
+    ctx = MacIdeGuiCtx()
+    winW = initW
+    winH = initH
+    lastScene = buildIdeDockScene(state, winW, winH)
+    dirty = true
+    running = true
+    rectBuf = c.alloc(32)
+    ptBuf = c.alloc(16)
+    modeStr = macNsStr("kCFRunLoopDefaultMode")
+
+    while running {
+        pool = macMsgPtr0(macMsgPtr0(macCls("NSAutoreleasePool"), macSel("alloc")), macSel("init"))
+        sc = macInvokeGetF64(nsWin, "backingScaleFactor", 2.0)
+        if sc < 1.0 { sc = 1.0 }
+        if macInvokeGetRect(contentView, "bounds", rectBuf.ptr()) {
+            nw = int(rectBuf.readF64(16))
+            nh = int(rectBuf.readF64(24))
+            if nw >= 640 && nh >= 420 && (nw != winW || nh != winH) {
+                winW = nw
+                winH = nh
+                dirty = true
+            }
+        }
+        hadEv = false
+        for _ in range(32) {
+            ev = macMsgPtrNextEvent(nsApp, macSel("nextEventMatchingMask:untilDate:inMode:dequeue:"), 0xFFFFFFFFFFFFFFFF, c.null(), modeStr, 1)
+            if ev.isNull() { break }
+            hadEv = true
+            evType = macMsgU64(ev, macSel("type"))
+            if evType == 1 {
+                if macInvokeGetPoint(ev, "locationInWindow", ptBuf.ptr()) {
+                    px = int(ptBuf.readF64(0))
+                    py = winH - int(ptBuf.readF64(8))
+                    if ideHandleClick(state, lastScene, px, py) { dirty = true }
+                }
+                macMsgVoid1(nsApp, macSel("sendEvent:"), ev)
+            } else if evType == 10 {
+                mods = macMsgU64(ev, macSel("modifierFlags"))
+                cmdMod = (mods & 1048576) != 0
+                kc = int(macMsgU16(ev, macSel("keyCode")))
+                ch = macStrFromNs(macMsgPtr0(ev, macSel("charactersIgnoringModifiers")))
+                kn = ch
+                if kc == 53 { kn = "Escape"; ch = "" }
+                else if kc == 36 { kn = "Return"; ch = "" }
+                else if kc == 51 { kn = "BackSpace"; ch = "" }
+                else if kc == 126 { kn = "Up"; ch = "" }
+                else if kc == 125 { kn = "Down"; ch = "" }
+                if ideHandleKey(state, kn, ch, cmdMod) { dirty = true }
+            } else if evType == 22 {
+                dy = macInvokeGetF64(ev, "scrollingDeltaY", 0.0)
+                if dy != 0.0 {
+                    step = -2
+                    if dy < 0.0 { step = 2 }
+                    if ideHandleScroll(state, step) { dirty = true }
+                }
+            } else {
+                macMsgVoid1(nsApp, macSel("sendEvent:"), ev)
+            }
+        }
+        macMsgVoid0(nsApp, macSel("updateWindows"))
+        if macMsgBool0(nsWin, macSel("isVisible")) == 0 { running = false }
+
+        if running && dirty {
+            dirty = false
+            lastScene = buildIdeDockScene(state, winW, winH)
+            if ctx.ensureSurface(winW, winH, sc) {
+                macIdePaintScene(ctx, lastScene)
+                cgImg = macCgBitmapCreateImage(ctx.cgCtx)
+                if !cgImg.isNull() {
+                    if !layer.isNull() { macMsgVoid1(layer, macSel("setContents:"), cgImg) }
+                    macCgImageRelease(cgImg)
+                }
+            }
+        }
+        if !pool.isNull() { macMsgVoid0(pool, macSel("drain")) }
+        if !hadEv { time.sleepMs(10) }
+    }
+    ctx.cleanup()
+    return 0
+}
+
+func macIdeSmokeTest(state: IdeDockState) -> int {
+    if !macWindowAvailable() { return -1 }
+    ctx = MacIdeGuiCtx()
+    if !ctx.ensureSurface(1440, 900, 2.0) {
+        ctx.cleanup()
+        return -2
+    }
+    sc = buildIdeDockScene(state, 1440, 900)
+    if len(ideAuditDesignCompliance(sc)) > 0 {
+        ctx.cleanup()
+        return -3
+    }
+    macIdePaintScene(ctx, sc)
+    ctx.cleanup()
+    return 0
+}
+
+func macIdeCaptureE2e(state: IdeDockState, outDir: str) -> int {
+    if !macWindowAvailable() { return -1 }
+    if outDir != "" && !file.exists(outDir) { file.mkdirAll(outDir) }
+
+    sampleDark = path.join(outDir, "sample_viewer_dark.png")
+    sampleLight = path.join(outDir, "sample_viewer_light.png")
+    ideGenerateSamplePng(sampleDark, 240, 160, true)
+    ideGenerateSamplePng(sampleLight, 240, 160, false)
+
+    ctx = MacIdeGuiCtx()
+    if !ctx.ensureSurface(1440, 900, 2.0) {
+        ctx.cleanup()
+        return -2
+    }
+
+    modes = ["dark", "light"]
+    saved = 0
+    for mi in range(len(modes)) {
+        mode = modes[mi]
+        sampleImg = sampleDark
+        if mode == "light" { sampleImg = sampleLight }
+        ws = ideCreateDemoWorkspace(mode, sampleImg)
+
+        # 1. Full multi-dock IDE workspace (Tree + Split Editor + Breakpoint Gutter + Debugger + Agent)
+        sc1 = buildIdeDockScene(ws, 1440, 900)
+        if len(ideAuditDesignCompliance(sc1)) == 0 {
+            macIdePaintScene(ctx, sc1)
+            if !isNil(ctx.pixBuf) && writeRgbaPng(path.join(outDir, "ide_workspace_" + mode + ".png"), expect(ctx.pixBuf, "pixbuf").ptr(), ctx.bufW, ctx.bufH) {
+                saved += 1
+            }
+        }
+
+        # 2. Command Palette overlay
+        ws.paletteOpen = true
+        ws.paletteQuery = ""
+        sc2 = buildIdeDockScene(ws, 1440, 900)
+        if len(ideAuditDesignCompliance(sc2)) == 0 {
+            macIdePaintScene(ctx, sc2)
+            if !isNil(ctx.pixBuf) && writeRgbaPng(path.join(outDir, "ide_palette_" + mode + ".png"), expect(ctx.pixBuf, "pixbuf").ptr(), ctx.bufW, ctx.bufH) {
+                saved += 1
+            }
+        }
+
+        # 3. Native Image + CSV + JSON Viewers + Profiler Dock
+        ws.paletteOpen = false
+        ws.bottomDockPanel = "profile"
+        ws.activeTabIdx = 3
+        ws.secondaryTabIdx = 1
+        ws.splitMode = "vertical"
+        sc3 = buildIdeDockScene(ws, 1440, 900)
+        if len(ideAuditDesignCompliance(sc3)) == 0 {
+            macIdePaintScene(ctx, sc3)
+            if !isNil(ctx.pixBuf) && writeRgbaPng(path.join(outDir, "ide_viewers_" + mode + ".png"), expect(ctx.pixBuf, "pixbuf").ptr(), ctx.bufW, ctx.bufH) {
+                saved += 1
+            }
+        }
+    }
+
+    ctx.cleanup()
+    if saved == 6 { return 0 }
     return -3
 }

@@ -1,0 +1,398 @@
+# upkit/tests/ide_dock_test.up - Comprehensive tests for JetBrains-grade multi-dock IDE, Remix Icons, 21+ lang syntax, & Image/JSON/CSV viewers
+
+import bytes
+import file
+import os
+import path
+import remixIconNames, hasRemixIcon, decodeRemixIcon from src.native.remix_icons
+import ideSupportedLanguageCount, ideLangForPath, ideSyntaxColor, ideDetectViewerKind, ideViewerIconName, ideInspectImage, ideGenerateSamplePng, ideParseJsonDoc, ideQueryJsonPath, ideParseCsv from src.native.ide_viewers
+import IdeThemeTokens, IdeDockState, IdeDockScene, IdeTreeEntry, IdeDiagnostic, ideHandleClick, ideHandleKey, ideHandleScroll, ideCreateDemoWorkspace, ideContainsEmoji, ideAuditDesignCompliance from src.native.ide_dock
+import buildIdeDockScene, ideTruncate from src.native.ide_scene_render
+import NativeHost from src.platform.native_host
+import platformCurrentOs from src.platform.platform
+
+test "Remix Icons v4.6.0 vector path library decodes all icons cleanly with zero missing paths" {
+    names = remixIconNames()
+    assertTrue(len(names) >= 40)
+    for i in range(len(names)) {
+        nm = names[i]
+        assertTrue(hasRemixIcon(nm))
+        subs = decodeRemixIcon(nm)
+        assertTrue(len(subs) >= 1)
+        assertTrue(len(subs[0].xs) >= 3)
+        assertEq(len(subs[0].xs), len(subs[0].ys))
+    }
+    assertFalse(hasRemixIcon("nonexistent-icon-xyz"))
+    assertEq(len(decodeRemixIcon("nonexistent-icon-xyz")), 0)
+}
+
+test "21+ language syntax palette, viewer kind detection, and native Image/JSON/CSV parsers" {
+    assertTrue(ideSupportedLanguageCount() >= 21)
+    st = IdeDockState("upstudio", "dark")
+    exts = ["a.c", "a.cpp", "a.up", "a.rs", "a.go", "a.ts", "a.js", "a.py", "a.java", "a.cs", "a.kt", "a.swift", "a.zig", "a.lua", "a.rb", "a.php", "a.sh", "a.ps1", "a.sql", "a.json", "a.yaml", "a.toml", "a.html", "a.css", "a.md", "Dockerfile", "Makefile"]
+    recognized = 0
+    for i in range(len(exts)) {
+        ld = ideLangForPath(st.langs, exts[i])
+        if ld.id != "text" { recognized += 1 }
+    }
+    assertTrue(recognized >= 21)
+
+    for k in range(12) {
+        cd = ideSyntaxColor(k, true)
+        cl = ideSyntaxColor(k, false)
+        assertTrue(cd >= 0 && cd <= 0xFFFFFF)
+        assertTrue(cl >= 0 && cl <= 0xFFFFFF)
+    }
+
+    assertEq(ideDetectViewerKind("logo.png"), "image")
+    assertEq(ideDetectViewerKind("config.json"), "json")
+    assertEq(ideDetectViewerKind("bench.csv"), "csv")
+    assertEq(ideDetectViewerKind("notes.txt"), "text")
+    assertEq(ideDetectViewerKind("main.up"), "code")
+    assertEq(ideViewerIconName("image", "a.png"), "image")
+    assertEq(ideViewerIconName("json", "a.json"), "braces")
+    assertEq(ideViewerIconName("csv", "a.csv"), "table")
+    assertEq(ideViewerIconName("code", "README.md"), "markdown")
+    assertEq(ideViewerIconName("text", "a.txt"), "file-text")
+    assertEq(ideViewerIconName("code", "a.up"), "code")
+
+    # Image metadata parser: PNG, SVG (attr + viewBox), GIF, BMP, JPEG, WEBP, unknown, missing
+    tmpDir = path.join(file.tempDir(), "upkit_ide_viewers_" + str(os.pid()))
+    file.mkdirAll(tmpDir)
+
+    pngPath = path.join(tmpDir, "sample.png")
+    assertTrue(ideGenerateSamplePng(pngPath, 96, 64, true))
+    imPng = ideInspectImage(pngPath)
+    assertTrue(imPng.valid)
+    assertEq(imPng.format, "PNG")
+    assertEq(imPng.width, 96)
+    assertEq(imPng.height, 64)
+
+    pngLight = path.join(tmpDir, "sample_light.png")
+    assertTrue(ideGenerateSamplePng(pngLight, 64, 48, false))
+    assertTrue(ideInspectImage(pngLight).valid)
+
+    svg1 = path.join(tmpDir, "a.svg")
+    file.writeAll(svg1, "<svg width=\"120\" height=\"80\"></svg>")
+    imSvg1 = ideInspectImage(svg1)
+    assertTrue(imSvg1.valid)
+    assertEq(imSvg1.width, 120)
+    assertEq(imSvg1.height, 80)
+
+    svg2 = path.join(tmpDir, "b.svg")
+    file.writeAll(svg2, "<svg viewBox=\"0 0 240 120\"></svg>")
+    imSvg2 = ideInspectImage(svg2)
+    assertTrue(imSvg2.valid)
+    assertEq(imSvg2.width, 240)
+    assertEq(imSvg2.height, 120)
+
+    gifP = path.join(tmpDir, "a.gif")
+    gifB = bytes.alloc(10)
+    gifB.set(0, 71); gifB.set(1, 73); gifB.set(2, 70)
+    gifB.writeU16Le(6, 32)
+    gifB.writeU16Le(8, 24)
+    file.writeBytes(gifP, gifB)
+    imGif = ideInspectImage(gifP)
+    assertTrue(imGif.valid)
+    assertEq(imGif.format, "GIF")
+    assertEq(imGif.width, 32)
+
+    bmpP = path.join(tmpDir, "a.bmp")
+    bmpB = bytes.alloc(26)
+    bmpB.set(0, 66); bmpB.set(1, 77)
+    bmpB.writeU32Le(18, 40)
+    bmpB.writeU32Le(22, 20)
+    file.writeBytes(bmpP, bmpB)
+    imBmp = ideInspectImage(bmpP)
+    assertTrue(imBmp.valid)
+    assertEq(imBmp.format, "BMP")
+    assertEq(imBmp.width, 40)
+
+    jpgP = path.join(tmpDir, "a.jpg")
+    jpgB = bytes.alloc(4)
+    jpgB.set(0, 255); jpgB.set(1, 216); jpgB.set(2, 255); jpgB.set(3, 224)
+    file.writeBytes(jpgP, jpgB)
+    assertEq(ideInspectImage(jpgP).format, "JPEG")
+
+    webpP = path.join(tmpDir, "a.webp")
+    file.writeAll(webpP, "RIFF1234WEBPxxxx")
+    assertEq(ideInspectImage(webpP).format, "WEBP")
+
+    unkP = path.join(tmpDir, "a.bin")
+    file.writeAll(unkP, "hello")
+    assertFalse(ideInspectImage(unkP).valid)
+    assertFalse(ideInspectImage(path.join(tmpDir, "missing.png")).valid)
+
+    # JSON tree inspector + query path
+    rawJson = "{\"name\":\"upstudio\",\"tags\":[\"fast\",\"native\",{\"nested\":\"value_that_is_longer_than_fifty_six_characters_to_trigger_truncation_cleanly\"}],\"meta\":{\"ver\":2}}"
+    jDoc = ideParseJsonDoc(rawJson)
+    assertTrue(jDoc.valid)
+    assertEq(jDoc.rootKind, "object")
+    assertTrue(jDoc.totalNodes >= 5)
+    assertEq(ideQueryJsonPath(rawJson, "$.meta.ver"), "2")
+    assertEq(ideQueryJsonPath(rawJson, "$.tags.0"), "\"fast\"")
+    assertTrue(ideQueryJsonPath(rawJson, "$").contains("\"upstudio\""))
+    assertEq(ideQueryJsonPath(rawJson, "$.tags.99"), "")
+    assertEq(ideQueryJsonPath(rawJson, "$.nope.x"), "")
+    assertEq(ideQueryJsonPath("{bad", "$.a"), "")
+
+    jArr = ideParseJsonDoc("[1, [2, 3], {\"k\": \"v\"}]")
+    assertTrue(jArr.valid)
+    assertEq(jArr.rootKind, "array")
+    assertFalse(ideParseJsonDoc("").valid)
+    assertFalse(ideParseJsonDoc("{\"a\": [1, 2}").valid)
+    assertFalse(ideParseJsonDoc("not_json").valid)
+
+    # CSV grid parser + filter + column summary
+    csvRaw = "tool,ms,note\n\"UpStudio\",8.2,\"fast, \"\"native\"\"\"\nZed,190.0,rust\n\n"
+    tbl = ideParseCsv(csvRaw, "")
+    assertEq(tbl.colCount(), 3)
+    assertEq(tbl.rowCount(), 2)
+    assertEq(len(tbl.filterRows("")), 2)
+    assertEq(len(tbl.filterRows("upstudio")), 1)
+    assertTrue(tbl.columnSummary(1).contains("avg"))
+    assertTrue(tbl.columnSummary(0).contains("text"))
+    assertEq(tbl.columnSummary(9), "")
+
+    file.remove(pngPath)
+    file.remove(pngLight)
+    file.remove(svg1)
+    file.remove(svg2)
+    file.remove(gifP)
+    file.remove(bmpP)
+    file.remove(jpgP)
+    file.remove(webpP)
+    file.remove(unkP)
+}
+
+test "multi-dock IDE scene, breakpoints, split views, agent dock, command palette, and design-style audit" {
+    tmpDir = path.join(file.tempDir(), "upkit_ide_scene_" + str(os.pid()))
+    file.mkdirAll(tmpDir)
+    imgPath = path.join(tmpDir, "preview.png")
+    ideGenerateSamplePng(imgPath, 128, 96, true)
+
+    st = ideCreateDemoWorkspace("dark", imgPath)
+    assertEq(st.tokens().bgCanvas, 0x000000)
+    assertEq(st.tokens().bgSubtle, 0x111111)
+    assertEq(st.tokens().bgElevated, 0x1A1A1A)
+    assertEq(st.tokens().borderSubtle, 0x262626)
+    assertTrue(st.tokens().fontSans.contains("Gilroy"))
+    assertTrue(st.tokens().fontSans.contains("Pretendard"))
+    assertTrue(st.tokens().fontMono.contains("Roboto Mono"))
+
+    # Truncation edge cases
+    assertEq(ideTruncate("abcdef", 0), "")
+    assertEq(ideTruncate("abcdef", 2), "ab")
+    assertEq(ideTruncate("abcdef", 5), "ab...")
+
+    # Test every left dock panel, bottom dock panel, split mode, viewer tab, light & dark, and command palette
+    leftPanels = ["project", "outline", "search", "git", "modules"]
+    bottomPanels = ["debug", "profile", "terminal", "problems"]
+    splits = ["single", "vertical", "horizontal"]
+
+    for lp in range(len(leftPanels)) {
+        st.leftDockPanel = leftPanels[lp]
+        st.bottomDockPanel = bottomPanels[lp % len(bottomPanels)]
+        st.splitMode = splits[lp % len(splits)]
+        sc = buildIdeDockScene(st, 1440, 900)
+        issues = ideAuditDesignCompliance(sc)
+        assertEq(len(issues), 0)
+        assertTrue(len(sc.cmds) > 40)
+        assertTrue(len(sc.hits) > 10)
+    }
+
+    # Test image viewer, CSV viewer, JSON viewer, and horizontal split with TSV + block comments
+    st.openTab("data/metrics.tsv", "k\tv\na\t1\nb\t2\n")
+    st.openTab("src/sample.c", "/* block\ncomment */\nint main() { return 0; }\n")
+    st.tabs[len(st.tabs) - 1].scrollLine = 1
+    st.activeTabIdx = 3
+    st.secondaryTabIdx = 1
+    st.splitMode = "vertical"
+    scViewers = buildIdeDockScene(st, 1440, 900)
+    assertEq(len(ideAuditDesignCompliance(scViewers)), 0)
+
+    hasImgCmd = false
+    hasStrokeRound = false
+    for i in range(len(scViewers.cmds)) {
+        if scViewers.cmds[i].kind == "image" { hasImgCmd = true }
+        if scViewers.cmds[i].kind == "strokeRoundRect" { hasStrokeRound = true }
+    }
+    assertTrue(hasImgCmd)
+    assertTrue(hasStrokeRound)
+
+    # Test Light theme + Command Palette + Diagnostics error icon
+    st.toggleTheme()
+    assertEq(st.tokens().bgCanvas, 0xFFFFFF)
+    st.diagnostics.push(IdeDiagnostic("src/main.up", 10, 4, "error", "Undefined symbol"))
+    st.bottomDockPanel = "problems"
+    st.paletteOpen = true
+    st.paletteQuery = "theme"
+    scPal = buildIdeDockScene(st, 1280, 800)
+    assertEq(len(ideAuditDesignCompliance(scPal)), 0)
+
+    # Interactive click & keyboard & scroll transitions
+    assertTrue(ideHandleKey(st, "Down", "", false))
+    assertTrue(ideHandleKey(st, "Up", "", false))
+    assertTrue(ideHandleKey(st, "BackSpace", "", false))
+    assertTrue(ideHandleKey(st, "e", "e", false))
+    assertTrue(ideHandleKey(st, "Return", "", false))
+    assertFalse(st.paletteOpen)
+
+    assertTrue(ideHandleKey(st, "k", "k", true))
+    assertTrue(st.paletteOpen)
+    assertTrue(ideHandleKey(st, "Escape", "", false))
+    assertFalse(st.paletteOpen)
+
+    assertTrue(ideHandleKey(st, "b", "b", true))
+    assertTrue(ideHandleKey(st, "b", "b", true))
+    assertTrue(ideHandleKey(st, "j", "j", true))
+    assertTrue(ideHandleKey(st, "j", "j", true))
+    assertTrue(ideHandleKey(st, "i", "i", true))
+    assertTrue(ideHandleKey(st, "i", "i", true))
+    assertTrue(ideHandleKey(st, "\\", "\\", true))
+    assertTrue(ideHandleKey(st, "t", "t", true))
+
+    st.activeTabIdx = 0
+    assertTrue(ideHandleKey(st, "Down", "", false))
+    assertTrue(ideHandleKey(st, "Up", "", false))
+    assertTrue(ideHandleScroll(st, 2))
+    assertTrue(ideHandleScroll(st, -2))
+
+    # Exercise click targets across built scene (including dir & file tree rows, dock re-open, secondaryTab fallback)
+    st.leftDockOpen = true
+    st.leftDockPanel = "project"
+    st.bottomDockOpen = true
+    st.bottomDockPanel = "debug"
+    st.rightDockOpen = true
+    st.openTab("src/ide/studio_app.up", "")
+    st.secondaryTabIdx = -1
+    st.activeTabIdx = 0
+    assertTrue(!isNil(st.secondaryTab()))
+    st.activeTabIdx = 1
+    assertTrue(!isNil(st.secondaryTab()))
+    st.secondaryTabIdx = 2
+    st.activeTabIdx = 0
+
+    scClick = buildIdeDockScene(st, 1440, 900)
+    clickedIds = ["theme-toggle", "split-toggle", "palette-open", "left-rail", "bottom-tab", "right-toggle", "tab-select", "gutter-bp", "debug-action", "agent-profile", "agent-profile", "agent-msg"]
+    for ci in range(len(clickedIds)) {
+        target = clickedIds[ci]
+        for hi in range(len(scClick.hits)) {
+            if scClick.hits[hi].id == target {
+                assertTrue(ideHandleClick(st, scClick, scClick.hits[hi].x + 2, scClick.hits[hi].y + 2))
+                break
+            }
+        }
+    }
+    # Click every tree-row (both dirs and files, already-open and newly-opened) + every left-rail & bottom-tab
+    for hi in range(len(scClick.hits)) {
+        id = scClick.hits[hi].id
+        if id == "tree-row" || id == "left-rail" || id == "bottom-tab" {
+            ideHandleClick(st, scClick, scClick.hits[hi].x + 2, scClick.hits[hi].y + 2)
+        }
+    }
+    # Re-open collapsed docks and rebuild with collapsed agent message
+    st.rightDockOpen = true
+    scCol = buildIdeDockScene(st, 1440, 900)
+    assertEq(len(ideAuditDesignCompliance(scCol)), 0)
+
+    # Image zoom hits, palette click, debug controls, executeCommand & tab close
+    st.activeTabIdx = 3
+    scImg = buildIdeDockScene(st, 1440, 900)
+    for hi in range(len(scImg.hits)) {
+        if scImg.hits[hi].id == "img-zoom" {
+            ideHandleClick(st, scImg, scImg.hits[hi].x + 2, scImg.hits[hi].y + 2)
+        }
+    }
+    st.paletteOpen = true
+    scPalClick = buildIdeDockScene(st, 1440, 900)
+    for hi in range(len(scPalClick.hits)) {
+        if scPalClick.hits[hi].id == "palette-item" {
+            assertTrue(ideHandleClick(st, scPalClick, scPalClick.hits[hi].x + 2, scPalClick.hits[hi].y + 2))
+            break
+        }
+    }
+    st.paletteOpen = true
+    scPalBg = buildIdeDockScene(st, 1440, 900)
+    assertTrue(ideHandleClick(st, scPalBg, 4, 4))
+    assertFalse(st.paletteOpen)
+
+    allCmds = ["toggle-theme", "toggle-split", "toggle-left", "toggle-bottom", "toggle-right", "dock-debug", "dock-profile", "dock-terminal", "dock-problems"]
+    for ci in range(len(allCmds)) {
+        assertTrue(st.executeCommand(allCmds[ci]))
+    }
+    assertFalse(st.executeCommand("unknown-cmd"))
+
+    st.bottomDockOpen = true
+    st.bottomDockPanel = "debug"
+    scDbg = buildIdeDockScene(st, 1440, 900)
+    for hi in range(len(scDbg.hits)) {
+        if scDbg.hits[hi].id == "debug-action" || scDbg.hits[hi].id == "tab-close" {
+            ideHandleClick(st, scDbg, scDbg.hits[hi].x + 2, scDbg.hits[hi].y + 2)
+        }
+    }
+    while len(st.tabs) > 0 {
+        st.closeTab(0)
+    }
+    assertTrue(isNil(st.activeTab()))
+    assertTrue(isNil(st.secondaryTab()))
+    assertFalse(ideHandleScroll(st, 1))
+    st.toggleBreakpoint("src/ide/studio_app.up", 16)
+    assertFalse(st.hasBreakpoint("src/ide/studio_app.up", 16))
+    assertFalse(st.toggleBreakpoint("", 0))
+
+    # Design compliance negative assertions (emoji, shadow, bad icon, wrong canvas, strokeRect)
+    assertTrue(ideContainsEmoji("bad \xf0\x9f\x9a\x80 rocket"))
+    assertTrue(ideContainsEmoji("star \xe2\x9c\xa8"))
+    assertFalse(ideContainsEmoji("Pure Monochrome 한글 123"))
+    badSc = IdeDockScene(800, 600, true)
+    assertEq(len(ideAuditDesignCompliance(badSc)), 1)
+    badSc.rect(0.0, 0.0, 800.0, 600.0, 0x123456, 1.0)
+    badSc.strokeRect(4.0, 4.0, 40.0, 40.0, 0x333333, 1.0)
+    badSc.icon("missing-icon", 10.0, 10.0, 14.0, 0xFFFFFF)
+    badSc.text("emoji \xf0\x9f\x9a\x80", 10.0, 10.0, 100.0, 0xFFFFFF, "ui")
+    assertEq(len(ideAuditDesignCompliance(badSc)), 3)
+
+    file.remove(imgPath)
+}
+
+test "NativeHost headless IDE smoke test and 2x HiDPI multi-dock + viewer PNG capture" {
+    host = NativeHost("")
+    plat = platformCurrentOs()
+    rcSmoke = host.ideSmokeTest()
+    if plat == "linux" || plat == "macos" || plat == "windows" {
+        assertEq(rcSmoke, 0)
+    }
+
+    outDir = path.join(file.tempDir(), "upkit_ide_e2e_" + str(os.pid()))
+    rcCap = host.ideCaptureE2e(outDir)
+    if plat == "linux" || plat == "macos" {
+        assertEq(rcCap, 0)
+        expected = [
+            "ide_workspace_dark.png",
+            "ide_workspace_light.png",
+            "ide_palette_dark.png",
+            "ide_palette_light.png",
+            "ide_viewers_dark.png",
+            "ide_viewers_light.png"
+        ]
+        for i in range(len(expected)) {
+            fp = path.join(outDir, expected[i])
+            assertTrue(file.exists(fp))
+            im = ideInspectImage(fp)
+            assertTrue(im.valid)
+            assertEq(im.format, "PNG")
+            assertEq(im.width, 2880)
+            assertEq(im.height, 1800)
+            file.remove(fp)
+        }
+        file.remove(path.join(outDir, "sample_viewer_dark.png"))
+        file.remove(path.join(outDir, "sample_viewer_light.png"))
+    } else if plat == "windows" {
+        assertEq(rcCap, 0)
+        wp = path.join(outDir, "win32_ide_workspace.bmp")
+        assertTrue(file.exists(wp))
+        file.remove(wp)
+        file.remove(path.join(outDir, "sample_viewer_dark.png"))
+    }
+}

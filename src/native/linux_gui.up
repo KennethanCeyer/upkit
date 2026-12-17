@@ -8,7 +8,11 @@ import time
 import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, StagedPasteSeg, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, detectCodeRefOnRow, saveClipboardRgbaToTempPng, decodeFileUriToPath, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle, cPopen, cPclose from native.term_state
 import tokenizeCodeLine, syntaxColor from native.syntax
 import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo from native.media_preview
-import GdkRect, GdkEventKey, GdkEventButton, GdkEventMotion, GdkEventScroll, lxGtkInitCheck, lxGtkEventsPending, lxGtkMainIterDo, lxGtkMain, lxGtkMainQuit, lxGtkWindowNew, lxGtkWindowSetTitle, lxGtkWindowSetDefSize, lxGtkWindowSetDecorated, lxGtkWindowIconify, lxGtkWindowMaximize, lxGtkWindowUnmaximize, lxGtkWindowIsMaximized, lxGtkWindowBeginMove, lxGtkWindowClose, lxGtkDrawingAreaNew, lxGtkContainerAdd, lxGtkSetCanFocus, lxGtkGrabFocus, lxGtkAddEvents, lxGtkQueueDraw, lxGtkDestroy, lxGtkGetWindow, lxGtkAllocW, lxGtkAllocH, lxGtkShowAll, lxGtkImNew, lxGtkImSetWin, lxGtkImFilterKey, lxGtkImFocusIn, lxGtkImFocusOut, lxGtkImSetCursor, lxGtkImGetPreedit, lxGtkImUsePreedit, lxGdkAtomIntern, lxGtkClipboardGet, lxGtkClipboardSetText, lxGtkClipboardWaitText, lxGtkClipboardWaitImage, lxGtkDragDestSet, lxGtkDragDestAddUriTargets, lxGtkDragDestAddImageTargets, lxGtkSelectionGetUris, lxGtkSelectionGetPixbuf, lxGtkDragFinish, lxGStrfreev, lxGdkKeyvalToUnicode, lxGSignalConnect, lxGObjectUnref, lxGFree, lxGTimeoutAdd, lxCairoImgSurfCreate, lxCairoCreate, lxCairoDestroy, lxCairoSurfDestroy, lxCairoSurfWritePng, lxCairoSetRgba, lxCairoRect, lxCairoFill, lxCairoStroke, lxCairoLineWidth, lxCairoLineCap, lxCairoLineJoin, lxCairoMoveTo, lxCairoLineTo, lxCairoNewPath, lxCairoClosePath, lxCairoArc, lxCairoSave, lxCairoRestore, lxCairoClip, lxCairoScale, lxCairoTranslate, lxCairoPaint, lxCairoSelectFont, lxCairoFontSize, lxCairoShowText, lxPangoCreateLayout, lxPangoShowLayout, lxPangoSetText, lxPangoSetFontDesc, lxPangoFontFromStr, lxPangoFontFree, lxPangoGetPixelSize, lxPixbufFromFile, lxPixbufWidth, lxPixbufHeight, lxPixbufRowstride, lxPixbufNChannels, lxPixbufHasAlpha, lxPixbufPixels, lxGdkCairoSetPixbuf, lxGUnixFdAdd, lxGSourceRemove, lxGIdleAdd, lxGtkWindowIsActive, lxCairoSetHex from native.linux_api
+import decodeRemixIcon from native.remix_icons
+import ideGenerateSamplePng from native.ide_viewers
+import IdeDockState, IdeDockScene, ideHandleClick, ideHandleKey, ideHandleScroll, ideCreateDemoWorkspace, ideAuditDesignCompliance from native.ide_dock
+import buildIdeDockScene from native.ide_scene_render
+import GdkRect, GdkEventKey, GdkEventButton, GdkEventMotion, GdkEventScroll, lxGtkInitCheck, lxGtkEventsPending, lxGtkMainIterDo, lxGtkMain, lxGtkMainQuit, lxGtkWindowNew, lxGtkWindowSetTitle, lxGtkWindowSetDefSize, lxGtkWindowSetDecorated, lxGtkWindowIconify, lxGtkWindowMaximize, lxGtkWindowUnmaximize, lxGtkWindowIsMaximized, lxGtkWindowBeginMove, lxGtkWindowClose, lxGtkDrawingAreaNew, lxGtkContainerAdd, lxGtkSetCanFocus, lxGtkGrabFocus, lxGtkAddEvents, lxGtkQueueDraw, lxGtkDestroy, lxGtkGetWindow, lxGtkAllocW, lxGtkAllocH, lxGtkShowAll, lxGtkImNew, lxGtkImSetWin, lxGtkImFilterKey, lxGtkImFocusIn, lxGtkImFocusOut, lxGtkImSetCursor, lxGtkImGetPreedit, lxGtkImUsePreedit, lxGdkAtomIntern, lxGtkClipboardGet, lxGtkClipboardSetText, lxGtkClipboardWaitText, lxGtkClipboardWaitImage, lxGtkDragDestSet, lxGtkDragDestAddUriTargets, lxGtkDragDestAddImageTargets, lxGtkSelectionGetUris, lxGtkSelectionGetPixbuf, lxGtkDragFinish, lxGStrfreev, lxGdkKeyvalToUnicode, lxGSignalConnect, lxGObjectUnref, lxGFree, lxGTimeoutAdd, lxCairoImgSurfCreate, lxCairoCreate, lxCairoDestroy, lxCairoSurfDestroy, lxCairoSurfWritePng, lxCairoSetRgba, lxCairoRect, lxCairoFill, lxCairoSetFillRule, lxCairoStroke, lxCairoLineWidth, lxCairoLineCap, lxCairoLineJoin, lxCairoMoveTo, lxCairoLineTo, lxCairoNewPath, lxCairoClosePath, lxCairoArc, lxCairoSave, lxCairoRestore, lxCairoClip, lxCairoScale, lxCairoTranslate, lxCairoPaint, lxCairoSelectFont, lxCairoFontSize, lxCairoShowText, lxPangoCreateLayout, lxPangoShowLayout, lxPangoSetText, lxPangoSetFontDesc, lxPangoFontFromStr, lxPangoFontFree, lxPangoGetPixelSize, lxPixbufFromFile, lxPixbufWidth, lxPixbufHeight, lxPixbufRowstride, lxPixbufNChannels, lxPixbufHasAlpha, lxPixbufPixels, lxGdkCairoSetPixbuf, lxGUnixFdAdd, lxGSourceRemove, lxGIdleAdd, lxGtkWindowIsActive, lxCairoSetHex from native.linux_api
 
 class LxImgCacheEntry {
     filePath: str
@@ -2657,5 +2661,342 @@ func linuxCaptureE2e(app: TermAppState, outDir: str) -> int {
     app.shutdownAll()
     ctx.cleanup()
     if st == 0 { return 0 }
+    return -2
+}
+
+# === JetBrains-Grade Native Multi-Dock IDE & Image/JSON/CSV Viewer Renderer (Linux GTK3 + Cairo/Pango) ===
+
+class LxIdeGuiCtx {
+    state: IdeDockState
+    da: Ptr
+    lastScene: IdeDockScene
+    fontMono: Ptr
+    fontMonoBold: Ptr
+    fontMonoSm: Ptr
+    fontUi: Ptr
+    fontUiBold: Ptr
+    fontUiSm: Ptr
+    fontHeading: Ptr
+    hasPango: bool
+    hasPixbuf: bool
+
+    func init(state: IdeDockState) {
+        this.state = state
+        this.da = c.null()
+        this.lastScene = IdeDockScene(1440, 900, state.themeMode != "light")
+        this.hasPango = c.hasLib("libpangocairo-1.0.so.0") && c.hasLib("libpango-1.0.so.0")
+        this.hasPixbuf = c.hasLib("libgdk_pixbuf-2.0.so.0")
+        this.fontMono = c.null()
+        this.fontMonoBold = c.null()
+        this.fontMonoSm = c.null()
+        this.fontUi = c.null()
+        this.fontUiBold = c.null()
+        this.fontUiSm = c.null()
+        this.fontHeading = c.null()
+        if this.hasPango {
+            this.fontMono = lxPangoFontFromStr("Roboto Mono, DejaVu Sans Mono, monospace 9.5")
+            this.fontMonoBold = lxPangoFontFromStr("Roboto Mono, DejaVu Sans Mono, monospace Bold 9.5")
+            this.fontMonoSm = lxPangoFontFromStr("Roboto Mono, DejaVu Sans Mono, monospace 8.2")
+            this.fontUi = lxPangoFontFromStr("Gilroy, Pretendard, Plus Jakarta Sans, Sans 9.5")
+            this.fontUiBold = lxPangoFontFromStr("Gilroy, Pretendard, Plus Jakarta Sans, Sans Bold 9.5")
+            this.fontUiSm = lxPangoFontFromStr("Gilroy, Pretendard, Plus Jakarta Sans, Sans 8.5")
+            this.fontHeading = lxPangoFontFromStr("Gilroy, Pretendard, Plus Jakarta Sans, Sans Bold 10.5")
+        }
+    }
+
+    func fontFor(kind: str) -> Ptr {
+        if kind == "monoBold" { return this.fontMonoBold }
+        if kind == "monoSm" { return this.fontMonoSm }
+        if kind == "mono" { return this.fontMono }
+        if kind == "uiBold" { return this.fontUiBold }
+        if kind == "uiSm" { return this.fontUiSm }
+        if kind == "heading" { return this.fontHeading }
+        return this.fontUi
+    }
+
+    func cleanup() -> nil {
+        if !this.fontMono.isNull() { lxPangoFontFree(this.fontMono); this.fontMono = c.null() }
+        if !this.fontMonoBold.isNull() { lxPangoFontFree(this.fontMonoBold); this.fontMonoBold = c.null() }
+        if !this.fontMonoSm.isNull() { lxPangoFontFree(this.fontMonoSm); this.fontMonoSm = c.null() }
+        if !this.fontUi.isNull() { lxPangoFontFree(this.fontUi); this.fontUi = c.null() }
+        if !this.fontUiBold.isNull() { lxPangoFontFree(this.fontUiBold); this.fontUiBold = c.null() }
+        if !this.fontUiSm.isNull() { lxPangoFontFree(this.fontUiSm); this.fontUiSm = c.null() }
+        if !this.fontHeading.isNull() { lxPangoFontFree(this.fontHeading); this.fontHeading = c.null() }
+    }
+}
+
+func lxIdeRoundRectPath(cr: Ptr, x: float, y: float, w: float, h: float, rad: float) -> nil {
+    r = rad
+    if r > w * 0.5 { r = w * 0.5 }
+    if r > h * 0.5 { r = h * 0.5 }
+    pi = 3.141592653589793
+    lxCairoNewPath(cr)
+    lxCairoArc(cr, x + w - r, y + r, r, -pi * 0.5, 0.0)
+    lxCairoArc(cr, x + w - r, y + h - r, r, 0.0, pi * 0.5)
+    lxCairoArc(cr, x + r, y + h - r, r, pi * 0.5, pi)
+    lxCairoArc(cr, x + r, y + r, r, pi, pi * 1.5)
+    lxCairoClosePath(cr)
+}
+
+func linuxIdePaintScene(ctx: LxIdeGuiCtx, cr: Ptr, sc: IdeDockScene, scale: float) -> nil {
+    lxCairoSave(cr)
+    if scale != 1.0 { lxCairoScale(cr, scale, scale) }
+    lay = c.null()
+    if ctx.hasPango { lay = lxPangoCreateLayout(cr) }
+
+    for i in range(len(sc.cmds)) {
+        cmd = sc.cmds[i]
+        if cmd.kind == "rect" {
+            lxCairoSetHex(cr, cmd.color, cmd.alpha)
+            lxCairoRect(cr, cmd.x, cmd.y, cmd.w, cmd.h)
+            lxCairoFill(cr)
+        } else if cmd.kind == "roundRect" {
+            lxCairoSetHex(cr, cmd.color, cmd.alpha)
+            lxIdeRoundRectPath(cr, cmd.x, cmd.y, cmd.w, cmd.h, cmd.r)
+            lxCairoFill(cr)
+        } else if cmd.kind == "strokeRect" {
+            lxCairoSetHex(cr, cmd.color, cmd.alpha)
+            lxCairoLineWidth(cr, 1.0)
+            lxCairoRect(cr, cmd.x + 0.5, cmd.y + 0.5, cmd.w - 1.0, cmd.h - 1.0)
+            lxCairoStroke(cr)
+        } else if cmd.kind == "strokeRoundRect" {
+            lxCairoSetHex(cr, cmd.color, cmd.alpha)
+            lxCairoLineWidth(cr, 1.0)
+            lxIdeRoundRectPath(cr, cmd.x + 0.5, cmd.y + 0.5, cmd.w - 1.0, cmd.h - 1.0, cmd.r)
+            lxCairoStroke(cr)
+        } else if cmd.kind == "line" {
+            lxCairoSetHex(cr, cmd.color, cmd.alpha)
+            lxCairoLineWidth(cr, cmd.r)
+            lxCairoMoveTo(cr, cmd.x, cmd.y)
+            lxCairoLineTo(cr, cmd.w, cmd.h)
+            lxCairoStroke(cr)
+        } else if cmd.kind == "circle" {
+            lxCairoSetHex(cr, cmd.color, cmd.alpha)
+            lxCairoNewPath(cr)
+            lxCairoArc(cr, cmd.x, cmd.y, cmd.r, 0.0, 6.283185307179586)
+            lxCairoFill(cr)
+        } else if cmd.kind == "icon" {
+            subs = decodeRemixIcon(cmd.text)
+            if len(subs) > 0 {
+                lxCairoSetHex(cr, cmd.color, cmd.alpha)
+                lxCairoSetFillRule(cr, 1)
+                lxCairoNewPath(cr)
+                for s in range(len(subs)) {
+                    sp = subs[s]
+                    for p in range(len(sp.xs)) {
+                        px = cmd.x + (sp.xs[p] / 24.0) * cmd.w
+                        py = cmd.y + (sp.ys[p] / 24.0) * cmd.h
+                        if p == 0 { lxCairoMoveTo(cr, px, py) }
+                        else { lxCairoLineTo(cr, px, py) }
+                    }
+                    lxCairoClosePath(cr)
+                }
+                lxCairoFill(cr)
+                lxCairoSetFillRule(cr, 0)
+            }
+        } else if cmd.kind == "image" {
+            if ctx.hasPixbuf && cmd.text != "" && file.exists(cmd.text) {
+                pb = lxPixbufFromFile(cmd.text, c.null())
+                if !pb.isNull() {
+                    iw = int(lxPixbufWidth(pb))
+                    ih = int(lxPixbufHeight(pb))
+                    if iw > 0 && ih > 0 {
+                        fitS = min(cmd.w / float(iw), cmd.h / float(ih))
+                        zS = fitS * clamp(cmd.r, 25.0, 400.0) / 100.0
+                        dw = float(iw) * zS
+                        dh = float(ih) * zS
+                        ox = cmd.x + (cmd.w - dw) * 0.5
+                        oy = cmd.y + (cmd.h - dh) * 0.5
+                        lxCairoSave(cr)
+                        lxCairoRect(cr, cmd.x, cmd.y, cmd.w, cmd.h)
+                        lxCairoClip(cr)
+                        lxCairoTranslate(cr, ox, oy)
+                        lxCairoScale(cr, zS, zS)
+                        lxGdkCairoSetPixbuf(cr, pb, 0.0, 0.0)
+                        lxCairoPaint(cr)
+                        lxCairoRestore(cr)
+                    }
+                    lxGObjectUnref(pb)
+                }
+            }
+        } else if cmd.kind == "text" {
+            lxCairoSetHex(cr, cmd.color, 1.0)
+            if !lay.isNull() {
+                lxPangoSetFontDesc(lay, ctx.fontFor(cmd.fontKind))
+                lxPangoSetText(lay, cmd.text, -1)
+                lxCairoMoveTo(cr, cmd.x, cmd.y - 1.0)
+                lxPangoShowLayout(cr, lay)
+            } else {
+                lxCairoSelectFont(cr, "monospace", 0, 0)
+                lxCairoFontSize(cr, 11.5)
+                lxCairoMoveTo(cr, cmd.x, cmd.y + 11.0)
+                lxCairoShowText(cr, cmd.text)
+            }
+        } else if cmd.kind == "clipPush" {
+            lxCairoSave(cr)
+            lxCairoRect(cr, cmd.x, cmd.y, cmd.w, cmd.h)
+            lxCairoClip(cr)
+        } else if cmd.kind == "clipPop" {
+            lxCairoRestore(cr)
+        }
+    }
+    if !lay.isNull() { lxGObjectUnref(lay) }
+    lxCairoRestore(cr)
+}
+
+@c.callback
+func lxIdeOnDraw(widget: Ptr, cr: Ptr, ud: Ptr) -> int32 {
+    ctx = c.fromHandle<LxIdeGuiCtx>(ud)
+    w = max(640, int(lxGtkAllocW(widget)))
+    h = max(420, int(lxGtkAllocH(widget)))
+    ctx.lastScene = buildIdeDockScene(ctx.state, w, h)
+    linuxIdePaintScene(ctx, cr, ctx.lastScene, 1.0)
+    return 0
+}
+
+@c.callback
+func lxIdeOnButton(widget: Ptr, evPtr: Ptr, ud: Ptr) -> int32 {
+    ctx = c.fromHandle<LxIdeGuiCtx>(ud)
+    ev = c.load<GdkEventButton>(evPtr)
+    if ideHandleClick(ctx.state, ctx.lastScene, int(ev.x), int(ev.y)) {
+        lxGtkQueueDraw(widget)
+    }
+    return 1
+}
+
+@c.callback
+func lxIdeOnScroll(widget: Ptr, evPtr: Ptr, ud: Ptr) -> int32 {
+    ctx = c.fromHandle<LxIdeGuiCtx>(ud)
+    ev = c.load<GdkEventScroll>(evPtr)
+    step = 2
+    if ev.direction == 0 || ev.deltaY < 0.0 { step = -2 }
+    if ideHandleScroll(ctx.state, step) {
+        lxGtkQueueDraw(widget)
+    }
+    return 1
+}
+
+@c.callback
+func lxIdeOnKey(widget: Ptr, evPtr: Ptr, ud: Ptr) -> int32 {
+    ctx = c.fromHandle<LxIdeGuiCtx>(ud)
+    ev = c.load<GdkEventKey>(evPtr)
+    ctrlMod = (ev.state & 4) != 0
+    kv = int(ev.keyval)
+    kn = ""
+    ch = ""
+    if kv == 65307 { kn = "Escape" }
+    else if kv == 65293 { kn = "Return" }
+    else if kv == 65288 { kn = "BackSpace" }
+    else if kv == 65362 { kn = "Up" }
+    else if kv == 65364 { kn = "Down" }
+    else {
+        u = int(lxGdkKeyvalToUnicode(ev.keyval))
+        if u >= 32 && u <= 126 {
+            ch = chr(u)
+            kn = ch
+        }
+    }
+    if kn != "" && ideHandleKey(ctx.state, kn, ch, ctrlMod) {
+        if !ctx.da.isNull() { lxGtkQueueDraw(ctx.da) }
+        return 1
+    }
+    return 0
+}
+
+func linuxRunIdeApp(state: IdeDockState, title: str, initW: int, initH: int) -> int {
+    if !linuxWindowAvailable() { return -1 }
+    if lxGtkInitCheck(c.null(), c.null()) == 0 { return -2 }
+    gw = lxGtkWindowNew(0)
+    lxGtkWindowSetTitle(gw, title)
+    lxGtkWindowSetDefSize(gw, max(640, initW), max(420, initH))
+    da = lxGtkDrawingAreaNew()
+    lxGtkSetCanFocus(da, 1)
+    lxGtkAddEvents(da, 0x3FFFFFF)
+    lxGtkContainerAdd(gw, da)
+
+    ctx = LxIdeGuiCtx(state)
+    ctx.da = da
+    ud = c.handleOf(ctx)
+    lxGSignalConnect(da, "draw", c.fnPtr(lxIdeOnDraw), ud, c.null(), 0)
+    lxGSignalConnect(da, "button-press-event", c.fnPtr(lxIdeOnButton), ud, c.null(), 0)
+    lxGSignalConnect(da, "scroll-event", c.fnPtr(lxIdeOnScroll), ud, c.null(), 0)
+    lxGSignalConnect(gw, "key-press-event", c.fnPtr(lxIdeOnKey), ud, c.null(), 0)
+    lxGSignalConnect(gw, "destroy", c.fnPtr(lxOnDestroy), ud, c.null(), 0)
+    lxGtkShowAll(gw)
+    lxGtkGrabFocus(da)
+    lxGtkMain()
+    ctx.cleanup()
+    return 0
+}
+
+func linuxIdeSmokeTest(state: IdeDockState) -> int {
+    if !c.hasLib("libcairo.so.2") { return -1 }
+    ctx = LxIdeGuiCtx(state)
+    sc = buildIdeDockScene(state, 1440, 900)
+    if len(ideAuditDesignCompliance(sc)) > 0 {
+        ctx.cleanup()
+        return -2
+    }
+    surf = lxCairoImgSurfCreate(0, 1440, 900)
+    if surf.isNull() {
+        ctx.cleanup()
+        return -3
+    }
+    cr = lxCairoCreate(surf)
+    linuxIdePaintScene(ctx, cr, sc, 1.0)
+    lxCairoDestroy(cr)
+    lxCairoSurfDestroy(surf)
+    ctx.cleanup()
+    return 0
+}
+
+func linuxIdeCaptureE2e(state: IdeDockState, outDir: str) -> int {
+    if !c.hasLib("libcairo.so.2") { return -1 }
+    if outDir != "" && !file.exists(outDir) { file.mkdirAll(outDir) }
+
+    sampleDark = path.join(outDir, "sample_viewer_dark.png")
+    sampleLight = path.join(outDir, "sample_viewer_light.png")
+    ideGenerateSamplePng(sampleDark, 240, 160, true)
+    ideGenerateSamplePng(sampleLight, 240, 160, false)
+
+    ctx = LxIdeGuiCtx(state)
+    modes = ["dark", "light"]
+    saved = 0
+    for mi in range(len(modes)) {
+        mode = modes[mi]
+        sampleImg = sampleDark
+        if mode == "light" { sampleImg = sampleLight }
+        ws = ideCreateDemoWorkspace(mode, sampleImg)
+        scens = ["workspace", "palette", "viewers"]
+        for si in range(len(scens)) {
+            sn = scens[si]
+            ws.paletteOpen = sn == "palette"
+            if sn == "viewers" {
+                ws.bottomDockPanel = "profile"
+                ws.activeTabIdx = 3
+                ws.secondaryTabIdx = 1
+                ws.splitMode = "vertical"
+            } else {
+                ws.bottomDockPanel = "debug"
+                ws.activeTabIdx = 0
+                ws.secondaryTabIdx = 2
+                ws.splitMode = "vertical"
+            }
+            sc = buildIdeDockScene(ws, 1440, 900)
+            if len(ideAuditDesignCompliance(sc)) == 0 {
+                surf = lxCairoImgSurfCreate(0, 2880, 1800)
+                if !surf.isNull() {
+                    cr = lxCairoCreate(surf)
+                    linuxIdePaintScene(ctx, cr, sc, 2.0)
+                    rc = lxCairoSurfWritePng(surf, path.join(outDir, "ide_" + sn + "_" + mode + ".png"))
+                    lxCairoDestroy(cr)
+                    lxCairoSurfDestroy(surf)
+                    if rc == 0 { saved += 1 }
+                }
+            }
+        }
+    }
+    ctx.cleanup()
+    if saved == 6 { return 0 }
     return -2
 }

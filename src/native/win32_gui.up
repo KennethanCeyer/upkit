@@ -9,7 +9,11 @@ import winCountErrorDialogs, winCountProcsByName, winDetachConsoleIfGui from nat
 import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, detectCodeRefOnRow, saveClipboardRgbaToTempPng, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle from native.term_state
 import tokenizeCodeLine, syntaxColor from native.syntax
 import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo from native.media_preview
-import WinPoint, WinRect, WinSize, WinWndClassExW, WinMsg, WinPaintStruct, WinMargins, WinTextMetricW, WinBitmapInfoHeader, WinTrackMouseEvent, WinGdiplusStartupInput, WinCompositionForm, rgbToCref, rgbToArgb, wGetModuleHandleW, wGlobalAlloc, wGlobalLock, wGlobalUnlock, wGlobalFree, wRegisterClassExW, wCreateWindowExW, wDestroyWindow, wShowWindow, wUpdateWindow, wSetWindowPos, wGetClientRect, wGetWindowRect, wScreenToClient, wInvalidateRect, wBeginPaint, wEndPaint, wGetDC, wReleaseDC, wDefWindowProcW, wGetMessageW, wPeekMessageW, wTranslateMessage, wDispatchMessageW, wPostMessageW, wSendMessageW, wPostQuitMessage, wSetTimer, wKillTimer, wLoadCursorW, wSetCapture, wReleaseCapture, wTrackMouseEvent, wGetKeyState, wIsZoomed, wGetSystemMetrics, wSetWindowLongPtrW, wGetWindowLongPtrW, wFillRect, wDrawTextW, wOpenClipboard, wCloseClipboard, wEmptyClipboard, wGetClipboardData, wSetClipboardData, wIsClipboardFormatAvailable, wSetProcessDpiAware, wCreateCompatibleDC, wDeleteDC, wCreateCompatibleBitmap, wCreateDIBSection, wSelectObject, wDeleteObject, wGetStockObject, wCreateSolidBrush, wCreatePen, wMoveToEx, wLineTo, wRectangle, wRoundRect, wCreateRoundRectRgn, wSelectClipRgn, wBitBlt, wStretchBlt, wSetStretchBltMode, wSetBkMode, wSetTextColor, wTextOutW, wCreateFontW, wGetTextMetricsW, wGetTextExtentPoint32W, wGetDIBits, wDwmExtendFrame, wDwmSetWinAttr, wImmGetContext, wImmReleaseContext, wImmGetCompStrW, wImmSetCompWin, wGdipStartup, wGdipBitmapFromFile, wGdipCreateHBmp, wGdipImageWidth, wGdipImageHeight, wGdipDisposeImage, wGdipCreateFromHDC, wGdipDeleteGraphics, wGdipSetSmoothingMode, wGdipCreatePen1, wGdipSetPenLineCap, wGdipDeletePen, wGdipCreateSolidFill, wGdipDeleteBrush, wGdipDrawLine, wGdipDrawRect, wGdipFillRect, wGdipDrawEllipse, wGdipFillEllipse, wShellExecuteW, wDragAcceptFiles, wDragQueryFileW, wDragFinish, wSetDCBrushColor, wSetDCPenColor, wGetDpiForWindow, wGetForegroundWindow, wIsIconic, wReadFileSync, wSleepMs from native.win32_api
+import decodeRemixIcon from native.remix_icons
+import ideGenerateSamplePng from native.ide_viewers
+import IdeDockState, IdeDockScene, ideHandleClick, ideHandleKey, ideHandleScroll, ideCreateDemoWorkspace, ideAuditDesignCompliance from native.ide_dock
+import buildIdeDockScene from native.ide_scene_render
+import WinPoint, WinRect, WinSize, WinWndClassExW, WinMsg, WinPaintStruct, WinMargins, WinTextMetricW, WinBitmapInfoHeader, WinTrackMouseEvent, WinGdiplusStartupInput, WinCompositionForm, rgbToCref, rgbToArgb, wGetModuleHandleW, wGlobalAlloc, wGlobalLock, wGlobalUnlock, wGlobalFree, wRegisterClassExW, wCreateWindowExW, wDestroyWindow, wShowWindow, wUpdateWindow, wSetWindowPos, wGetClientRect, wGetWindowRect, wScreenToClient, wInvalidateRect, wBeginPaint, wEndPaint, wGetDC, wReleaseDC, wDefWindowProcW, wGetMessageW, wPeekMessageW, wTranslateMessage, wDispatchMessageW, wPostMessageW, wSendMessageW, wPostQuitMessage, wSetTimer, wKillTimer, wLoadCursorW, wSetCapture, wReleaseCapture, wTrackMouseEvent, wGetKeyState, wIsZoomed, wGetSystemMetrics, wSetWindowLongPtrW, wGetWindowLongPtrW, wFillRect, wDrawTextW, wOpenClipboard, wCloseClipboard, wEmptyClipboard, wGetClipboardData, wSetClipboardData, wIsClipboardFormatAvailable, wSetProcessDpiAware, wCreateCompatibleDC, wDeleteDC, wCreateCompatibleBitmap, wCreateDIBSection, wSelectObject, wDeleteObject, wGetStockObject, wCreateSolidBrush, wCreatePen, wMoveToEx, wLineTo, wRectangle, wRoundRect, wCreateRoundRectRgn, wSelectClipRgn, wSaveDC, wRestoreDC, wIntersectClipRect, wSetPolyFillMode, wPolyPolygon, wBitBlt, wStretchBlt, wSetStretchBltMode, wSetBkMode, wSetTextColor, wTextOutW, wCreateFontW, wGetTextMetricsW, wGetTextExtentPoint32W, wGetDIBits, wDwmExtendFrame, wDwmSetWinAttr, wImmGetContext, wImmReleaseContext, wImmGetCompStrW, wImmSetCompWin, wGdipStartup, wGdipBitmapFromFile, wGdipCreateHBmp, wGdipImageWidth, wGdipImageHeight, wGdipDisposeImage, wGdipCreateFromHDC, wGdipDeleteGraphics, wGdipSetSmoothingMode, wGdipCreatePen1, wGdipSetPenLineCap, wGdipDeletePen, wGdipCreateSolidFill, wGdipDeleteBrush, wGdipDrawLine, wGdipDrawRect, wGdipFillRect, wGdipDrawEllipse, wGdipFillEllipse, wShellExecuteW, wDragAcceptFiles, wDragQueryFileW, wDragFinish, wSetDCBrushColor, wSetDCPenColor, wGetDpiForWindow, wGetForegroundWindow, wIsIconic, wReadFileSync, wSleepMs from native.win32_api
 
 # === GDI+ Image LRU Cache (16 slots, theme-aware alpha backdrop) ===
 
@@ -3307,6 +3311,370 @@ func win32CaptureE2e(app: TermAppState, outDir: str) -> int {
     wDestroyWindow(hwnd)
     app.shutdownAll()
     c.setGlobal(1, c.null())
+    ctx.cleanup()
+    if ok { return 0 }
+    return -2
+}
+
+# === JetBrains-Grade Native Multi-Dock IDE & Image/JSON/CSV Viewer Renderer (Win32 GDI + GDI+ + DWM) ===
+
+class WinIdeGuiCtx {
+    state: IdeDockState
+    hInst: Ptr
+    hwnd: Ptr
+    lastScene: IdeDockScene
+    fontMono: Ptr
+    fontMonoBold: Ptr
+    fontMonoSm: Ptr
+    fontUi: Ptr
+    fontUiBold: Ptr
+    fontUiSm: Ptr
+    fontHeading: Ptr
+    gdipStarted: bool
+    gdipToken: int
+    clipStack: List<int>
+
+    func init(state: IdeDockState) {
+        this.state = state
+        this.hInst = wGetModuleHandleW(c.null())
+        this.hwnd = c.null()
+        this.lastScene = IdeDockScene(1440, 900, state.themeMode != "light")
+        this.gdipStarted = false
+        this.gdipToken = 0
+        this.clipStack = List<int>()
+        this.fontMono = this.mkFont(-13, 400, "Roboto Mono")
+        this.fontMonoBold = this.mkFont(-13, 700, "Roboto Mono")
+        this.fontMonoSm = this.mkFont(-11, 400, "Roboto Mono")
+        this.fontUi = this.mkFont(-13, 400, "Gilroy")
+        this.fontUiBold = this.mkFont(-13, 600, "Gilroy")
+        this.fontUiSm = this.mkFont(-12, 400, "Pretendard")
+        this.fontHeading = this.mkFont(-14, 700, "Gilroy")
+    }
+
+    func mkFont(h: int, wt: int, face: str) -> Ptr {
+        wf = c.utf16(face)
+        # CLEARTYPE_QUALITY = 5
+        return wCreateFontW(h, 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, wf.ptr())
+    }
+
+    func fontFor(kind: str) -> Ptr {
+        if kind == "monoBold" { return this.fontMonoBold }
+        if kind == "monoSm" { return this.fontMonoSm }
+        if kind == "mono" { return this.fontMono }
+        if kind == "uiBold" { return this.fontUiBold }
+        if kind == "uiSm" { return this.fontUiSm }
+        if kind == "heading" { return this.fontHeading }
+        return this.fontUi
+    }
+
+    func ensureGdip() -> bool {
+        if this.gdipStarted { return true }
+        if !c.hasLib("gdiplus.dll") { return false }
+        inp = WinGdiplusStartupInput()
+        inp.gdiplusVersion = 1
+        tokBox = c.alloc(8)
+        if wGdipStartup(tokBox.ptr(), inp.cPtr(), c.null()) == 0 {
+            this.gdipToken = tokBox.readI64(0)
+            this.gdipStarted = true
+            return true
+        }
+        return false
+    }
+
+    func cleanup() -> nil {
+        if !this.fontMono.isNull() { wDeleteObject(this.fontMono); this.fontMono = c.null() }
+        if !this.fontMonoBold.isNull() { wDeleteObject(this.fontMonoBold); this.fontMonoBold = c.null() }
+        if !this.fontMonoSm.isNull() { wDeleteObject(this.fontMonoSm); this.fontMonoSm = c.null() }
+        if !this.fontUi.isNull() { wDeleteObject(this.fontUi); this.fontUi = c.null() }
+        if !this.fontUiBold.isNull() { wDeleteObject(this.fontUiBold); this.fontUiBold = c.null() }
+        if !this.fontUiSm.isNull() { wDeleteObject(this.fontUiSm); this.fontUiSm = c.null() }
+        if !this.fontHeading.isNull() { wDeleteObject(this.fontHeading); this.fontHeading = c.null() }
+    }
+}
+
+func win32IdePaintScene(ctx: WinIdeGuiCtx, hdc: Ptr, sc: IdeDockScene) -> nil {
+    wSetBkMode(hdc, 1)
+    nullPen = wGetStockObject(8)
+    nullBrush = wGetStockObject(5)
+    dcBrush = wGetStockObject(18)
+    dcPen = wGetStockObject(19)
+
+    for i in range(len(sc.cmds)) {
+        cmd = sc.cmds[i]
+        if cmd.kind == "rect" {
+            rc = WinRect()
+            rc.left = int(cmd.x)
+            rc.top = int(cmd.y)
+            rc.right = int(cmd.x + cmd.w)
+            rc.bottom = int(cmd.y + cmd.h)
+            wSetDCBrushColor(hdc, rgbToCref(cmd.color))
+            wFillRect(hdc, rc.cPtr(), dcBrush)
+        } else if cmd.kind == "roundRect" {
+            oldB = wSelectObject(hdc, dcBrush)
+            oldP = wSelectObject(hdc, nullPen)
+            wSetDCBrushColor(hdc, rgbToCref(cmd.color))
+            rad = int(cmd.r * 2.0)
+            wRoundRect(hdc, int(cmd.x), int(cmd.y), int(cmd.x + cmd.w), int(cmd.y + cmd.h), rad, rad)
+            wSelectObject(hdc, oldP)
+            wSelectObject(hdc, oldB)
+        } else if cmd.kind == "strokeRect" {
+            oldB = wSelectObject(hdc, nullBrush)
+            oldP = wSelectObject(hdc, dcPen)
+            wSetDCPenColor(hdc, rgbToCref(cmd.color))
+            wRectangle(hdc, int(cmd.x), int(cmd.y), int(cmd.x + cmd.w), int(cmd.y + cmd.h))
+            wSelectObject(hdc, oldP)
+            wSelectObject(hdc, oldB)
+        } else if cmd.kind == "strokeRoundRect" {
+            oldB = wSelectObject(hdc, nullBrush)
+            oldP = wSelectObject(hdc, dcPen)
+            wSetDCPenColor(hdc, rgbToCref(cmd.color))
+            rad = int(cmd.r * 2.0)
+            wRoundRect(hdc, int(cmd.x), int(cmd.y), int(cmd.x + cmd.w), int(cmd.y + cmd.h), rad, rad)
+            wSelectObject(hdc, oldP)
+            wSelectObject(hdc, oldB)
+        } else if cmd.kind == "line" {
+            oldP = wSelectObject(hdc, dcPen)
+            wSetDCPenColor(hdc, rgbToCref(cmd.color))
+            wMoveToEx(hdc, int(cmd.x), int(cmd.y), c.null())
+            wLineTo(hdc, int(cmd.w), int(cmd.h))
+            wSelectObject(hdc, oldP)
+        } else if cmd.kind == "circle" {
+            oldB = wSelectObject(hdc, dcBrush)
+            oldP = wSelectObject(hdc, nullPen)
+            wSetDCBrushColor(hdc, rgbToCref(cmd.color))
+            r = max(1, int(cmd.r + 0.5))
+            wRoundRect(hdc, int(cmd.x) - r, int(cmd.y) - r, int(cmd.x) + r, int(cmd.y) + r, r * 2, r * 2)
+            wSelectObject(hdc, oldP)
+            wSelectObject(hdc, oldB)
+        } else if cmd.kind == "icon" {
+            subs = decodeRemixIcon(cmd.text)
+            if len(subs) > 0 {
+                totPts = 0
+                for s in range(len(subs)) { totPts += len(subs[s].xs) }
+                if totPts >= 3 {
+                    ptsBuf = c.alloc(totPts * 8)
+                    cntBuf = c.alloc(len(subs) * 4)
+                    pi = 0
+                    for s in range(len(subs)) {
+                        sp = subs[s]
+                        cntBuf.writeI32(s * 4, len(sp.xs))
+                        for p in range(len(sp.xs)) {
+                            px = int(cmd.x + (sp.xs[p] / 24.0) * cmd.w + 0.5)
+                            py = int(cmd.y + (sp.ys[p] / 24.0) * cmd.h + 0.5)
+                            ptsBuf.writeI32(pi * 8, px)
+                            ptsBuf.writeI32(pi * 8 + 4, py)
+                            pi += 1
+                        }
+                    }
+                    oldB = wSelectObject(hdc, dcBrush)
+                    oldP = wSelectObject(hdc, nullPen)
+                    wSetDCBrushColor(hdc, rgbToCref(cmd.color))
+                    wSetPolyFillMode(hdc, 1)
+                    wPolyPolygon(hdc, ptsBuf.ptr(), cntBuf.ptr(), len(subs))
+                    wSelectObject(hdc, oldP)
+                    wSelectObject(hdc, oldB)
+                }
+            }
+        } else if cmd.kind == "image" {
+            if cmd.text != "" && file.exists(cmd.text) && ctx.ensureGdip() {
+                wp = c.utf16(cmd.text)
+                bmpBox = c.alloc(8)
+                if wGdipBitmapFromFile(wp.ptr(), bmpBox.ptr()) == 0 {
+                    gbmp = bmpBox.readPtr(0)
+                    if !gbmp.isNull() {
+                        wBox = c.alloc(8)
+                        hBox = c.alloc(8)
+                        wGdipImageWidth(gbmp, wBox.ptr())
+                        wGdipImageHeight(gbmp, hBox.ptr())
+                        iw = int(wBox.readU32(0))
+                        ih = int(hBox.readU32(0))
+                        hbBox = c.alloc(8)
+                        if iw > 0 && ih > 0 && wGdipCreateHBmp(gbmp, hbBox.ptr(), rgbToArgb(cmd.color, 255)) == 0 {
+                            hbmp = hbBox.readPtr(0)
+                            if !hbmp.isNull() {
+                                srcDc = wCreateCompatibleDC(hdc)
+                                oldSb = wSelectObject(srcDc, hbmp)
+                                fitS = min(cmd.w / float(iw), cmd.h / float(ih))
+                                zS = fitS * clamp(cmd.r, 25.0, 400.0) / 100.0
+                                dw = max(1, min(int(cmd.w), int(float(iw) * zS + 0.5)))
+                                dh = max(1, min(int(cmd.h), int(float(ih) * zS + 0.5)))
+                                ox = int(cmd.x) + (int(cmd.w) - dw) / 2
+                                oy = int(cmd.y) + (int(cmd.h) - dh) / 2
+                                wSetStretchBltMode(hdc, 4)
+                                wStretchBlt(hdc, ox, oy, dw, dh, srcDc, 0, 0, iw, ih, 0x00CC0020)
+                                wSelectObject(srcDc, oldSb)
+                                wDeleteDC(srcDc)
+                                wDeleteObject(hbmp)
+                            }
+                        }
+                        wGdipDisposeImage(gbmp)
+                    }
+                }
+            }
+        } else if cmd.kind == "text" {
+            oldF = wSelectObject(hdc, ctx.fontFor(cmd.fontKind))
+            wSetTextColor(hdc, rgbToCref(cmd.color))
+            wt = c.utf16(cmd.text)
+            wTextOutW(hdc, int(cmd.x), int(cmd.y), wt.ptr(), (wt.len() / 2) - 1)
+            wSelectObject(hdc, oldF)
+        } else if cmd.kind == "clipPush" {
+            saved = int(wSaveDC(hdc))
+            ctx.clipStack.push(saved)
+            wIntersectClipRect(hdc, int(cmd.x), int(cmd.y), int(cmd.x + cmd.w), int(cmd.y + cmd.h))
+        } else if cmd.kind == "clipPop" {
+            if len(ctx.clipStack) > 0 {
+                saved = ctx.clipStack.pop()
+                wRestoreDC(hdc, saved)
+            }
+        }
+    }
+}
+
+@c.callback
+func winIdeWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
+    gPtr = c.getGlobal(2)
+    if gPtr.isNull() { return wDefWindowProcW(hwnd, msg, wp, lp) }
+    ctx = c.fromHandle<WinIdeGuiCtx>(gPtr)
+
+    if msg == 15 {
+        # WM_PAINT
+        ps = WinPaintStruct()
+        hdc = wBeginPaint(hwnd, ps.cPtr())
+        rc = WinRect()
+        wGetClientRect(hwnd, rc.cPtr())
+        w = max(640, int(rc.right - rc.left))
+        h = max(420, int(rc.bottom - rc.top))
+        memDc = wCreateCompatibleDC(hdc)
+        bmp = wCreateCompatibleBitmap(hdc, w, h)
+        oldB = wSelectObject(memDc, bmp)
+        ctx.lastScene = buildIdeDockScene(ctx.state, w, h)
+        win32IdePaintScene(ctx, memDc, ctx.lastScene)
+        wBitBlt(hdc, 0, 0, w, h, memDc, 0, 0, 0x00CC0020)
+        wSelectObject(memDc, oldB)
+        wDeleteObject(bmp)
+        wDeleteDC(memDc)
+        wEndPaint(hwnd, ps.cPtr())
+        return 0
+    }
+    if msg == 20 { return 1 }
+    if msg == 513 {
+        # WM_LBUTTONDOWN
+        px = int(lp & 0xFFFF)
+        py = int((lp >> 16) & 0xFFFF)
+        if ideHandleClick(ctx.state, ctx.lastScene, px, py) {
+            wInvalidateRect(hwnd, c.null(), 0)
+        }
+        return 0
+    }
+    if msg == 522 {
+        # WM_MOUSEWHEEL
+        delta = int((wp >> 16) & 0xFFFF)
+        if delta >= 32768 { delta = delta - 65536 }
+        step = -2
+        if delta < 0 { step = 2 }
+        if ideHandleScroll(ctx.state, step) { wInvalidateRect(hwnd, c.null(), 0) }
+        return 0
+    }
+    if msg == 256 {
+        # WM_KEYDOWN
+        ctrl = (int(wGetKeyState(17)) & 0x8000) != 0
+        vk = int(wp)
+        kn = ""
+        ch = ""
+        if vk == 27 { kn = "Escape" }
+        else if vk == 13 { kn = "Return" }
+        else if vk == 8 { kn = "BackSpace" }
+        else if vk == 38 { kn = "Up" }
+        else if vk == 40 { kn = "Down" }
+        else if vk >= 65 && vk <= 90 {
+            ch = chr(vk + 32)
+            kn = ch
+        } else if vk == 220 {
+            kn = "\\"
+        }
+        if kn != "" && ideHandleKey(ctx.state, kn, ch, ctrl) {
+            wInvalidateRect(hwnd, c.null(), 0)
+            return 0
+        }
+    }
+    if msg == 2 {
+        wPostQuitMessage(0)
+        return 0
+    }
+    return wDefWindowProcW(hwnd, msg, wp, lp)
+}
+
+func win32RunIdeApp(state: IdeDockState, title: str, initW: int, initH: int) -> int {
+    wSetProcessDpiAware(-4)
+    ctx = WinIdeGuiCtx(state)
+    c.setGlobal(2, c.handleOf(ctx))
+
+    clsName = c.utf16("UpkitNativeIdeWnd")
+    wc = WinWndClassExW()
+    wc.cbSize = 80
+    wc.style = 3
+    wc.lpfnWndProc = c.fnPtr(winIdeWndProc)
+    wc.hInstance = ctx.hInst
+    wc.hCursor = wLoadCursorW(c.null(), c.ptr(32512))
+    wc.lpszClassName = clsName.ptr()
+    wRegisterClassExW(wc.cPtr())
+
+    wt = c.utf16(title)
+    hwnd = wCreateWindowExW(0, clsName.ptr(), wt.ptr(), 0x00CF0000, 120, 80, max(640, initW), max(420, initH), c.null(), c.null(), ctx.hInst, c.null())
+    if hwnd.isNull() {
+        c.setGlobal(2, c.null())
+        ctx.cleanup()
+        return -1
+    }
+    ctx.hwnd = hwnd
+    wShowWindow(hwnd, 5)
+    wUpdateWindow(hwnd)
+
+    m = WinMsg()
+    while wGetMessageW(m.cPtr(), c.null(), 0, 0) > 0 {
+        wTranslateMessage(m.cPtr())
+        wDispatchMessageW(m.cPtr())
+    }
+    c.setGlobal(2, c.null())
+    ctx.cleanup()
+    return 0
+}
+
+func win32IdeSmokeTest(state: IdeDockState) -> int {
+    sc = buildIdeDockScene(state, 1440, 900)
+    if len(ideAuditDesignCompliance(sc)) > 0 { return -1 }
+    ctx = WinIdeGuiCtx(state)
+    hdc = wGetDC(c.null())
+    memDc = wCreateCompatibleDC(hdc)
+    bmp = wCreateCompatibleBitmap(hdc, 1440, 900)
+    oldB = wSelectObject(memDc, bmp)
+    win32IdePaintScene(ctx, memDc, sc)
+    wSelectObject(memDc, oldB)
+    wDeleteObject(bmp)
+    wDeleteDC(memDc)
+    wReleaseDC(c.null(), hdc)
+    ctx.cleanup()
+    return 0
+}
+
+func win32IdeCaptureE2e(state: IdeDockState, outDir: str) -> int {
+    if outDir != "" && !file.exists(outDir) { file.mkdirAll(outDir) }
+    sampleDark = path.join(outDir, "sample_viewer_dark.png")
+    ideGenerateSamplePng(sampleDark, 240, 160, true)
+    ws = ideCreateDemoWorkspace(state.themeMode, sampleDark)
+    sc = buildIdeDockScene(ws, 1440, 900)
+    if len(ideAuditDesignCompliance(sc)) > 0 { return -1 }
+    ctx = WinIdeGuiCtx(ws)
+    hdc = wGetDC(c.null())
+    memDc = wCreateCompatibleDC(hdc)
+    bmp = wCreateCompatibleBitmap(hdc, 1440, 900)
+    oldB = wSelectObject(memDc, bmp)
+    win32IdePaintScene(ctx, memDc, sc)
+    ok = win32SaveBmp(memDc, bmp, 1440, 900, path.join(outDir, "win32_ide_workspace.bmp"))
+    wSelectObject(memDc, oldB)
+    wDeleteObject(bmp)
+    wDeleteDC(memDc)
+    wReleaseDC(c.null(), hdc)
     ctx.cleanup()
     if ok { return 0 }
     return -2

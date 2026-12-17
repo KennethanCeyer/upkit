@@ -334,6 +334,21 @@ func wCreateRoundRectRgn(l: int32, t: int32, r: int32, b: int32, rw: int32, rh: 
 @c.extern(lib = "gdi32.dll", sym = "SelectClipRgn")
 func wSelectClipRgn(hdc: Ptr, hrgn: Ptr) -> int32
 
+@c.extern(lib = "gdi32.dll", sym = "SaveDC")
+func wSaveDC(hdc: Ptr) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "RestoreDC")
+func wRestoreDC(hdc: Ptr, saved: int32) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "IntersectClipRect")
+func wIntersectClipRect(hdc: Ptr, l: int32, t: int32, r: int32, b: int32) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "SetPolyFillMode")
+func wSetPolyFillMode(hdc: Ptr, mode: int32) -> int32
+
+@c.extern(lib = "gdi32.dll", sym = "PolyPolygon")
+func wPolyPolygon(hdc: Ptr, pts: Ptr, counts: Ptr, polyCount: int32) -> int32
+
 @c.extern(lib = "gdi32.dll", sym = "BitBlt")
 func wBitBlt(dst: Ptr, x: int32, y: int32, w: int32, h: int32, src: Ptr, sx: int32, sy: int32, rop: uint32) -> int32
 

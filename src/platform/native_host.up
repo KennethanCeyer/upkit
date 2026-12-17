@@ -11,9 +11,10 @@ import NativePtyManager from native.pty_native
 import NativeJsManager from native.js_native
 import NativeDesktopManager from native.desktop_native
 import TermAppState from native.term_state
-import win32RunApp, win32SmokeTest, win32CaptureE2e from native.win32_gui
-import linuxWindowAvailable, linuxRunApp, linuxSmokeTest, linuxCaptureE2e from native.linux_gui
-import macWindowAvailable, macRunApp, macSmokeTest, macCaptureE2e from native.macos_gui
+import IdeDockState, ideCreateDemoWorkspace from native.ide_dock
+import win32RunApp, win32SmokeTest, win32CaptureE2e, win32RunIdeApp, win32IdeSmokeTest, win32IdeCaptureE2e from native.win32_gui
+import linuxWindowAvailable, linuxRunApp, linuxSmokeTest, linuxCaptureE2e, linuxRunIdeApp, linuxIdeSmokeTest, linuxIdeCaptureE2e from native.linux_gui
+import macWindowAvailable, macRunApp, macSmokeTest, macCaptureE2e, macRunIdeApp, macIdeSmokeTest, macIdeCaptureE2e from native.macos_gui
 
 class NativeHost {
     libPath: str
@@ -22,6 +23,7 @@ class NativeHost {
     js: NativeJsManager
     desk: NativeDesktopManager
     appState: TermAppState
+    ideState: IdeDockState
 
     func init(searchHint: str) {
         this.libPath = "pure-up"
@@ -30,6 +32,7 @@ class NativeHost {
         this.js = NativeJsManager()
         this.desk = NativeDesktopManager()
         this.appState = TermAppState(this.pty)
+        this.ideState = ideCreateDemoWorkspace("dark", "")
     }
 
     func abiVersion() -> int {
@@ -164,6 +167,30 @@ class NativeHost {
         if plat == "windows" { return win32CaptureE2e(this.appState, outDir) }
         if plat == "macos" { return macCaptureE2e(this.appState, outDir) }
         if plat == "linux" { return linuxCaptureE2e(this.appState, outDir) }
+        return -1
+    }
+
+    func ideRun(title: str) -> int {
+        plat = platformCurrentOs()
+        if plat == "windows" { return win32RunIdeApp(this.ideState, title, 1440, 900) }
+        if plat == "macos" { return macRunIdeApp(this.ideState, title, 1440, 900) }
+        if plat == "linux" { return linuxRunIdeApp(this.ideState, title, 1440, 900) }
+        return -1
+    }
+
+    func ideSmokeTest() -> int {
+        plat = platformCurrentOs()
+        if plat == "windows" { return win32IdeSmokeTest(this.ideState) }
+        if plat == "macos" { return macIdeSmokeTest(this.ideState) }
+        if plat == "linux" { return linuxIdeSmokeTest(this.ideState) }
+        return -1
+    }
+
+    func ideCaptureE2e(outDir: str) -> int {
+        plat = platformCurrentOs()
+        if plat == "windows" { return win32IdeCaptureE2e(this.ideState, outDir) }
+        if plat == "macos" { return macIdeCaptureE2e(this.ideState, outDir) }
+        if plat == "linux" { return linuxIdeCaptureE2e(this.ideState, outDir) }
         return -1
     }
 

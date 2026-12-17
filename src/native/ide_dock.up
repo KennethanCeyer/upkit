@@ -1,0 +1,828 @@
+# upkit/src/native/ide_dock.up - JetBrains-grade multi-dock native IDE state, theme tokens, & scene primitives
+# Strictly enforces design-style: flat monochrome #000000/#FFFFFF, 0 shadows, 0 emojis, Gilroy+Pretendard+Roboto Mono, Remix Icons.
+
+import path
+import LangDef, buildLangRegistry from native.syntax
+import hasRemixIcon from native.remix_icons
+import ideDetectViewerKind, ideViewerIconName from native.ide_viewers
+
+# === Flat Monochrome Design Tokens (design-style + wrapup v0.2.4 canonical radii) ===
+
+class IdeThemeTokens {
+    mode: str
+    isDark: bool
+    bgCanvas: int
+    bgSubtle: int
+    bgElevated: int
+    bgActive: int
+    borderSubtle: int
+    borderStrong: int
+    textPrimary: int
+    textSecondary: int
+    textMuted: int
+    accentInk: int
+    accentInkFg: int
+    dangerInk: int
+    activeLineBg: int
+    pausedLineBg: int
+    flame0: int
+    flame1: int
+    flame2: int
+    radiusXs: float
+    radiusSm: float
+    radiusMd: float
+    radiusLg: float
+    fontSans: str
+    fontMono: str
+
+    func init(dark: bool) {
+        this.isDark = dark
+        this.radiusXs = 6.0
+        this.radiusSm = 8.0
+        this.radiusMd = 12.0
+        this.radiusLg = 16.0
+        this.fontSans = "Gilroy, Pretendard, Plus Jakarta Sans, sans-serif"
+        this.fontMono = "Roboto Mono, Menlo, Consolas, monospace"
+        if dark {
+            this.mode = "dark"
+            this.bgCanvas = 0x000000
+            this.bgSubtle = 0x111111
+            this.bgElevated = 0x1A1A1A
+            this.bgActive = 0x242424
+            this.borderSubtle = 0x262626
+            this.borderStrong = 0x3A3A3A
+            this.textPrimary = 0xFFFFFF
+            this.textSecondary = 0xA1A1AA
+            this.textMuted = 0x52525B
+            this.accentInk = 0xFFFFFF
+            this.accentInkFg = 0x000000
+            this.dangerInk = 0xD46A6A
+            this.activeLineBg = 0x141414
+            this.pausedLineBg = 0x1D1515
+            this.flame0 = 0x333333
+            this.flame1 = 0x262626
+            this.flame2 = 0x1A1A1A
+        } else {
+            this.mode = "light"
+            this.bgCanvas = 0xFFFFFF
+            this.bgSubtle = 0xFAFAFA
+            this.bgElevated = 0xF4F4F5
+            this.bgActive = 0xEAEAEA
+            this.borderSubtle = 0xEAEAEA
+            this.borderStrong = 0xD4D4D8
+            this.textPrimary = 0x101216
+            this.textSecondary = 0x52525B
+            this.textMuted = 0xA1A1AA
+            this.accentInk = 0x101216
+            this.accentInkFg = 0xFFFFFF
+            this.dangerInk = 0xB91C1C
+            this.activeLineBg = 0xF4F4F5
+            this.pausedLineBg = 0xFCECEC
+            this.flame0 = 0xD4D4D8
+            this.flame1 = 0xE4E4E7
+            this.flame2 = 0xF4F4F5
+        }
+    }
+}
+
+# === Unified Native Draw Command & Hit-Test Scene Primitives ===
+
+class IdeDrawCmd {
+    kind: str
+    x: float
+    y: float
+    w: float
+    h: float
+    r: float
+    color: int
+    alpha: float
+    text: str
+    fontKind: str
+
+    func init(kind: str, x: float, y: float, w: float, h: float, r: float, color: int, alpha: float, text: str, fontKind: str) {
+        this.kind = kind
+        this.x = x
+        this.y = y
+        this.w = w
+        this.h = h
+        this.r = r
+        this.color = color
+        this.alpha = alpha
+        this.text = text
+        this.fontKind = fontKind
+    }
+}
+
+class IdeHitBox {
+    id: str
+    arg: str
+    x: int
+    y: int
+    w: int
+    h: int
+
+    func init(id: str, arg: str, x: int, y: int, w: int, h: int) {
+        this.id = id
+        this.arg = arg
+        this.x = x
+        this.y = y
+        this.w = w
+        this.h = h
+    }
+
+    func contains(px: int, py: int) -> bool {
+        return px >= this.x && px < this.x + this.w && py >= this.y && py < this.y + this.h
+    }
+}
+
+class IdeDockScene {
+    winW: int
+    winH: int
+    isDark: bool
+    cmds: List<IdeDrawCmd>
+    hits: List<IdeHitBox>
+
+    func init(winW: int, winH: int, isDark: bool) {
+        this.winW = winW
+        this.winH = winH
+        this.isDark = isDark
+        this.cmds = List<IdeDrawCmd>()
+        this.hits = List<IdeHitBox>()
+    }
+
+    func rect(x: float, y: float, w: float, h: float, color: int, alpha: float) -> nil {
+        if w <= 0.0 || h <= 0.0 { return }
+        this.cmds.push(IdeDrawCmd("rect", x, y, w, h, 0.0, color, alpha, "", ""))
+    }
+
+    func roundRect(x: float, y: float, w: float, h: float, r: float, color: int, alpha: float) -> nil {
+        if w <= 0.0 || h <= 0.0 { return }
+        this.cmds.push(IdeDrawCmd("roundRect", x, y, w, h, r, color, alpha, "", ""))
+    }
+
+    func strokeRect(x: float, y: float, w: float, h: float, color: int, alpha: float) -> nil {
+        if w <= 0.0 || h <= 0.0 { return }
+        this.cmds.push(IdeDrawCmd("strokeRect", x, y, w, h, 1.0, color, alpha, "", ""))
+    }
+
+    func strokeRoundRect(x: float, y: float, w: float, h: float, r: float, color: int, alpha: float) -> nil {
+        if w <= 0.0 || h <= 0.0 { return }
+        this.cmds.push(IdeDrawCmd("strokeRoundRect", x, y, w, h, r, color, alpha, "", ""))
+    }
+
+    func line(x1: float, y1: float, x2: float, y2: float, lw: float, color: int, alpha: float) -> nil {
+        this.cmds.push(IdeDrawCmd("line", x1, y1, x2, y2, lw, color, alpha, "", ""))
+    }
+
+    func circle(cx: float, cy: float, r: float, color: int, alpha: float) -> nil {
+        if r <= 0.0 { return }
+        this.cmds.push(IdeDrawCmd("circle", cx, cy, 0.0, 0.0, r, color, alpha, "", ""))
+    }
+
+    func icon(name: str, x: float, y: float, size: float, color: int) -> nil {
+        if name == "" || size <= 0.0 { return }
+        this.cmds.push(IdeDrawCmd("icon", x, y, size, size, 0.0, color, 1.0, name, ""))
+    }
+
+    func image(filePath: str, x: float, y: float, w: float, h: float, zoomPct: int, backdropColor: int) -> nil {
+        if w <= 0.0 || h <= 0.0 { return }
+        this.cmds.push(IdeDrawCmd("image", x, y, w, h, float(zoomPct), backdropColor, 1.0, filePath, ""))
+    }
+
+    func text(s: str, x: float, y: float, maxW: float, color: int, fontKind: str) -> nil {
+        if s == "" { return }
+        this.cmds.push(IdeDrawCmd("text", x, y, maxW, 0.0, 0.0, color, 1.0, s, fontKind))
+    }
+
+    func clipPush(x: float, y: float, w: float, h: float) -> nil {
+        this.cmds.push(IdeDrawCmd("clipPush", x, y, max(0.0, w), max(0.0, h), 0.0, 0, 1.0, "", ""))
+    }
+
+    func clipPop() -> nil {
+        this.cmds.push(IdeDrawCmd("clipPop", 0.0, 0.0, 0.0, 0.0, 0.0, 0, 1.0, "", ""))
+    }
+
+    func hit(id: str, arg: str, x: int, y: int, w: int, h: int) -> nil {
+        if w <= 0 || h <= 0 { return }
+        this.hits.push(IdeHitBox(id, arg, x, y, w, h))
+    }
+}
+
+# === Multi-Dock Workspace State Models ===
+
+class IdeTreeEntry {
+    filePath: str
+    name: str
+    isDir: bool
+    depth: int
+    expanded: bool
+    gitBadge: str
+
+    func init(filePath: str, name: str, isDir: bool, depth: int, expanded: bool, gitBadge: str) {
+        this.filePath = filePath
+        this.name = name
+        this.isDir = isDir
+        this.depth = depth
+        this.expanded = expanded
+        this.gitBadge = gitBadge
+    }
+}
+
+class IdeBreakpoint {
+    filePath: str
+    line: int
+    condition: str
+    enabled: bool
+
+    func init(filePath: str, line: int, condition: str) {
+        this.filePath = filePath
+        this.line = line
+        this.condition = condition
+        this.enabled = true
+    }
+}
+
+class IdeDebugFrame {
+    funcName: str
+    filePath: str
+    line: int
+
+    func init(funcName: str, filePath: str, line: int) {
+        this.funcName = funcName
+        this.filePath = filePath
+        this.line = line
+    }
+}
+
+class IdeDebugVar {
+    name: str
+    typeName: str
+    value: str
+
+    func init(name: str, typeName: str, value: str) {
+        this.name = name
+        this.typeName = typeName
+        this.value = value
+    }
+}
+
+class IdeProfileNode {
+    name: str
+    selfMs: float
+    totalMs: float
+    pct: int
+    depth: int
+
+    func init(name: str, selfMs: float, totalMs: float, pct: int, depth: int) {
+        this.name = name
+        this.selfMs = selfMs
+        this.totalMs = totalMs
+        this.pct = pct
+        this.depth = depth
+    }
+}
+
+class IdeDiagnostic {
+    filePath: str
+    line: int
+    col: int
+    severity: str
+    message: str
+
+    func init(filePath: str, line: int, col: int, severity: str, message: str) {
+        this.filePath = filePath
+        this.line = line
+        this.col = col
+        this.severity = severity
+        this.message = message
+    }
+}
+
+class IdeAgentMessage {
+    role: str
+    header: str
+    body: str
+    iconName: str
+    collapsed: bool
+
+    func init(role: str, header: str, body: str, iconName: str) {
+        this.role = role
+        this.header = header
+        this.body = body
+        this.iconName = iconName
+        this.collapsed = false
+    }
+}
+
+class IdePaletteItem {
+    id: str
+    title: str
+    category: str
+    shortcut: str
+    iconName: str
+
+    func init(id: str, title: str, category: str, shortcut: str, iconName: str) {
+        this.id = id
+        this.title = title
+        this.category = category
+        this.shortcut = shortcut
+        this.iconName = iconName
+    }
+}
+
+class IdeEditorTab {
+    filePath: str
+    title: str
+    viewerKind: str
+    rawContent: str
+    lines: List<str>
+    cursorLine: int
+    cursorCol: int
+    scrollLine: int
+    dirty: bool
+    imageZoomPct: int
+    viewerFilter: str
+
+    func init(filePath: str, title: str, rawContent: str) {
+        this.filePath = filePath
+        this.title = title
+        this.viewerKind = ideDetectViewerKind(filePath)
+        this.rawContent = rawContent
+        this.lines = rawContent.split("\n")
+        this.cursorLine = 1
+        this.cursorCol = 1
+        this.scrollLine = 0
+        this.dirty = false
+        this.imageZoomPct = 100
+        this.viewerFilter = ""
+    }
+
+    func iconName() -> str {
+        return ideViewerIconName(this.viewerKind, this.filePath)
+    }
+}
+
+class IdeDockState {
+    projectName: str
+    gitBranch: str
+    themeMode: str
+    langs: List<LangDef>
+    leftDockOpen: bool
+    leftDockPanel: str
+    leftDockW: int
+    rightDockOpen: bool
+    rightDockW: int
+    bottomDockOpen: bool
+    bottomDockPanel: str
+    bottomDockH: int
+    splitMode: str
+    tabs: List<IdeEditorTab>
+    activeTabIdx: int
+    secondaryTabIdx: int
+    treeEntries: List<IdeTreeEntry>
+    breakpoints: List<IdeBreakpoint>
+    debugState: str
+    pausedFile: str
+    pausedLine: int
+    debugFrames: List<IdeDebugFrame>
+    debugVars: List<IdeDebugVar>
+    profileNodes: List<IdeProfileNode>
+    profileSummary: str
+    terminalLines: List<str>
+    diagnostics: List<IdeDiagnostic>
+    agentProfile: str
+    agentModel: str
+    agentMessages: List<IdeAgentMessage>
+    paletteOpen: bool
+    paletteQuery: str
+    paletteSelected: int
+    paletteItems: List<IdePaletteItem>
+    statusMessage: str
+
+    func init(projectName: str, themeMode: str) {
+        this.projectName = projectName
+        this.gitBranch = "main"
+        this.themeMode = themeMode
+        if this.themeMode != "light" { this.themeMode = "dark" }
+        this.langs = buildLangRegistry()
+        this.leftDockOpen = true
+        this.leftDockPanel = "project"
+        this.leftDockW = 244
+        this.rightDockOpen = true
+        this.rightDockW = 304
+        this.bottomDockOpen = true
+        this.bottomDockPanel = "debug"
+        this.bottomDockH = 204
+        this.splitMode = "single"
+        this.tabs = List<IdeEditorTab>()
+        this.activeTabIdx = -1
+        this.secondaryTabIdx = -1
+        this.treeEntries = List<IdeTreeEntry>()
+        this.breakpoints = List<IdeBreakpoint>()
+        this.debugState = "idle"
+        this.pausedFile = ""
+        this.pausedLine = 0
+        this.debugFrames = List<IdeDebugFrame>()
+        this.debugVars = List<IdeDebugVar>()
+        this.profileNodes = List<IdeProfileNode>()
+        this.profileSummary = "Mean 8.2 ms  |  Peak RSS 18.4 MB  |  0 leaks"
+        this.terminalLines = List<str>()
+        this.diagnostics = List<IdeDiagnostic>()
+        this.agentProfile = "build"
+        this.agentModel = "upstudio-agent"
+        this.agentMessages = List<IdeAgentMessage>()
+        this.paletteOpen = false
+        this.paletteQuery = ""
+        this.paletteSelected = 0
+        this.paletteItems = List<IdePaletteItem>()
+        this.statusMessage = "LSP Ready"
+        this.seedDefaultPalette()
+    }
+
+    func tokens() -> IdeThemeTokens {
+        return IdeThemeTokens(this.themeMode != "light")
+    }
+
+    func seedDefaultPalette() -> nil {
+        this.paletteItems.clear()
+        this.paletteItems.push(IdePaletteItem("toggle-theme", "Toggle Light / Dark Theme", "Appearance", "Cmd+T", "sun"))
+        this.paletteItems.push(IdePaletteItem("toggle-split", "Cycle Split Editor (Single / Vertical / Horizontal)", "Editor", "Cmd+\\", "split"))
+        this.paletteItems.push(IdePaletteItem("toggle-left", "Toggle Project Tree Dock", "View", "Cmd+B", "folder"))
+        this.paletteItems.push(IdePaletteItem("toggle-bottom", "Toggle Bottom Dock (Debug / Profile / Terminal)", "View", "Cmd+J", "terminal"))
+        this.paletteItems.push(IdePaletteItem("toggle-right", "Toggle Agent Dock", "Agent", "Cmd+I", "sparkling"))
+        this.paletteItems.push(IdePaletteItem("dock-debug", "Focus Native Debugger (udb)", "Run", "F5", "bug"))
+        this.paletteItems.push(IdePaletteItem("dock-profile", "Focus Calltree Profiler", "Run", "F6", "pulse"))
+        this.paletteItems.push(IdePaletteItem("dock-terminal", "Focus Integrated Terminal", "View", "Ctrl+`", "terminal"))
+        this.paletteItems.push(IdePaletteItem("dock-problems", "Focus Problems & Diagnostics", "View", "Cmd+Shift+M", "warning"))
+    }
+
+    func openTab(filePath: str, rawContent: str) -> int {
+        for i in range(len(this.tabs)) {
+            if this.tabs[i].filePath == filePath {
+                this.activeTabIdx = i
+                return i
+            }
+        }
+        t = IdeEditorTab(filePath, path.base(filePath), rawContent)
+        this.tabs.push(t)
+        this.activeTabIdx = len(this.tabs) - 1
+        if this.secondaryTabIdx < 0 && len(this.tabs) >= 2 {
+            this.secondaryTabIdx = 1
+        }
+        return this.activeTabIdx
+    }
+
+    func closeTab(idx: int) -> nil {
+        if idx < 0 || idx >= len(this.tabs) { return }
+        next = List<IdeEditorTab>()
+        for i in range(len(this.tabs)) {
+            if i != idx { next.push(this.tabs[i]) }
+        }
+        this.tabs = next
+        if len(this.tabs) == 0 {
+            this.activeTabIdx = -1
+            this.secondaryTabIdx = -1
+        } else {
+            if this.activeTabIdx >= len(this.tabs) { this.activeTabIdx = len(this.tabs) - 1 }
+            if this.secondaryTabIdx >= len(this.tabs) { this.secondaryTabIdx = len(this.tabs) - 1 }
+        }
+    }
+
+    func activeTab() -> IdeEditorTab? {
+        if this.activeTabIdx >= 0 && this.activeTabIdx < len(this.tabs) {
+            return this.tabs[this.activeTabIdx]
+        }
+        return nil
+    }
+
+    func secondaryTab() -> IdeEditorTab? {
+        if this.secondaryTabIdx >= 0 && this.secondaryTabIdx < len(this.tabs) {
+            return this.tabs[this.secondaryTabIdx]
+        }
+        if len(this.tabs) >= 2 {
+            if this.activeTabIdx == 0 { return this.tabs[1] }
+            return this.tabs[0]
+        }
+        return this.activeTab()
+    }
+
+    func hasBreakpoint(filePath: str, line: int) -> bool {
+        for i in range(len(this.breakpoints)) {
+            bp = this.breakpoints[i]
+            if bp.filePath == filePath && bp.line == line && bp.enabled { return true }
+        }
+        return false
+    }
+
+    func toggleBreakpoint(filePath: str, line: int) -> bool {
+        if filePath == "" || line <= 0 { return false }
+        for i in range(len(this.breakpoints)) {
+            if this.breakpoints[i].filePath == filePath && this.breakpoints[i].line == line {
+                next = List<IdeBreakpoint>()
+                for j in range(len(this.breakpoints)) {
+                    if j != i { next.push(this.breakpoints[j]) }
+                }
+                this.breakpoints = next
+                return false
+            }
+        }
+        this.breakpoints.push(IdeBreakpoint(filePath, line, ""))
+        return true
+    }
+
+    func cycleSplitMode() -> nil {
+        if this.splitMode == "single" { this.splitMode = "vertical" }
+        else if this.splitMode == "vertical" { this.splitMode = "horizontal" }
+        else { this.splitMode = "single" }
+    }
+
+    func toggleTheme() -> nil {
+        if this.themeMode == "dark" { this.themeMode = "light" }
+        else { this.themeMode = "dark" }
+    }
+
+    func filteredPalette() -> List<IdePaletteItem> {
+        q = this.paletteQuery.trim().toLower()
+        out = List<IdePaletteItem>()
+        for i in range(len(this.paletteItems)) {
+            it = this.paletteItems[i]
+            if q == "" || it.title.toLower().contains(q) || it.category.toLower().contains(q) || it.id.toLower().contains(q) {
+                out.push(it)
+            }
+        }
+        return out
+    }
+
+    func executeCommand(cmdId: str) -> bool {
+        if cmdId == "toggle-theme" { this.toggleTheme(); return true }
+        if cmdId == "toggle-split" { this.cycleSplitMode(); return true }
+        if cmdId == "toggle-left" { this.leftDockOpen = !this.leftDockOpen; return true }
+        if cmdId == "toggle-bottom" { this.bottomDockOpen = !this.bottomDockOpen; return true }
+        if cmdId == "toggle-right" { this.rightDockOpen = !this.rightDockOpen; return true }
+        if cmdId == "dock-debug" { this.bottomDockOpen = true; this.bottomDockPanel = "debug"; return true }
+        if cmdId == "dock-profile" { this.bottomDockOpen = true; this.bottomDockPanel = "profile"; return true }
+        if cmdId == "dock-terminal" { this.bottomDockOpen = true; this.bottomDockPanel = "terminal"; return true }
+        if cmdId == "dock-problems" { this.bottomDockOpen = true; this.bottomDockPanel = "problems"; return true }
+        return false
+    }
+}
+
+# === Interactive Hit-Testing, Keyboard, Scroll, Demo Workspace, & Design Compliance Audit ===
+
+func ideHandleClick(state: IdeDockState, scene: IdeDockScene, px: int, py: int) -> bool {
+    i = len(scene.hits) - 1
+    while i >= 0 {
+        hb = scene.hits[i]
+        if hb.contains(px, py) {
+            if hb.id == "theme-toggle" { state.toggleTheme(); return true }
+            if hb.id == "split-toggle" { state.cycleSplitMode(); return true }
+            if hb.id == "palette-open" { state.paletteOpen = !state.paletteOpen; state.paletteSelected = 0; return true }
+            if hb.id == "palette-backdrop" { state.paletteOpen = false; return true }
+            if hb.id == "palette-item" {
+                state.paletteOpen = false
+                return state.executeCommand(hb.arg)
+            }
+            if hb.id == "left-rail" {
+                if state.leftDockOpen && state.leftDockPanel == hb.arg { state.leftDockOpen = false }
+                else { state.leftDockOpen = true; state.leftDockPanel = hb.arg }
+                return true
+            }
+            if hb.id == "bottom-tab" {
+                if state.bottomDockOpen && state.bottomDockPanel == hb.arg { state.bottomDockOpen = false }
+                else { state.bottomDockOpen = true; state.bottomDockPanel = hb.arg }
+                return true
+            }
+            if hb.id == "right-toggle" { state.rightDockOpen = !state.rightDockOpen; return true }
+            if hb.id == "tree-row" {
+                idx = hb.arg.toInt()
+                if idx >= 0 && idx < len(state.treeEntries) {
+                    ent = state.treeEntries[idx]
+                    if ent.isDir {
+                        ent.expanded = !ent.expanded
+                    } else {
+                        for ti in range(len(state.tabs)) {
+                            if state.tabs[ti].filePath == ent.filePath { state.activeTabIdx = ti; return true }
+                        }
+                        state.openTab(ent.filePath, "# " + ent.filePath + "\n")
+                    }
+                    return true
+                }
+            }
+            if hb.id == "tab-select" {
+                idx = hb.arg.toInt()
+                if idx >= 0 && idx < len(state.tabs) { state.activeTabIdx = idx; return true }
+            }
+            if hb.id == "tab-close" {
+                state.closeTab(hb.arg.toInt())
+                return true
+            }
+            if hb.id == "gutter-bp" {
+                ln = hb.arg.toInt()
+                at = state.activeTab()
+                if !isNil(at) {
+                    tab = expect(at, "tab")
+                    state.toggleBreakpoint(tab.filePath, ln)
+                    return true
+                }
+            }
+            if hb.id == "debug-action" {
+                if hb.arg == "play" { state.debugState = "running"; state.statusMessage = "Debugger running" }
+                else if hb.arg == "step-over" { state.debugState = "paused"; state.pausedLine += 1; state.statusMessage = "Stepped to line " + str(state.pausedLine) }
+                else if hb.arg == "stop" { state.debugState = "idle"; state.pausedLine = 0; state.statusMessage = "Debugger stopped" }
+                return true
+            }
+            if hb.id == "agent-profile" {
+                if state.agentProfile == "build" { state.agentProfile = "plan" } else { state.agentProfile = "build" }
+                return true
+            }
+            if hb.id == "agent-msg" {
+                idx = hb.arg.toInt()
+                if idx >= 0 && idx < len(state.agentMessages) {
+                    state.agentMessages[idx].collapsed = !state.agentMessages[idx].collapsed
+                    return true
+                }
+            }
+            if hb.id == "img-zoom" {
+                at = state.activeTab()
+                if !isNil(at) {
+                    tab = expect(at, "tab")
+                    if hb.arg == "in" { tab.imageZoomPct = min(400, tab.imageZoomPct + 25) }
+                    else if hb.arg == "out" { tab.imageZoomPct = max(25, tab.imageZoomPct - 25) }
+                    else { tab.imageZoomPct = 100 }
+                    return true
+                }
+            }
+            return false
+        }
+        i -= 1
+    }
+    return false
+}
+
+func ideHandleKey(state: IdeDockState, keyName: str, ch: str, modCmd: bool) -> bool {
+    if state.paletteOpen {
+        if keyName == "Escape" { state.paletteOpen = false; return true }
+        items = state.filteredPalette()
+        if keyName == "Down" {
+            if len(items) > 0 { state.paletteSelected = (state.paletteSelected + 1) % len(items) }
+            return true
+        }
+        if keyName == "Up" {
+            if len(items) > 0 { state.paletteSelected = (state.paletteSelected + len(items) - 1) % len(items) }
+            return true
+        }
+        if keyName == "Return" {
+            if state.paletteSelected >= 0 && state.paletteSelected < len(items) {
+                id = items[state.paletteSelected].id
+                state.paletteOpen = false
+                return state.executeCommand(id)
+            }
+            state.paletteOpen = false
+            return true
+        }
+        if keyName == "BackSpace" {
+            if len(state.paletteQuery) > 0 {
+                state.paletteQuery = state.paletteQuery.readN(0, len(state.paletteQuery) - 1).toStr()
+                state.paletteSelected = 0
+            }
+            return true
+        }
+        if !modCmd && len(ch) == 1 && ch.byteAt(0) >= 32 && ch.byteAt(0) <= 126 {
+            state.paletteQuery = state.paletteQuery + ch
+            state.paletteSelected = 0
+            return true
+        }
+        return false
+    }
+    if modCmd {
+        lo = keyName.toLower()
+        if lo == "k" || lo == "p" { state.paletteOpen = true; state.paletteQuery = ""; state.paletteSelected = 0; return true }
+        if lo == "b" { state.leftDockOpen = !state.leftDockOpen; return true }
+        if lo == "j" { state.bottomDockOpen = !state.bottomDockOpen; return true }
+        if lo == "i" { state.rightDockOpen = !state.rightDockOpen; return true }
+        if lo == "\\" { state.cycleSplitMode(); return true }
+        if lo == "t" { state.toggleTheme(); return true }
+    }
+    at = state.activeTab()
+    if !isNil(at) {
+        tab = expect(at, "tab")
+        if keyName == "Down" { tab.cursorLine = min(max(1, len(tab.lines)), tab.cursorLine + 1); return true }
+        if keyName == "Up" { tab.cursorLine = max(1, tab.cursorLine - 1); return true }
+    }
+    return false
+}
+
+func ideHandleScroll(state: IdeDockState, deltaLines: int) -> bool {
+    at = state.activeTab()
+    if isNil(at) { return false }
+    tab = expect(at, "tab")
+    maxScroll = max(0, len(tab.lines) - 1)
+    next = clamp(tab.scrollLine + deltaLines, 0, maxScroll)
+    if next == tab.scrollLine { return false }
+    tab.scrollLine = next
+    return true
+}
+
+func ideCreateDemoWorkspace(themeMode: str, samplePngPath: str) -> IdeDockState {
+    st = IdeDockState("upstudio", themeMode)
+    st.treeEntries.push(IdeTreeEntry("src", "src", true, 0, true, ""))
+    st.treeEntries.push(IdeTreeEntry("src/ide", "ide", true, 1, true, ""))
+    st.treeEntries.push(IdeTreeEntry("src/ide/studio_app.up", "studio_app.up", false, 2, false, "M"))
+    st.treeEntries.push(IdeTreeEntry("src/core/syntax.up", "syntax.up", false, 2, false, ""))
+    st.treeEntries.push(IdeTreeEntry("benchmarks", "benchmarks", true, 0, true, ""))
+    st.treeEntries.push(IdeTreeEntry("benchmarks/ide_speed.csv", "ide_speed.csv", false, 1, false, "A"))
+    st.treeEntries.push(IdeTreeEntry("extensions", "extensions", true, 0, true, ""))
+    st.treeEntries.push(IdeTreeEntry("extensions/up-fmt/extension.json", "extension.json", false, 1, false, ""))
+    if samplePngPath != "" {
+        st.treeEntries.push(IdeTreeEntry(samplePngPath, path.base(samplePngPath), false, 1, false, ""))
+    }
+
+    codeBody = "# upstudio/src/ide/studio_app.up - Seamless Native IDE Controller\nimport file\nimport time\nimport Workspace from core.workspace\nimport LspClient from toolchain.lsp_client\nimport DebugController from toolchain.debugger\n\nclass UpStudioApp {\n    workspace: Workspace\n    lsp: LspClient\n    debugger: DebugController\n    startupUs: int\n\n    func init(rootDir: str, mode: str) {\n        t0 = time.nowUs()\n        this.workspace = Workspace(rootDir)\n        this.lsp = LspClient(\"up lsp\")\n        this.debugger = DebugController(\"udb\")\n        this.startupUs = max(1, time.nowUs() - t0)\n    }\n\n    func openFile(relPath: str) -> bool {\n        if !file.exists(relPath) { return false }\n        return this.lsp.openDocument(relPath, file.readAll(relPath))\n    }\n}\n"
+    csvBody = "IDE,Runtime,Binary MB,Cold Start ms,LSP ms,RSS MB\nUpStudio,up LLVM -O3,1.8,8.2,8.5,18.4\nZed,Rust GPUI,96.0,190.0,32.0,185.0\nVS Code,Electron,380.0,1150.0,95.0,520.0\nIntelliJ IDEA,JVM,1240.0,3400.0,160.0,1450.0\n"
+    jsonBody = "{\n  \"name\": \"upstudio\",\n  \"version\": \"0.2.0\",\n  \"toolchain\": {\n    \"lsp\": \"up lsp (JSON-RPC 2.0)\",\n    \"debugger\": \"up debug (udb native)\",\n    \"profiler\": \"up profile + calltree\"\n  },\n  \"languages\": 27,\n  \"guardrails\": true\n}\n"
+
+    st.openTab("src/ide/studio_app.up", codeBody)
+    st.openTab("benchmarks/ide_speed.csv", csvBody)
+    st.openTab("extensions/up-fmt/extension.json", jsonBody)
+    if samplePngPath != "" {
+        st.openTab(samplePngPath, "")
+    }
+    st.activeTabIdx = 0
+    st.secondaryTabIdx = 2
+    st.splitMode = "vertical"
+    st.tabs[0].cursorLine = 16
+    st.tabs[0].cursorCol = 18
+    st.toggleBreakpoint("src/ide/studio_app.up", 16)
+    st.toggleBreakpoint("src/ide/studio_app.up", 23)
+    st.debugState = "paused"
+    st.pausedFile = "src/ide/studio_app.up"
+    st.pausedLine = 16
+
+    st.debugFrames.push(IdeDebugFrame("UpStudioApp.init", "src/ide/studio_app.up", 16))
+    st.debugFrames.push(IdeDebugFrame("launchNativeIde", "src/main.up", 48))
+    st.debugFrames.push(IdeDebugFrame("main", "src/main.up", 12))
+    st.debugVars.push(IdeDebugVar("rootDir", "str", "\"/workspace/upstudio\""))
+    st.debugVars.push(IdeDebugVar("mode", "str", "\"" + st.themeMode + "\""))
+    st.debugVars.push(IdeDebugVar("startupUs", "int", "8140"))
+
+    st.profileNodes.push(IdeProfileNode("buildIdeDockScene", 1.2, 4.6, 100, 0))
+    st.profileNodes.push(IdeProfileNode("tokenizeCodeLine (27 langs)", 1.9, 2.4, 52, 1))
+    st.profileNodes.push(IdeProfileNode("ideParseJsonDoc + CsvGrid", 0.7, 1.0, 22, 1))
+    st.profileNodes.push(IdeProfileNode("macCgCompositeRetina2x", 0.6, 0.8, 17, 1))
+
+    st.terminalLines.push("$ up test --coverage --min-coverage 95 tests/")
+    st.terminalLines.push("PASS  ide_dock_test.up (27 languages, viewers, docking)")
+    st.terminalLines.push("TOTAL coverage: 98.4% (>= 95.0% gate)")
+
+    st.diagnostics.push(IdeDiagnostic("src/ide/studio_app.up", 23, 12, "info", "All 27 languages registered"))
+
+    st.agentMessages.push(IdeAgentMessage("user", "Prompt  @studio_app.up", "Verify native docking panels, breakpoint gutter, and image/JSON/CSV viewers.", "edit"))
+    st.agentMessages.push(IdeAgentMessage("tool", "read  src/native/ide_dock.up", "27 languages, 44 Remix Icons, flat monochrome tokens verified", "code"))
+    st.agentMessages.push(IdeAgentMessage("assistant", "upstudio-agent (build)", "All 5 docks and native Image/JSON/CSV primitives comply with design-style.", "sparkling"))
+    st.statusMessage = "Paused at studio_app.up:16  |  27 languages"
+    return st
+}
+
+func ideContainsEmoji(s: str) -> bool {
+    n = len(s)
+    i = 0
+    while i < n {
+        b0 = s.byteAt(i)
+        # 4-byte UTF-8 sequences (U+10000..U+10FFFF include emoji blocks)
+        if (b0 & 0xF8) == 0xF0 { return true }
+        # Common U+2600..U+27BF Dingbats/Misc Symbols (0xE2 0x98..0x9E)
+        if b0 == 0xE2 && i + 2 < n {
+            b1 = s.byteAt(i + 1)
+            if b1 >= 0x98 && b1 <= 0x9E { return true }
+        }
+        i += 1
+    }
+    return false
+}
+
+func ideAuditDesignCompliance(scene: IdeDockScene) -> List<str> {
+    issues = List<str>()
+    if len(scene.cmds) == 0 {
+        issues.push("empty scene")
+        return issues
+    }
+    first = scene.cmds[0]
+    expectedBg = 0xFFFFFF
+    if scene.isDark { expectedBg = 0x000000 }
+    if first.kind != "rect" || first.color != expectedBg {
+        issues.push("root canvas must be flat #000000 (dark) or #FFFFFF (light)")
+    }
+    for i in range(len(scene.cmds)) {
+        cmd = scene.cmds[i]
+        if cmd.kind == "shadow" {
+            issues.push("drop shadow command forbidden by design-style")
+        }
+        if cmd.kind == "icon" && !hasRemixIcon(cmd.text) {
+            issues.push("unknown Remix Icon: " + cmd.text)
+        }
+        if cmd.kind == "text" && ideContainsEmoji(cmd.text) {
+            issues.push("emoji detected in UI text: " + cmd.text)
+        }
+    }
+    return issues
+}
