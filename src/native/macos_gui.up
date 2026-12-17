@@ -5,7 +5,7 @@ import os
 import file
 import path
 import time
-import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, ColorSwatch, RowLayout, classifyProceduralGlyph, p10kFallbackIconName, boxDrawingMask, colFromPixelX, computeTabDropIndex, writeRgbaPng, decodeFileUriToPath from native.term_state
+import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, ColorSwatch, RowLayout, classifyProceduralGlyph, p10kFallbackIconName, boxDrawingMask, colFromPixelX, computeTabDropIndex, writeRgbaPng, decodeFileUriToPath, termWrapDisplayLine from native.term_state
 import decodeRemixIcon from native.remix_icons
 import ideGenerateSamplePng from native.ide_viewers
 import IdeDockState, IdeDockScene, ideHandleClick, ideHandleKey, ideHandleScroll, ideCreateDemoWorkspace, ideAuditDesignCompliance from native.ide_dock
@@ -961,7 +961,7 @@ func macFontFamilyChoices() -> List<str> {
 }
 
 func macAgentModelChoices() -> List<str> {
-    return ["qwen2.5:3b", "gemma3:1b", "llama3.2:3b", "phi4-mini", "harness"]
+    return ["qwen2.5:3b", "gemma3:1b", "llama3.2:3b", "phi4-mini", "gpt-4.1-mini", "claude-sonnet-4-5", "gemini-2.5-flash", "harness:local"]
 }
 
 func macSettingsBounds(win: TermWindow) -> List<int> {
@@ -1201,23 +1201,17 @@ func macDrawAgentSplit(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, t: T
     macStrokeRoundRectTd(cg, fh, 82.0, float(ay + 7), mW, 20.0, 5.0)
     macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, mLbl, 90.0, float(ay + 11), ctx.uiSmAscent, t.textSecondary)
 
-    # Guardrail status pill
+    # Guardrail / live execution status
     gX = 82.0 + mW + 8.0
-    macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, "Guardrail Active · Bottom Split", gX, float(ay + 11), ctx.uiSmAscent, t.textSecondary)
+    stLbl = "Guardrail Active · Bottom Split"
+    if win.agentJobActive { stLbl = "Running request…" }
+    macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, stLbl, gX, float(ay + 11), ctx.uiSmAscent, t.textSecondary)
 
-    # Right header actions: Clear, Close (Remix Icon centered in 22x22 square button)
-    macSetHexFill(cg, t.bgElevated, 1.0)
-    macFillRoundRectTd(cg, fh, float(w - 90), float(ay + 6), 50.0, 22.0, 5.0)
-    macSetHexStroke(cg, bcol, 1.0)
-    macCgSetLineWidth(cg, 1.0)
-    macStrokeRoundRectTd(cg, fh, float(w - 90), float(ay + 6), 50.0, 22.0, 5.0)
-    macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, "Clear", float(w - 78), float(ay + 11), ctx.uiSmAscent, t.textSecondary)
+    # Right header actions: frameless subtle Clear + frameless Remix Icon Close
+    macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, "Clear", float(w - 76), float(ay + 11), ctx.uiSmAscent, t.textSecondary)
+    macDrawRemixIconCentered(cg, fh, "close", float(w - 21), float(ay + 17), 15.0, t.textSecondary)
 
-    macFillRoundRectTd(cg, fh, float(w - 32), float(ay + 6), 22.0, 22.0, 5.0)
-    macStrokeRoundRectTd(cg, fh, float(w - 32), float(ay + 6), 22.0, 22.0, 5.0)
-    macDrawRemixIconCentered(cg, fh, "close", float(w - 21), float(ay + 17), 15.0, t.textPrimary)
-
-    # Spacious transcript area
+    # Spacious transcript area (word-wrapped + scrollable)
     inBarH = 38
     bodyTop = ay + hdrH + 8
     bodyH = max(24, ah - hdrH - inBarH - 12)
@@ -1228,16 +1222,29 @@ func macDrawAgentSplit(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, t: T
         macDrawTextTd(ctx, cg, fh, ctx.fontUi, "Full-width Agent workspace ready. Ask a question or run guarded commands below.", 16.0, float(bodyTop + 6), ctx.uiAscent, t.textSecondary)
         macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, "Tip: Use Cmd+Shift+A to toggle this split, or run `upterm layout agent toggle` from your shell.", 16.0, float(bodyTop + 28), ctx.uiSmAscent, t.textSecondary)
     } else {
-        lineH = 22
-        maxVis = max(1, bodyH / lineH)
-        startM = max(0, len(win.agentMessages) - maxVis)
-        ry = bodyTop + 2
-        for mi in range(startM, len(win.agentMessages)) {
+        lineH = 20
+        maxCols = max(36, (w - 36) / max(6, ctx.cellW))
+        visLines = List<str>()
+        visCols = List<int>()
+        for mi in range(len(win.agentMessages)) {
             msg = win.agentMessages[mi]
             mCol = t.textPrimary
             if msg.startsWith("guardrail:") { mCol = 0xF87171 }
             else if msg.startsWith("you:") { mCol = t.textSecondary }
-            macDrawTextTd(ctx, cg, fh, ctx.fontMono, msg, 16.0, float(ry), ctx.monoAscent, mCol)
+            wrapped = termWrapDisplayLine(msg, maxCols)
+            for wi in range(len(wrapped)) {
+                visLines.push(wrapped[wi])
+                visCols.push(mCol)
+            }
+        }
+        maxVis = max(1, bodyH / lineH)
+        maxSc = max(0, len(visLines) - maxVis)
+        win.agentScrollOffset = clamp(win.agentScrollOffset, 0, maxSc)
+        endM = len(visLines) - win.agentScrollOffset
+        startM = max(0, endM - maxVis)
+        ry = bodyTop + 2
+        for vi in range(startM, endM) {
+            macDrawTextTd(ctx, cg, fh, ctx.fontMono, visLines[vi], 16.0, float(ry), ctx.monoAscent, visCols[vi])
             ry += lineH
         }
     }
@@ -1252,12 +1259,26 @@ func macDrawAgentSplit(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, t: T
 
     aBuf = win.agentInput.buf
     inTextX = 34.0
+    inMaxW = float(max(80, w - 82))
+    macCgSave(cg)
+    macPathRectTopDown(cg, fh, inTextX - 2.0, float(inY + 2), inMaxW, float(inBarH - 4))
+    macCgClip(cg)
     if aBuf == "" {
         macDrawTextTd(ctx, cg, fh, ctx.fontUi, "Ask Agent or type a guarded shell request (Enter to run)...", inTextX, float(inY + 12), ctx.uiAscent, t.textSecondary)
         if win.agentFocused {
             macDrawLineTd(cg, fh, inTextX, float(inY + 9), inTextX, float(inY + 29), t.textPrimary, 1.0)
         }
     } else {
+        if win.agentFocused && win.agentInput.hasSelection() {
+            s0 = min(win.agentInput.cursor, win.agentInput.selAnchor)
+            s1 = max(win.agentInput.cursor, win.agentInput.selAnchor)
+            preSel = aBuf.readN(0, s0).toStr()
+            selTxt = aBuf.readN(s0, s1 - s0).toStr()
+            sx0 = inTextX + macMeasureTextWidth(ctx, ctx.fontUi, preSel)
+            sw0 = max(4.0, macMeasureTextWidth(ctx, ctx.fontUi, selTxt))
+            macSetHexFill(cg, t.bgActive, 0.85)
+            macFillRoundRectTd(cg, fh, sx0, float(inY + 8), sw0, 22.0, 3.0)
+        }
         macDrawTextTd(ctx, cg, fh, ctx.fontUi, aBuf, inTextX, float(inY + 12), ctx.uiAscent, t.textPrimary)
         if win.agentFocused {
             curPos = clamp(win.agentInput.cursor, 0, len(aBuf))
@@ -1266,14 +1287,14 @@ func macDrawAgentSplit(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, t: T
             macDrawLineTd(cg, fh, cxCur, float(inY + 9), cxCur, float(inY + 29), t.textPrimary, 1.0)
         }
     }
+    macCgRestore(cg)
 
-    # Send button (1px hairline border)
-    macSetHexFill(cg, t.bgElevated, 1.0)
-    macFillRoundRectTd(cg, fh, float(w - 72), float(inY + 7), 58.0, 24.0, 6.0)
-    macSetHexStroke(cg, bcol, 1.0)
-    macCgSetLineWidth(cg, 1.0)
-    macStrokeRoundRectTd(cg, fh, float(w - 72), float(inY + 7), 58.0, 24.0, 6.0)
-    macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, "Send", float(w - 55), float(inY + 13), ctx.uiSmAscent, t.textPrimary)
+    # Modern frameless icon-only Send action (zero button box/border, Remix Icon v4.6 send-plane-2)
+    sendCol = t.textSecondary
+    if aBuf.trim() != "" || win.hoverZone == 51 {
+        sendCol = t.textPrimary
+    }
+    macDrawRemixIconCentered(cg, fh, "send-plane-2", float(w - 26), float(inY + 19), 16.0, sendCol)
 }
 
 func macDrawSettingsWindow(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, t: TermTheme, bcol: int) -> nil {
@@ -2163,7 +2184,37 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
             win.paintPending = true
             return false
         }
+        if lo == "a" || keyCode == 0 {
+            if !isShift {
+                if (win.agentSplitOpen || ctx.app.agentHudOpen) && win.agentFocused {
+                    win.agentInput.selectAll()
+                    win.paintPending = true
+                    return false
+                }
+                if win.searchOpen {
+                    win.searchInput.selectAll()
+                    win.paintPending = true
+                    return false
+                }
+            }
+        }
+        if lo == "x" || keyCode == 7 {
+            if (win.agentSplitOpen || ctx.app.agentHudOpen) && win.agentFocused {
+                if win.agentInput.buf != "" {
+                    macClipboardSet(win.agentInput.buf)
+                    win.agentInput.clear()
+                    win.paintPending = true
+                }
+                return false
+            }
+        }
         if lo == "c" || keyCode == 8 {
+            if (win.agentSplitOpen || ctx.app.agentHudOpen) && win.agentFocused {
+                if win.agentInput.buf != "" {
+                    macClipboardSet(win.agentInput.buf)
+                }
+                return false
+            }
             po = win.activePaneObj()
             if !isNil(po) {
                 p = expect(po, "pane")
@@ -2176,6 +2227,23 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
             return false
         }
         if lo == "v" || keyCode == 9 {
+            if (win.agentSplitOpen || ctx.app.agentHudOpen) && win.agentFocused {
+                txt = macClipboardGet().replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+                if txt != "" {
+                    win.agentInput.insertText(txt)
+                    win.paintPending = true
+                }
+                return false
+            }
+            if win.searchOpen {
+                txt = macClipboardGet().replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+                if txt != "" {
+                    win.searchInput.insertText(txt)
+                    ctx.app.runSearch(win)
+                    win.paintPending = true
+                }
+                return false
+            }
             po = win.activePaneObj()
             if !isNil(po) {
                 p = expect(po, "pane")
@@ -2374,6 +2442,18 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
         }
         if keyCode == 124 {
             win.agentInput.moveRight(isShift)
+            win.paintPending = true
+            return false
+        }
+        if keyCode == 115 {
+            win.agentInput.cursor = 0
+            if !isShift { win.agentInput.selAnchor = 0 }
+            win.paintPending = true
+            return false
+        }
+        if keyCode == 119 {
+            win.agentInput.cursor = len(win.agentInput.buf)
+            if !isShift { win.agentInput.selAnchor = win.agentInput.cursor }
             win.paintPending = true
             return false
         }
@@ -2837,7 +2917,7 @@ func macHandleMouseDown(ctx: MacGuiCtx, win: TermWindow, nsWin: Ptr, ev: Ptr, mx
                 }
             }
             inY = ay + ah - 38
-            if my >= inY && mx >= win.winW - 74 && mx <= win.winW - 12 {
+            if my >= inY && mx >= win.winW - 44 && mx <= win.winW - 6 {
                 q = win.agentInput.buf.trim()
                 win.agentInput.clear()
                 if q != "" { ctx.app.submitAgentPrompt(win, q) }
@@ -3107,8 +3187,14 @@ func macRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
                     my = win.winH - int(ptBuf.readF64(8) + 0.5)
                     nz = macHitTitlebarZone(win, mx, my)
                     sh = macStatusBarHeight(ctx.app)
+                    ahHov = macActiveAgentHeight(win, ctx.app)
                     if sh > 0 && my >= win.winH - sh && mx >= win.winW - 122 && mx <= win.winW - 10 {
                         nz = 50
+                    } else if ahHov > 0 {
+                        inYHov = win.winH - sh - 38
+                        if my >= inYHov && my < win.winH - sh && mx >= win.winW - 44 && mx <= win.winW - 6 {
+                            nz = 51
+                        }
                     }
                     if nz != win.hoverZone {
                         win.hoverZone = nz
@@ -3122,8 +3208,20 @@ func macRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
                 if dy != 0.0 {
                     step = 3
                     if dy < 0.0 { step = -3 }
+                    overAgent = false
+                    if macInvokeGetPoint(ev, "locationInWindow", ptBuf.ptr()) {
+                        smy = win.winH - int(ptBuf.readF64(8) + 0.5)
+                        shSc = macStatusBarHeight(ctx.app)
+                        ahSc = macActiveAgentHeight(win, ctx.app)
+                        if ahSc > 0 && smy >= win.winH - shSc - ahSc && smy < win.winH - shSc {
+                            overAgent = true
+                        }
+                    }
                     if win.settingsOpen && win.settingsDropdownOpen == 1 {
                         win.settingsThemeScroll = clamp(win.settingsThemeScroll - step, 0, max(0, len(ctx.app.themes) - 8))
+                        win.paintPending = true
+                    } else if overAgent {
+                        win.agentScrollOffset = max(0, win.agentScrollOffset + step)
                         win.paintPending = true
                     } else {
                         po = win.activePaneObj()
@@ -3146,8 +3244,12 @@ func macRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
             running = false
         }
 
-        # Drain PTY output & sample live system telemetry (CPU/MEM/BAT/Agent)
+        # Drain PTY output, poll async Agent responses & sample live system telemetry
         ptyDirty = macDrainAllPtys(ctx, win)
+        if ctx.app.pollAgentJob(win) {
+            ptyDirty = true
+            win.paintPending = true
+        }
         if ptyDirty { win.paintPending = true }
         if ctx.app.showStatusBar && macSampleTelemetry(ctx, win) {
             win.paintPending = true

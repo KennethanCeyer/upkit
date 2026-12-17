@@ -3,9 +3,10 @@
 import file
 import path
 import os
+import time
 import c
 import NativePtyManager from src.native.pty_native
-import TermAppState, TermWindow, TermVt, TermCell, TermTextInput, SysTelemetry, parseProcStatCpu, parseProcMeminfoPct, parsePmsetBatt, computeTabDropIndex, parseHexColor, ansi256Color, isCombiningCp, classifyProceduralGlyph, p10kFallbackIconName, boxDrawingMask, trimImagePathToken, extractYouTubeVideoId, scanLineForImages, scanRowForImages, scanRowColors, computeRowLayout, detectCodeRefOnRow, writeRgbaPng, buildAtCompletions, guardrailCheckCmd, encodeUtf8Cp, countPasteLines, shouldStageLargePaste, decodeFileUriToPath, sanitizeDropFilename, formatShellPathForPane, copyFileBinary from src.native.term_state
+import TermAppState, TermWindow, TermVt, TermCell, TermTextInput, SysTelemetry, parseProcStatCpu, parseProcMeminfoPct, parsePmsetBatt, computeTabDropIndex, parseHexColor, ansi256Color, isCombiningCp, classifyProceduralGlyph, p10kFallbackIconName, boxDrawingMask, trimImagePathToken, extractYouTubeVideoId, scanLineForImages, scanRowForImages, scanRowColors, computeRowLayout, detectCodeRefOnRow, writeRgbaPng, buildAtCompletions, guardrailCheckCmd, encodeUtf8Cp, countPasteLines, shouldStageLargePaste, decodeFileUriToPath, sanitizeDropFilename, formatShellPathForPane, copyFileBinary, termWrapDisplayLine, termShellQuoteSingle from src.native.term_state
 import hasRemixIcon, decodeRemixIcon, remixIconNames from src.native.remix_icons
 import CodePreviewCache, tokenizeCodeLine, synKeyword, synComment from src.native.syntax
 import mediaKindFromPath, inspectMediaFile, MediaPreviewCache, formatByteSize, formatDurationSec from src.native.media_preview
@@ -987,6 +988,36 @@ test "tab drag reorder, remix icons v4.6 alignment, and realtime telemetry statu
     assertFalse(app.showStatusBar)
     assertTrue(app.applyControlCommand(win, "pref;statusbar;toggle"))
     assertTrue(app.showStatusBar)
+
+    # 5. Frameless Send Remix Icon paths + UTF-8 transcript wrapping + real Agent execution & async poll
+    assertTrue(hasRemixIcon("send-plane-2"))
+    assertTrue(hasRemixIcon("arrow-up"))
+    assertEq(len(decodeRemixIcon("send-plane-2")), 2)
+    assertEq(len(decodeRemixIcon("arrow-up")), 1)
+    wrappedEn = termWrapDisplayLine("alpha beta gamma delta epsilon zeta eta theta", 24)
+    assertTrue(len(wrappedEn) >= 2)
+    wrappedKo = termWrapDisplayLine("에이전트에 요청 보내기 한글 줄바꿈 테스트입니다", 24)
+    assertTrue(len(wrappedKo) >= 2)
+    assertEq(termShellQuoteSingle("a'b"), "'a'\\''b'")
+
+    win.agentMessages.clear()
+    app.submitAgentPrompt(win, "run echo UPKIT_AGENT_EXEC_OK")
+    if win.agentJobActive {
+        # Wait briefly if a real upterm binary was resolved on host
+        for _ in range(50) {
+            if app.pollAgentJob(win) { break }
+            time.sleepMs(50)
+        }
+    }
+    joined = win.agentMessages.join("\n")
+    assertTrue(joined.contains("UPKIT_AGENT_EXEC_OK"))
+    assertFalse(joined.contains("Planned safe action for:"))
+
+    # Guardrail block & instant terminal actions
+    app.submitAgentPrompt(win, "rm -rf /tmp/never")
+    assertEq(app.agentHudTitle, "Guardrail Blocked")
+    app.submitAgentPrompt(win, "clear")
+    assertEq(len(win.agentMessages), 0)
 
     app.shutdownAll()
 }

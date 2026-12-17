@@ -7,6 +7,7 @@ import path
 import json
 import time
 import lock
+import process
 import platformCurrentOs from platform.platform
 import NativePtyManager from native.pty_native
 import CodePreviewCache from native.syntax
@@ -3694,6 +3695,13 @@ class TermWindow {
     agentFocused: bool
     agentInput: TermTextInput
     agentMessages: List<str>
+    agentJobActive: bool
+    agentJobPromptPath: str
+    agentJobOutPath: str
+    agentJobDonePath: str
+    agentJobStartMs: int
+    agentJobPrompt: str
+    agentScrollOffset: int
     dpiScale: int
     paintPending: bool
     frameTimerActive: bool
@@ -3781,6 +3789,13 @@ class TermWindow {
         this.agentFocused = false
         this.agentInput = TermTextInput()
         this.agentMessages = List<str>()
+        this.agentJobActive = false
+        this.agentJobPromptPath = ""
+        this.agentJobOutPath = ""
+        this.agentJobDonePath = ""
+        this.agentJobStartMs = 0
+        this.agentJobPrompt = ""
+        this.agentScrollOffset = 0
         this.dpiScale = 96
         this.paintPending = false
         this.frameTimerActive = false
@@ -3920,6 +3935,86 @@ class SuspendedItem {
         this.pane = nil
         this.suspendedAtMs = suspendedAtMs
     }
+}
+
+func termShellQuoteSingle(s: str) -> str {
+    return "'" + s.replace("'", "'\\''") + "'"
+}
+
+func termResolveSelfAgentExe() -> str {
+    argv = os.args()
+    if len(argv) > 0 && argv[0] != "" {
+        exe = argv[0]
+        lo = exe.toLower()
+        if !lo.contains("up_test_") && !lo.contains("_test") && lo.contains("upterm") {
+            if file.exists(exe) { return exe }
+            rel = path.join(os.cwd(), exe)
+            if file.exists(rel) { return rel }
+        }
+    }
+    home = os.env("HOME")
+    if home != "" {
+        c1 = path.join(home, ".local/bin/upterm")
+        if file.exists(c1) { return c1 }
+    }
+    if platformCurrentOs() == "macos" {
+        if file.exists("/Applications/upterm.app/Contents/MacOS/upterm") {
+            return "/Applications/upterm.app/Contents/MacOS/upterm"
+        }
+    }
+    return ""
+}
+
+func termWrapDisplayLine(line: str, maxCols: int) -> List<str> {
+    out = List<str>()
+    cap = max(24, maxCols)
+    if line == "" {
+        out.push("")
+        return out
+    }
+    n = len(line)
+    start = 0
+    cols = 0
+    lastSpace = -1
+    i = 0
+    while i < n {
+        b = line.byteAt(i)
+        chLen = 1
+        chW = 1
+        if b >= 240 {
+            chLen = 4
+            chW = 2
+        } else if b >= 224 {
+            chLen = 3
+            chW = 2
+        } else if b >= 192 {
+            chLen = 2
+            chW = 1
+        }
+        if i + chLen > n { chLen = n - i }
+        if b == 32 { lastSpace = i }
+        if cols + chW > cap && i > start {
+            cut = i
+            nextStart = i
+            if lastSpace > start && lastSpace + 1 < i {
+                cut = lastSpace
+                nextStart = lastSpace + 1
+            }
+            out.push(line.readN(start, cut - start).toStr())
+            start = nextStart
+            cols = 0
+            lastSpace = -1
+            i = start
+            continue
+        }
+        cols += chW
+        i += chLen
+    }
+    if start < n {
+        out.push(line.readN(start, n - start).toStr())
+    }
+    if len(out) == 0 { out.push("") }
+    return out
 }
 
 class TermAppState {
@@ -4663,12 +4758,21 @@ class TermAppState {
         win.agentSplitOpen = true
         this.agentHudOpen = true
         this.agentEnabled = true
+        win.agentScrollOffset = 0
         if q == "" {
             this.agentHudTitle = "Agent · " + this.agentModelId
             this.agentHudText = "Bottom split agent ready. Ask a question or run guarded terminal actions."
             if len(win.agentMessages) == 0 {
-                win.agentMessages.push("agent: Ready (" + this.agentModelId + "). Guardrail active for destructive commands.")
+                win.agentMessages.push("agent: Ready (" + this.agentModelId + "). Ask a question, inspect files, or run guarded commands.")
             }
+            return
+        }
+        ql = q.toLower()
+        if ql == "clear" || ql == "/clear" {
+            win.agentMessages.clear()
+            win.agentScrollOffset = 0
+            this.agentHudTitle = "Agent · " + this.agentModelId
+            this.agentHudText = "Transcript cleared."
             return
         }
         win.agentMessages.push("you: " + q)
@@ -4679,16 +4783,194 @@ class TermAppState {
             win.agentMessages.push("guardrail: [BLOCKED] " + block)
             this.telemetry.pulseAgent(96, "GUARD")
             this.recordSessionEvent("agent-blocked", q)
-        } else {
-            this.agentHudTitle = "Agent (" + this.agentModelId + ")"
-            this.agentHudText = "Analyzing with local model " + this.agentModelId + ":\n> " + q
-            win.agentMessages.push("agent: [" + this.agentModelId + "] Planned safe action for: " + q)
-            this.telemetry.pulseAgent(78, "ACTIVE")
-            this.recordSessionEvent("agent", q)
+            while len(win.agentMessages) > 160 { win.agentMessages.remove(0) }
+            return
         }
-        while len(win.agentMessages) > 24 {
+
+        # Instant terminal window actions
+        if ql == "split" || ql == "split right" || ql == "분할" || ql == "오른쪽 분할" {
+            this.splitActivePaneInWindow(win, 0)
+            win.agentMessages.push("agent: Split active pane right.")
+            this.telemetry.pulseAgent(70, "READY")
+            this.recordSessionEvent("agent", q)
+            return
+        }
+        if ql == "split down" || ql == "수직 분할" || ql == "아래 분할" {
+            this.splitActivePaneInWindow(win, 1)
+            win.agentMessages.push("agent: Split active pane down.")
+            this.telemetry.pulseAgent(70, "READY")
+            this.recordSessionEvent("agent", q)
+            return
+        }
+        if ql == "new tab" || ql == "새 탭" {
+            this.createTabInWindow(win, this.defaultShell, 100, 30, false)
+            win.agentMessages.push("agent: Opened a new terminal tab.")
+            this.telemetry.pulseAgent(70, "READY")
+            this.recordSessionEvent("agent", q)
+            return
+        }
+        if ql.startsWith("theme ") {
+            tid = q.readN(6, len(q) - 6).toStr().trim().toLower()
+            if this.setThemeById(tid) == 0 {
+                win.agentMessages.push("agent: Switched theme to " + tid + ".")
+            } else {
+                win.agentMessages.push("agent: Unknown theme '" + tid + "'.")
+            }
+            this.telemetry.pulseAgent(70, "READY")
+            this.recordSessionEvent("agent", q)
+            return
+        }
+
+        workDir = this.resolveStartCwd()
+        if workDir == "" { workDir = os.cwd() }
+        selfExe = termResolveSelfAgentExe()
+        if selfExe != "" {
+            tag = "upterm_ag_" + str(os.pid()) + "_" + str(time.nowUs())
+            base = path.join(file.tempDir(), tag)
+            pPath = base + ".prompt"
+            oPath = base + ".out"
+            dPath = base + ".done"
+            file.writeAll(pPath, q)
+            win.agentJobActive = true
+            win.agentJobPromptPath = pPath
+            win.agentJobOutPath = oPath
+            win.agentJobDonePath = dPath
+            win.agentJobStartMs = time.nowMs()
+            win.agentJobPrompt = q
+            this.agentStreaming = true
+            this.agentHudTitle = "Agent (" + this.agentModelId + ") · Running"
+            this.agentHudText = "Running " + this.agentModelId + " for: " + q
+            win.agentMessages.push("agent: [" + this.agentModelId + "] Thinking...")
+            this.telemetry.pulseAgent(88, "RUN")
+            this.recordSessionEvent("agent", q)
+            if platformCurrentOs() == "windows" {
+                wCmd = "start /b cmd /c \"\\\"" + selfExe + "\\\" --agent-run-file \\\"" + pPath + "\\\" --model \\\"" + this.agentModelId + "\\\" --cwd \\\"" + workDir + "\\\" --plain > \\\"" + oPath + "\\\" 2>&1 & echo done > \\\"" + dPath + "\\\"\""
+                _ = process.exec(wCmd)
+            } else {
+                pCmd = "(" + termShellQuoteSingle(selfExe) + " --agent-run-file " + termShellQuoteSingle(pPath) + " --model " + termShellQuoteSingle(this.agentModelId) + " --cwd " + termShellQuoteSingle(workDir) + " --plain > " + termShellQuoteSingle(oPath) + " 2>&1; printf done > " + termShellQuoteSingle(dPath) + ") </dev/null >/dev/null 2>&1 &"
+                _ = process.exec(pCmd)
+            }
+        } else {
+            # Direct safe fallback when running inside standalone upkit tests without upterm binary
+            this.runDirectFallbackAgent(win, q, workDir)
+        }
+        while len(win.agentMessages) > 160 {
             win.agentMessages.remove(0)
         }
+    }
+
+    func runDirectFallbackAgent(win: TermWindow, q: str, workDir: str) -> nil {
+        ql = q.toLower()
+        out = ""
+        if ql.startsWith("run ") {
+            sub = q.readN(4, len(q) - 4).toStr().trim()
+            if platformCurrentOs() == "windows" {
+                out = process.capture("cd /d \"" + workDir + "\" && " + sub + " 2>&1").trim()
+            } else {
+                out = process.capture("cd " + termShellQuoteSingle(workDir) + " && " + sub + " 2>&1").trim()
+            }
+        } else if ql == "pwd" || ql.contains("현재 경로") {
+            out = workDir
+        } else if ql == "ls" || ql.contains("list files") || ql.contains("파일 목록") {
+            if platformCurrentOs() == "windows" {
+                out = process.capture("dir /b \"" + workDir + "\" 2>&1").trim()
+            } else {
+                out = process.capture("ls -1 " + termShellQuoteSingle(workDir) + " 2>&1").trim()
+            }
+        } else {
+            out = "[" + this.agentModelId + "] Local agent harness (" + workDir + ") for: " + q + " — use `run <cmd>`, `list files`, `git status`, or start Ollama for chat."
+        }
+        this.appendAgentReplyLines(win, out)
+        this.agentHudTitle = "Agent (" + this.agentModelId + ")"
+        this.agentHudText = out
+        this.telemetry.pulseAgent(74, "READY")
+        this.recordSessionEvent("agent", q)
+    }
+
+    func appendAgentReplyLines(win: TermWindow, rawOut: str) -> nil {
+        clean = rawOut.replace("\r\n", "\n").replace("\r", "\n").trim()
+        if clean == "" {
+            win.agentMessages.push("agent: (no output)")
+            return
+        }
+        lines = clean.split("\n")
+        added = 0
+        for i in range(len(lines)) {
+            ln = lines[i].trim()
+            if ln == "" { continue }
+            if added >= 24 {
+                win.agentMessages.push("  ... (" + str(len(lines) - i) + " more lines)")
+                break
+            }
+            if ln.contains("[GUARDRAIL BLOCKED]") {
+                win.agentMessages.push("guardrail: " + ln)
+            } else if added == 0 && !ln.startsWith("agent:") && !ln.startsWith("guardrail:") {
+                win.agentMessages.push("agent: " + ln)
+            } else {
+                win.agentMessages.push("  " + ln)
+            }
+            added += 1
+        }
+        if added == 0 {
+            win.agentMessages.push("agent: (no output)")
+        }
+        while len(win.agentMessages) > 160 {
+            win.agentMessages.remove(0)
+        }
+    }
+
+    func pollAgentJob(win: TermWindow) -> bool {
+        if !win.agentJobActive { return false }
+        done = win.agentJobDonePath != "" && file.exists(win.agentJobDonePath)
+        timedOut = !done && (time.nowMs() - win.agentJobStartMs > 45000)
+        if !done && !timedOut { return false }
+
+        # Remove pending Thinking... placeholder if still the last entry
+        nMsg = len(win.agentMessages)
+        if nMsg > 0 && win.agentMessages[nMsg - 1].endsWith("Thinking...") {
+            win.agentMessages.remove(nMsg - 1)
+        }
+
+        raw = ""
+        if win.agentJobOutPath != "" && file.exists(win.agentJobOutPath) {
+            raw = file.readAll(win.agentJobOutPath)
+        }
+        if win.agentJobPromptPath != "" && file.exists(win.agentJobPromptPath) {
+            try { file.remove(win.agentJobPromptPath) } catch { pass }
+        }
+        if win.agentJobOutPath != "" && file.exists(win.agentJobOutPath) {
+            try { file.remove(win.agentJobOutPath) } catch { pass }
+        }
+        if win.agentJobDonePath != "" && file.exists(win.agentJobDonePath) {
+            try { file.remove(win.agentJobDonePath) } catch { pass }
+        }
+
+        win.agentJobActive = false
+        win.agentJobPromptPath = ""
+        win.agentJobOutPath = ""
+        win.agentJobDonePath = ""
+        this.agentStreaming = false
+
+        if timedOut && raw.trim() == "" {
+            msg = "Request timed out (45s). Check Ollama or API credentials."
+            win.agentMessages.push("agent: " + msg)
+            this.agentHudTitle = "Agent Timeout"
+            this.agentHudText = msg
+            this.telemetry.pulseAgent(40, "READY")
+        } else {
+            this.appendAgentReplyLines(win, raw)
+            if raw.contains("[GUARDRAIL BLOCKED]") {
+                this.agentHudTitle = "Guardrail Blocked"
+                this.agentHudText = raw.trim()
+                this.telemetry.pulseAgent(96, "GUARD")
+            } else {
+                this.agentHudTitle = "Agent (" + this.agentModelId + ")"
+                this.agentHudText = raw.trim()
+                this.telemetry.pulseAgent(74, "READY")
+            }
+        }
+        win.agentScrollOffset = 0
+        return true
     }
 
     func applyControlCommand(win: TermWindow, rawCmd: str) -> bool {

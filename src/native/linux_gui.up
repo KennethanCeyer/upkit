@@ -1511,18 +1511,30 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
         lxDrawLine(cr, 0, ay + 34, w, ay + 34, bcolA, 1.0)
         lxDrawRemixIconCentered(cr, "sparkling", 20.0, float(ay + 17), 14.0, t.textPrimary)
         lxDrawText(ctx, cr, ctx.pangoMonoBold, "Agent · " + ctx.app.agentModelId, 34, ay + 9, t.textPrimary)
-        lxFillRoundBox(cr, w - 32, ay + 6, 22, 22, 5.0, t.bgElevated)
-        lxDrawRoundBorder(cr, w - 32, ay + 6, 22, 22, 5.0, bcolA)
-        lxDrawRemixIconCentered(cr, "close", float(w - 21), float(ay + 17), 15.0, t.textPrimary)
-        bodyY = ay + 44
+        lxDrawRemixIconCentered(cr, "close", float(w - 21), float(ay + 17), 15.0, t.textSecondary)
+        inBarH = 38
+        inY = ay + ah - inBarH
+        bodyY = ay + 42
+        maxVisA = max(1, (ah - 34 - inBarH - 12) / 20)
         if len(win.agentMessages) == 0 {
             lxDrawText(ctx, cr, ctx.pangoUi, ctx.app.agentHudText, 16, bodyY, t.textSecondary)
         } else {
-            for mi in range(max(0, len(win.agentMessages) - 5), len(win.agentMessages)) {
+            for mi in range(max(0, len(win.agentMessages) - maxVisA), len(win.agentMessages)) {
                 lxDrawText(ctx, cr, ctx.pangoMono, win.agentMessages[mi], 16, bodyY, t.textPrimary)
-                bodyY += 22
+                bodyY += 20
             }
         }
+        lxFillBox(cr, 0, inY, w, inBarH, t.termBg)
+        lxDrawLine(cr, 0, inY, w, inY, bcolA, 1.0)
+        lxDrawText(ctx, cr, ctx.pangoMonoBold, "❯", 16, inY + 10, t.textPrimary)
+        if win.agentInput.buf == "" {
+            lxDrawText(ctx, cr, ctx.pangoUi, "Ask Agent or type a guarded shell request (Enter to run)...", 34, inY + 10, t.textSecondary)
+        } else {
+            lxDrawText(ctx, cr, ctx.pangoUi, win.agentInput.buf, 34, inY + 10, t.textPrimary)
+        }
+        sendColA = t.textSecondary
+        if win.agentInput.buf.trim() != "" { sendColA = t.textPrimary }
+        lxDrawRemixIconCentered(cr, "send-plane-2", float(w - 26), float(inY + 19), 16.0, sendColA)
     }
 
     # Bottom Real-Time Telemetry Status Bar
@@ -2098,6 +2110,7 @@ func lxOnButton(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         if mx >= win.winW - 122 && mx <= win.winW - 10 {
             win.agentSplitOpen = !win.agentSplitOpen
             ctx.app.agentHudOpen = win.agentSplitOpen
+            win.agentFocused = win.agentSplitOpen
             if win.agentSplitOpen && len(win.agentMessages) == 0 {
                 ctx.app.submitAgentPrompt(win, "")
             }
@@ -2106,6 +2119,33 @@ func lxOnButton(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         }
         return 1
     }
+    if win.agentSplitOpen || ctx.app.agentHudOpen {
+        ahClk = clamp(win.agentSplitHeight, 150, max(160, win.winH - shBar - 180))
+        ayClk = win.winH - shBar - ahClk
+        if my >= ayClk && my < win.winH - shBar {
+            if my <= ayClk + 34 && mx >= win.winW - 36 && mx <= win.winW - 8 {
+                win.agentSplitOpen = false
+                ctx.app.agentHudOpen = false
+                win.agentFocused = false
+                lxLayoutWindow(ctx, win)
+                lxGtkQueueDraw(widget)
+                return 1
+            }
+            inYClk = ayClk + ahClk - 38
+            if my >= inYClk && mx >= win.winW - 44 && mx <= win.winW - 6 {
+                q = win.agentInput.buf.trim()
+                win.agentInput.clear()
+                if q != "" { ctx.app.submitAgentPrompt(win, q) }
+                win.agentFocused = true
+                lxGtkQueueDraw(widget)
+                return 1
+            }
+            win.agentFocused = true
+            lxGtkQueueDraw(widget)
+            return 1
+        }
+    }
+    win.agentFocused = false
     if z == 9 { lxGtkWindowClose(win.handle); return 1 }
     if z == 7 { lxGtkWindowIconify(win.handle); return 1 }
     if z == 8 {
@@ -2399,6 +2439,23 @@ func lxOnKey(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
     if kv == 65307 && win.lightboxOpen {
         win.lightboxOpen = false
         win.lightboxPath = ""
+        lxGtkQueueDraw(widget)
+        return 1
+    }
+    if (win.agentSplitOpen || ctx.app.agentHudOpen) && win.agentFocused && !ctrl && !alt {
+        if kv == 65307 { win.agentFocused = false }
+        else if kv == 65293 || kv == 65421 {
+            q = win.agentInput.buf.trim()
+            win.agentInput.clear()
+            if q != "" { ctx.app.submitAgentPrompt(win, q) }
+        } else if kv == 65288 { win.agentInput.backspace() }
+        else if kv == 65535 { win.agentInput.delForward() }
+        else if kv == 65361 { win.agentInput.moveLeft(shift) }
+        else if kv == 65363 { win.agentInput.moveRight(shift) }
+        else {
+            uc = lxGdkKeyvalToUnicode(kv)
+            if uc >= 32 { win.agentInput.insertText(encodeUtf8Cp(uc)) }
+        }
         lxGtkQueueDraw(widget)
         return 1
     }
@@ -2818,6 +2875,9 @@ func lxOnTelemetryTimer(userData: Ptr) -> int32 {
     ctx = c.fromHandle<LxGuiCtx>(userData)
     if len(ctx.app.windows) == 0 { return 0 }
     win = ctx.app.windows[0]
+    if ctx.app.pollAgentJob(win) {
+        if !win.drawArea.isNull() { lxGtkQueueDraw(win.drawArea) }
+    }
     if ctx.app.showStatusBar {
         if ctx.app.telemetry.sampleLinux(time.nowMs()) {
             isBlocked = ctx.app.agentHudTitle.contains("Blocked")

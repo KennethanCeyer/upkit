@@ -1893,10 +1893,30 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         wDrawLine(hdc, 0, ay + 34, w, ay + 34, bcolA, 1)
         wDrawRemixIconCentered(hdc, "sparkling", 20.0, float(ay + 17), 14.0, t.textPrimary)
         wDrawTextClipped(hdc, ctx.fontUiSm, "Agent · " + ctx.app.agentModelId, 34, ay + 6, w - 80, 22, t.textPrimary, 34852)
-        wFillRoundBox(hdc, w - 32, ay + 6, 22, 22, 5, t.bgElevated)
-        wDrawRoundBorder(hdc, w - 32, ay + 6, 22, 22, 5, bcolA)
-        wDrawRemixIconCentered(hdc, "close", float(w - 21), float(ay + 17), 15.0, t.textPrimary)
-        wDrawTextClipped(hdc, ctx.fontMono, ctx.app.agentHudText, 16, ay + 42, w - 32, ah - 50, t.textPrimary, 16)
+        wDrawRemixIconCentered(hdc, "close", float(w - 21), float(ay + 17), 15.0, t.textSecondary)
+        inBarH = 38
+        inY = ay + ah - inBarH
+        bodyY = ay + 42
+        maxVisW = max(1, (ah - 34 - inBarH - 12) / 20)
+        if len(win.agentMessages) == 0 {
+            wDrawTextClipped(hdc, ctx.fontMono, ctx.app.agentHudText, 16, bodyY, w - 32, ah - 34 - inBarH - 12, t.textSecondary, 16)
+        } else {
+            for mi in range(max(0, len(win.agentMessages) - maxVisW), len(win.agentMessages)) {
+                wDrawTextClipped(hdc, ctx.fontMono, win.agentMessages[mi], 16, bodyY, w - 32, 20, t.textPrimary, 34852)
+                bodyY += 20
+            }
+        }
+        wFillBox(hdc, 0, inY, w, inBarH, t.termBg)
+        wDrawLine(hdc, 0, inY, w, inY, bcolA, 1)
+        wDrawTextClipped(hdc, ctx.fontMonoBold, "❯", 16, inY + 8, 16, 22, t.textPrimary, 34852)
+        if win.agentInput.buf == "" {
+            wDrawTextClipped(hdc, ctx.fontUi, "Ask Agent or type a guarded shell request (Enter to run)...", 34, inY + 8, w - 82, 22, t.textSecondary, 34852)
+        } else {
+            wDrawTextClipped(hdc, ctx.fontUi, win.agentInput.buf, 34, inY + 8, w - 82, 22, t.textPrimary, 34852)
+        }
+        sendColW = t.textSecondary
+        if win.agentInput.buf.trim() != "" { sendColW = t.textPrimary }
+        wDrawRemixIconCentered(hdc, "send-plane-2", float(w - 26), float(inY + 19), 16.0, sendColW)
     }
 
     # Bottom Real-Time Telemetry Status Bar
@@ -2402,6 +2422,9 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             return 0
         }
         if wp == 2 {
+            if ctx.app.pollAgentJob(win) {
+                wInvalidateRect(hwnd, c.null(), 0)
+            }
             if ctx.app.showStatusBar && wSampleTelemetry(ctx, win) {
                 sr = WinRect()
                 sr.left = 0
@@ -2802,6 +2825,7 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             if mx >= win.winW - 122 && mx <= win.winW - 10 {
                 win.agentSplitOpen = !win.agentSplitOpen
                 ctx.app.agentHudOpen = win.agentSplitOpen
+                win.agentFocused = win.agentSplitOpen
                 if win.agentSplitOpen && len(win.agentMessages) == 0 {
                     ctx.app.submitAgentPrompt(win, "")
                 }
@@ -2810,6 +2834,33 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             }
             return 0
         }
+        if win.agentSplitOpen || ctx.app.agentHudOpen {
+            ahW = clamp(win.agentSplitHeight, 150, max(160, win.winH - shW - 180))
+            ayW = win.winH - shW - ahW
+            if my >= ayW && my < win.winH - shW {
+                if my <= ayW + 34 && mx >= win.winW - 36 && mx <= win.winW - 8 {
+                    win.agentSplitOpen = false
+                    ctx.app.agentHudOpen = false
+                    win.agentFocused = false
+                    winLayoutWindow(ctx, win)
+                    wInvalidateRect(hwnd, c.null(), 0)
+                    return 0
+                }
+                inYW = ayW + ahW - 38
+                if my >= inYW && mx >= win.winW - 44 && mx <= win.winW - 6 {
+                    q = win.agentInput.buf.trim()
+                    win.agentInput.clear()
+                    if q != "" { ctx.app.submitAgentPrompt(win, q) }
+                    win.agentFocused = true
+                    wInvalidateRect(hwnd, c.null(), 0)
+                    return 0
+                }
+                win.agentFocused = true
+                wInvalidateRect(hwnd, c.null(), 0)
+                return 0
+            }
+        }
+        win.agentFocused = false
         if z >= 2000 && z < 2000 + len(win.tabs) {
             ci = z - 2000
             if ctx.app.closeTabInWindow(win, ci) {
@@ -3227,6 +3278,17 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
                 win.renameTabIdx = -1
             } else if cp == 8 { win.renameInput.backspace() }
             else if cp >= 32 { win.renameInput.insertText(encodeUtf8Cp(cp)) }
+            wInvalidateRect(hwnd, c.null(), 0)
+            return 0
+        }
+        if (win.agentSplitOpen || ctx.app.agentHudOpen) && win.agentFocused {
+            if cp == 27 { win.agentFocused = false }
+            else if cp == 8 { win.agentInput.backspace() }
+            else if cp == 13 {
+                q = win.agentInput.buf.trim()
+                win.agentInput.clear()
+                if q != "" { ctx.app.submitAgentPrompt(win, q) }
+            } else if cp >= 32 { win.agentInput.insertText(encodeUtf8Cp(cp)) }
             wInvalidateRect(hwnd, c.null(), 0)
             return 0
         }
