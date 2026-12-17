@@ -6,7 +6,9 @@ import os
 import time
 import c
 import NativePtyManager from src.native.pty_native
-import TermAppState, TermWindow, TermVt, TermCell, TermTextInput, SysTelemetry, parseProcStatCpu, parseProcMeminfoPct, parsePmsetBatt, computeTabDropIndex, parseHexColor, ansi256Color, isCombiningCp, classifyProceduralGlyph, p10kFallbackIconName, boxDrawingMask, trimImagePathToken, extractYouTubeVideoId, scanLineForImages, scanRowForImages, scanRowColors, computeRowLayout, detectCodeRefOnRow, writeRgbaPng, buildAtCompletions, guardrailCheckCmd, encodeUtf8Cp, countPasteLines, shouldStageLargePaste, decodeFileUriToPath, sanitizeDropFilename, formatShellPathForPane, copyFileBinary, termWrapDisplayLine, termShellQuoteSingle from src.native.term_state
+import TermAppState, TermWindow, TermVt, TermCell, TermTextInput, SysTelemetry, parseProcStatCpu, parseProcMeminfoPct, parsePmsetBatt, computeTabDropIndex, parseHexColor, ansi256Color, isCombiningCp, classifyProceduralGlyph, p10kFallbackIconName, boxDrawingMask, trimImagePathToken, extractYouTubeVideoId, scanLineForImages, scanRowForImages, scanRowColors, computeRowLayout, detectCodeRefOnRow, writeRgbaPng, buildAtCompletions, guardrailCheckCmd, encodeUtf8Cp, countPasteLines, shouldStageLargePaste, decodeFileUriToPath, sanitizeDropFilename, formatShellPathForPane, copyFileBinary, termWrapDisplayLine, termShellQuoteSingle, utf8PopLastChar from src.native.term_state
+import IdeDockState, ideHandleKey from src.native.ide_dock
+import buildIdeDockScene from src.native.ide_scene_render
 import hasRemixIcon, decodeRemixIcon, remixIconNames from src.native.remix_icons
 import CodePreviewCache, tokenizeCodeLine, synKeyword, synComment from src.native.syntax
 import mediaKindFromPath, inspectMediaFile, MediaPreviewCache, formatByteSize, formatDurationSec from src.native.media_preview
@@ -1082,3 +1084,122 @@ test "tab drag reorder, remix icons v4.6 alignment, and realtime telemetry statu
 
     app.shutdownAll()
 }
+
+test "Unified IME routing, target-scoped preedit, and UTF-8 safe Backspace across terminal, Agent, Search, Rename, Settings, and IDE Palette" {
+    # 1. UTF-8 safe single-codepoint deletion (Hangul 3-byte, ASCII 1-byte, Emoji 4-byte)
+    assertEq(utf8PopLastChar("안녕"), "안")
+    assertEq(utf8PopLastChar("안"), "")
+    assertEq(utf8PopLastChar(""), "")
+    assertEq(utf8PopLastChar("hi🔥"), "hi")
+
+    app = TermAppState(NativePtyManager())
+    app.addShellSpec(testDefaultShellSpec())
+    win = TermWindow(1, 1024, 640)
+    app.windows.push(win)
+    app.createTabInWindow(win, 0, 80, 24, false)
+    po = win.activePaneObj()
+    assertFalse(isNil(po))
+    p = expect(po, "pane")
+    p.vt.feed("한글 검색 테스트 line\r\n")
+
+    # 2. Default target is terminal
+    assertEq(app.imeTargetKind(win), "terminal")
+    win.imeComposing = true
+    win.imePreedit = "하"
+    assertEq(app.imePreeditFor(win, "terminal"), "하")
+    assertEq(app.imePreeditFor(win, "agent"), "")
+    assertEq(app.imePreeditFor(win, "search"), "")
+
+    # 3. Agent input receives IME commits & scoped preedit (never leaks to terminal)
+    win.agentSplitOpen = true
+    win.agentFocused = true
+    assertEq(app.imeTargetKind(win), "agent")
+    assertEq(app.imePreeditFor(win, "agent"), "하")
+    assertEq(app.imePreeditFor(win, "terminal"), "")
+    assertTrue(app.routeImeCommit(win, "현재 경로 알려줘"))
+    assertEq(win.agentInput.buf, "현재 경로 알려줘")
+    win.agentInput.backspace()
+    assertEq(win.agentInput.buf, "현재 경로 알려")
+
+    # 4. Search bar receives IME commits & triggers live search
+    win.searchOpen = true
+    assertEq(app.imeTargetKind(win), "search")
+    assertEq(app.imePreeditFor(win, "search"), "하")
+    assertTrue(app.routeImeCommit(win, "한글"))
+    assertEq(win.searchInput.buf, "한글")
+    assertTrue(len(win.searchHits) >= 1)
+    win.searchOpen = false
+
+    # 5. Tab rename receives IME commits
+    win.renameTabIdx = 0
+    assertEq(app.imeTargetKind(win), "rename")
+    assertTrue(app.routeImeCommit(win, "작업탭"))
+    assertEq(win.renameInput.buf, "작업탭")
+    win.renameTabIdx = -1
+
+    # 6. History search receives IME commits
+    win.agentFocused = false
+    win.histOpen = true
+    assertEq(app.imeTargetKind(win), "hist")
+    assertTrue(app.routeImeCommit(win, "깃"))
+    assertEq(win.histInput.buf, "깃")
+    win.histOpen = false
+
+    # 7. Settings modal numeric field accepts digits only and blocks Hangul from leaking to terminal
+    win.settingsOpen = true
+    assertEq(app.imeTargetKind(win), "none")
+    assertFalse(app.routeImeCommit(win, "안"))
+    win.settingsNumField = 1
+    assertEq(app.imeTargetKind(win), "settings_num")
+    assertFalse(app.routeImeCommit(win, "한글"))
+    assertTrue(app.routeImeCommit(win, "18"))
+    assertEq(win.settingsNumInput.buf, "18")
+    win.settingsNumField = 0
+    win.settingsOpen = false
+
+    # 8. Inline @ command, staged paste, empty commit & live PTY receive IME commits cleanly
+    assertFalse(app.routeImeCommit(win, ""))
+    p.inlineAtActive = true
+    p.inlineAtBuf = "@"
+    assertTrue(app.routeImeCommit(win, "질문"))
+    assertEq(p.inlineAtBuf, "@질문")
+    p.inlineAtActive = false
+    p.inlineAtBuf = ""
+
+    _ = p.stagePasteText("line1\nline2\nline3\nline4\nline5")
+    assertTrue(p.hasStagedPaste())
+    assertTrue(app.routeImeCommit(win, "테스트"))
+    p.stagedClear()
+
+    assertTrue(app.routeImeCommit(win, "안녕"))
+    assertTrue(p.curInput.contains("안녕"))
+
+    app.clearImeState(win)
+    assertFalse(win.imeComposing)
+    assertEq(win.imePreedit, "")
+    assertEq(app.imePreeditFor(win, "terminal"), "")
+
+    # 9. Drop confirm blocks IME target cleanly
+    win.dropConfirmOpen = true
+    assertEq(app.imeTargetKind(win), "none")
+    win.dropConfirmOpen = false
+
+    # 10. IDE Command Palette accepts Hangul/CJK UTF-8, renders preedit & UTF-8 safe BackSpace
+    ide = IdeDockState("upstudio", "dark")
+    ide.paletteOpen = true
+    assertTrue(ideHandleKey(ide, "", "한글", false))
+    assertEq(ide.paletteQuery, "한글")
+    ide.imeComposing = true
+    ide.imePreedit = "입"
+    scIme = buildIdeDockScene(ide, 1280, 760)
+    assertTrue(len(scIme.cmds) > 10)
+    ide.imeComposing = false
+    ide.imePreedit = ""
+    assertTrue(ideHandleKey(ide, "BackSpace", "", false))
+    assertEq(ide.paletteQuery, "한")
+    assertTrue(ideHandleKey(ide, "BackSpace", "", false))
+    assertEq(ide.paletteQuery, "")
+
+    app.shutdownAll()
+}
+

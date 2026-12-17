@@ -12,7 +12,7 @@ import decodeRemixIcon from native.remix_icons
 import ideGenerateSamplePng from native.ide_viewers
 import IdeDockState, IdeDockScene, ideHandleClick, ideHandleKey, ideHandleScroll, ideCreateDemoWorkspace, ideAuditDesignCompliance from native.ide_dock
 import buildIdeDockScene from native.ide_scene_render
-import GdkRect, GdkEventKey, GdkEventButton, GdkEventMotion, GdkEventScroll, lxGtkInitCheck, lxGtkEventsPending, lxGtkMainIterDo, lxGtkMain, lxGtkMainQuit, lxGtkWindowNew, lxGtkWindowSetTitle, lxGtkWindowSetDefSize, lxGtkWindowSetDecorated, lxGtkWindowIconify, lxGtkWindowMaximize, lxGtkWindowUnmaximize, lxGtkWindowIsMaximized, lxGtkWindowBeginMove, lxGtkWindowClose, lxGtkDrawingAreaNew, lxGtkContainerAdd, lxGtkSetCanFocus, lxGtkGrabFocus, lxGtkAddEvents, lxGtkQueueDraw, lxGtkDestroy, lxGtkGetWindow, lxGtkAllocW, lxGtkAllocH, lxGtkShowAll, lxGtkImNew, lxGtkImSetWin, lxGtkImFilterKey, lxGtkImFocusIn, lxGtkImFocusOut, lxGtkImSetCursor, lxGtkImGetPreedit, lxGtkImUsePreedit, lxGdkAtomIntern, lxGtkClipboardGet, lxGtkClipboardSetText, lxGtkClipboardWaitText, lxGtkClipboardWaitImage, lxGtkDragDestSet, lxGtkDragDestAddUriTargets, lxGtkDragDestAddImageTargets, lxGtkSelectionGetUris, lxGtkSelectionGetPixbuf, lxGtkDragFinish, lxGStrfreev, lxGdkKeyvalToUnicode, lxGSignalConnect, lxGObjectUnref, lxGFree, lxGTimeoutAdd, lxCairoImgSurfCreate, lxCairoCreate, lxCairoDestroy, lxCairoSurfDestroy, lxCairoSurfWritePng, lxCairoSetRgba, lxCairoRect, lxCairoFill, lxCairoSetFillRule, lxCairoStroke, lxCairoLineWidth, lxCairoLineCap, lxCairoLineJoin, lxCairoMoveTo, lxCairoLineTo, lxCairoNewPath, lxCairoClosePath, lxCairoArc, lxCairoSave, lxCairoRestore, lxCairoClip, lxCairoScale, lxCairoTranslate, lxCairoPaint, lxCairoSelectFont, lxCairoFontSize, lxCairoShowText, lxPangoCreateLayout, lxPangoShowLayout, lxPangoSetText, lxPangoSetFontDesc, lxPangoFontFromStr, lxPangoFontFree, lxPangoGetPixelSize, lxPixbufFromFile, lxPixbufWidth, lxPixbufHeight, lxPixbufRowstride, lxPixbufNChannels, lxPixbufHasAlpha, lxPixbufPixels, lxGdkCairoSetPixbuf, lxGUnixFdAdd, lxGSourceRemove, lxGIdleAdd, lxGtkWindowIsActive, lxCairoSetHex from native.linux_api
+import GdkRect, GdkEventKey, GdkEventButton, GdkEventMotion, GdkEventScroll, lxGtkInitCheck, lxGtkEventsPending, lxGtkMainIterDo, lxGtkMain, lxGtkMainQuit, lxGtkWindowNew, lxGtkWindowSetTitle, lxGtkWindowSetDefSize, lxGtkWindowSetDecorated, lxGtkWindowIconify, lxGtkWindowMaximize, lxGtkWindowUnmaximize, lxGtkWindowIsMaximized, lxGtkWindowBeginMove, lxGtkWindowClose, lxGtkDrawingAreaNew, lxGtkContainerAdd, lxGtkSetCanFocus, lxGtkGrabFocus, lxGtkAddEvents, lxGtkQueueDraw, lxGtkDestroy, lxGtkGetWindow, lxGtkAllocW, lxGtkAllocH, lxGtkShowAll, lxGtkImNew, lxGtkImSetWin, lxGtkImFilterKey, lxGtkImFocusIn, lxGtkImFocusOut, lxGtkImSetCursor, lxGtkImGetPreedit, lxGtkImUsePreedit, lxGtkImReset, lxGdkAtomIntern, lxGtkClipboardGet, lxGtkClipboardSetText, lxGtkClipboardWaitText, lxGtkClipboardWaitImage, lxGtkDragDestSet, lxGtkDragDestAddUriTargets, lxGtkDragDestAddImageTargets, lxGtkSelectionGetUris, lxGtkSelectionGetPixbuf, lxGtkDragFinish, lxGStrfreev, lxGdkKeyvalToUnicode, lxGSignalConnect, lxGObjectUnref, lxGFree, lxGTimeoutAdd, lxCairoImgSurfCreate, lxCairoCreate, lxCairoDestroy, lxCairoSurfDestroy, lxCairoSurfWritePng, lxCairoSetRgba, lxCairoRect, lxCairoFill, lxCairoSetFillRule, lxCairoStroke, lxCairoLineWidth, lxCairoLineCap, lxCairoLineJoin, lxCairoMoveTo, lxCairoLineTo, lxCairoNewPath, lxCairoClosePath, lxCairoArc, lxCairoSave, lxCairoRestore, lxCairoClip, lxCairoScale, lxCairoTranslate, lxCairoPaint, lxCairoSelectFont, lxCairoFontSize, lxCairoShowText, lxPangoCreateLayout, lxPangoShowLayout, lxPangoSetText, lxPangoSetFontDesc, lxPangoFontFromStr, lxPangoFontFree, lxPangoGetPixelSize, lxPixbufFromFile, lxPixbufWidth, lxPixbufHeight, lxPixbufRowstride, lxPixbufNChannels, lxPixbufHasAlpha, lxPixbufPixels, lxGdkCairoSetPixbuf, lxGUnixFdAdd, lxGSourceRemove, lxGIdleAdd, lxGtkWindowIsActive, lxCairoSetHex from native.linux_api
 
 class LxImgCacheEntry {
     filePath: str
@@ -1226,13 +1226,14 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
                 lxFillRoundBox(cr, hintX, hintY, hintW, hintH, 6.0, pillBg)
                 lxDrawRoundBorder(cr, hintX, hintY, hintW, hintH, 6.0, pillBorder)
                 lxDrawText(ctx, cr, ctx.pangoUiSm, hintTxt, hintX + 10, hintY + 4, pillMuted)
-            } else if isActPane && p.vt.showCursor && p.vt.scrollOffset == 0 && ctx.app.cursorBlinkOn {
-                if win.imeComposing && win.imePreedit != "" {
-                    pw = len(win.imePreedit) * cw
+            } else if isActPane && p.vt.scrollOffset == 0 {
+                termPre = ctx.app.imePreeditFor(win, "terminal")
+                if termPre != "" {
+                    pw = max(cw, lxMeasureTextWidth(ctx, cr, ctx.pangoMono, termPre))
                     lxFillBox(cr, curX, curY, pw, ch, t.bgActive)
-                    lxDrawText(ctx, cr, ctx.pangoMono, win.imePreedit, curX, curY, t.textPrimary)
-                    lxDrawLine(cr, curX, curY + ch - 1, curX + pw, curY + ch - 1, 0x60A5FA, 2.0)
-                } else {
+                    lxDrawText(ctx, cr, ctx.pangoMono, termPre, curX, curY, t.textPrimary)
+                    lxDrawLine(cr, curX, curY + ch - 1, curX + pw, curY + ch - 1, t.textPrimary, 1.0)
+                } else if p.vt.showCursor && ctx.app.cursorBlinkOn && !win.agentFocused && !win.searchOpen && !win.histOpen && win.renameTabIdx < 0 {
                     lxFillBox(cr, curX, curY + 1, 2, ch - 2, t.textPrimary)
                 }
             }
@@ -1485,13 +1486,22 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
         lxFillRoundBox(cr, sx, sy, sw, 36, 8.0, t.bgSubtle)
         lxDrawRoundBorder(cr, sx, sy, sw, 36, 8.0, bcolS)
         q = win.searchInput.buf
-        if q == "" {
+        sPre = ctx.app.imePreeditFor(win, "search")
+        if q == "" && sPre == "" {
             lxDrawText(ctx, cr, ctx.pangoUi, "Find in terminal...", sx + 12, sy + 10, t.textSecondary)
             lxDrawLine(cr, sx + 12, sy + 8, sx + 12, sy + 28, t.textPrimary, 1.0)
         } else {
-            lxDrawText(ctx, cr, ctx.pangoUi, q, sx + 12, sy + 10, t.textPrimary)
-            curOff = lxMeasureTextWidth(ctx, cr, ctx.pangoUi, q.readN(0, clamp(win.searchInput.cursor, 0, len(q))).toStr())
-            lxDrawLine(cr, sx + 12 + curOff, sy + 8, sx + 12 + curOff, sy + 28, t.textPrimary, 1.0)
+            curS = clamp(win.searchInput.cursor, 0, len(q))
+            preS = q.readN(0, curS).toStr()
+            postS = q.readN(curS, len(q) - curS).toStr()
+            sDisp = preS + sPre + postS
+            lxDrawText(ctx, cr, ctx.pangoUi, sDisp, sx + 12, sy + 10, t.textPrimary)
+            wPreS = lxMeasureTextWidth(ctx, cr, ctx.pangoUi, preS)
+            wImeS = lxMeasureTextWidth(ctx, cr, ctx.pangoUi, sPre)
+            if sPre != "" {
+                lxDrawLine(cr, sx + 12 + wPreS, sy + 27, sx + 12 + wPreS + wImeS, sy + 27, t.textPrimary, 1.0)
+            }
+            lxDrawLine(cr, sx + 12 + wPreS + wImeS, sy + 8, sx + 12 + wPreS + wImeS, sy + 28, t.textPrimary, 1.0)
         }
         lxDrawText(ctx, cr, ctx.pangoUiSm, str(len(win.searchHits)) + " hits", sx + sw - 96, sy + 11, t.textSecondary)
         lxFillRoundBox(cr, sx + sw - 32, sy + 6, 24, 24, 5.0, t.bgElevated)
@@ -1527,13 +1537,24 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
         lxFillBox(cr, 0, inY, w, inBarH, t.termBg)
         lxDrawLine(cr, 0, inY, w, inY, bcolA, 1.0)
         lxDrawText(ctx, cr, ctx.pangoMonoBold, "❯", 16, inY + 10, t.textPrimary)
-        if win.agentInput.buf == "" {
+        agPre = ctx.app.imePreeditFor(win, "agent")
+        if win.agentInput.buf == "" && agPre == "" {
             lxDrawText(ctx, cr, ctx.pangoUi, "Ask Agent or type a guarded shell request (Enter to run)...", 34, inY + 10, t.textSecondary)
+            if win.agentFocused { lxDrawLine(cr, 34, inY + 9, 34, inY + 29, t.textPrimary, 1.0) }
         } else {
-            lxDrawText(ctx, cr, ctx.pangoUi, win.agentInput.buf, 34, inY + 10, t.textPrimary)
+            curA = clamp(win.agentInput.cursor, 0, len(win.agentInput.buf))
+            preA = win.agentInput.buf.readN(0, curA).toStr()
+            postA = win.agentInput.buf.readN(curA, len(win.agentInput.buf) - curA).toStr()
+            lxDrawText(ctx, cr, ctx.pangoUi, preA + agPre + postA, 34, inY + 10, t.textPrimary)
+            wPreA = lxMeasureTextWidth(ctx, cr, ctx.pangoUi, preA)
+            wImeA = lxMeasureTextWidth(ctx, cr, ctx.pangoUi, agPre)
+            if agPre != "" {
+                lxDrawLine(cr, 34 + wPreA, inY + 28, 34 + wPreA + wImeA, inY + 28, t.textPrimary, 1.0)
+            }
+            if win.agentFocused { lxDrawLine(cr, 34 + wPreA + wImeA, inY + 9, 34 + wPreA + wImeA, inY + 29, t.textPrimary, 1.0) }
         }
         sendColA = t.textSecondary
-        if win.agentInput.buf.trim() != "" { sendColA = t.textPrimary }
+        if win.agentInput.buf.trim() != "" || agPre != "" { sendColA = t.textPrimary }
         lxDrawRemixIconCentered(cr, "send-plane-2", float(w - 26), float(inY + 19), 16.0, sendColA)
     }
 
@@ -1546,8 +1567,9 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
         lxFillBox(cr, 0, hy, w, 208, t.bgSubtle)
         lxDrawLine(cr, 0, hy, w, hy, t.bgElevated, 1.0)
         q = win.histInput.buf
-        if q == "" { lxDrawText(ctx, cr, ctx.pangoUi, "Search command history...", 16, hy + 10, t.textSecondary) }
-        else { lxDrawText(ctx, cr, ctx.pangoUi, q, 16, hy + 10, t.textPrimary) }
+        hPre = ctx.app.imePreeditFor(win, "hist")
+        if q == "" && hPre == "" { lxDrawText(ctx, cr, ctx.pangoUi, "Search command history...", 16, hy + 10, t.textSecondary) }
+        else { lxDrawText(ctx, cr, ctx.pangoUi, q + hPre, 16, hy + 10, t.textPrimary) }
         rowY = hy + 40
         shown = 0
         ql = q.toLower()
@@ -1616,7 +1638,8 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
         rx = clamp(12 + win.renameTabIdx * 170, 8, max(8, w - 220))
         lxFillBox(cr, rx, 6, 200, 28, t.bgActive)
         lxDrawRoundBorder(cr, rx, 6, 200, 28, 4.0, 0x3B82F6)
-        lxDrawText(ctx, cr, ctx.pangoUi, win.renameInput.buf + "|", rx + 8, 12, t.textPrimary)
+        renPre = ctx.app.imePreeditFor(win, "rename")
+        lxDrawText(ctx, cr, ctx.pangoUi, win.renameInput.buf + renPre + "|", rx + 8, 12, t.textPrimary)
     }
 
     # Clipboard History Picker (Alt+Shift+V)
@@ -2019,12 +2042,66 @@ func lxOnMotion(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
     return 0
 }
 
+func lxSyncImCursor(ctx: LxGuiCtx, win: TermWindow) -> nil {
+    if win.imCtx.isNull() { return }
+    kind = ctx.app.imeTargetKind(win)
+    rx = 24
+    ry = 60
+    rh = max(16, ctx.cellH)
+    if kind == "rename" {
+        rx = clamp(12 + win.renameTabIdx * 170, 8, max(8, win.winW - 220)) + 8 + min(180, len(win.renameInput.buf) * 7)
+        ry = 8
+        rh = 24
+    } else if kind == "search" {
+        sw = 380
+        sx = max(12, win.winW - sw - 16)
+        rx = sx + 12 + min(sw - 128, (win.searchInput.cursor + len(win.imePreedit)) * 7)
+        ry = 56
+        rh = 22
+    } else if kind == "agent" {
+        sh = lxStatusBarHeight(ctx.app)
+        inY = win.winH - sh - 38
+        rx = 34 + min(max(80, win.winW - 92), (win.agentInput.cursor + len(win.imePreedit)) * 7)
+        ry = inY + 8
+        rh = 22
+    } else if kind == "hist" {
+        rx = 16 + min(max(80, win.winW - 48), len(win.histInput.buf) * 7)
+        ry = win.winH - 200
+        rh = 24
+    } else {
+        po = win.activePaneObj()
+        if !isNil(po) {
+            p = expect(po, "pane")
+            rx = p.rectX + 10 + clamp(p.vt.curCol, 0, max(0, p.vt.cols - 1)) * ctx.cellW
+            ry = p.rectY + 8 + clamp(p.vt.curRow, 0, max(0, p.vt.rows - 1)) * ctx.cellH
+        }
+    }
+    rect = c.alloc(16)
+    rect.writeI32(0, rx)
+    rect.writeI32(4, ry)
+    rect.writeI32(8, 2)
+    rect.writeI32(12, rh)
+    lxGtkImSetCursor(win.imCtx, rect.ptr())
+}
+
+func lxFlushIm(ctx: LxGuiCtx, win: TermWindow) -> nil {
+    if !win.imeComposing && win.imePreedit == "" { return }
+    if win.imePreedit != "" {
+        _ = ctx.app.routeImeCommit(win, win.imePreedit)
+    }
+    if !win.imCtx.isNull() {
+        lxGtkImReset(win.imCtx)
+    }
+    ctx.app.clearImeState(win)
+}
+
 @c.callback
 func lxOnButton(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
     if userData.isNull() || evPtr.isNull() { return 0 }
     ctx = c.fromHandle<LxGuiCtx>(userData)
     if len(ctx.app.windows) == 0 { return 0 }
     win = ctx.app.windows[0]
+    lxFlushIm(ctx, win)
     ev = c.load<GdkEventButton>(evPtr)
     mx = int(ev.x)
     my = int(ev.y)
@@ -2442,6 +2519,50 @@ func lxOnKey(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         lxGtkQueueDraw(widget)
         return 1
     }
+    if !ctrl && !alt && !win.dropConfirmOpen && !win.clipHistOpen && !win.lightboxOpen && !win.imCtx.isNull() {
+        lxSyncImCursor(ctx, win)
+        if lxGtkImFilterKey(win.imCtx, evPtr) != 0 {
+            return 1
+        }
+    }
+    if win.renameTabIdx >= 0 && win.renameTabIdx < len(win.tabs) {
+        if kv == 65307 { win.renameTabIdx = -1 }
+        else if kv == 65293 {
+            nt = win.renameInput.buf.trim()
+            if nt != "" {
+                win.tabs[win.renameTabIdx].title = nt
+                win.tabs[win.renameTabIdx].customTitle = true
+            }
+            win.renameTabIdx = -1
+        } else if kv == 65288 { win.renameInput.backspace() }
+        else if kv == 65535 { win.renameInput.delForward() }
+        else if kv == 65361 { win.renameInput.moveLeft(shift) }
+        else if kv == 65363 { win.renameInput.moveRight(shift) }
+        else {
+            uc = lxGdkKeyvalToUnicode(kv)
+            if uc >= 32 { win.renameInput.insertText(encodeUtf8Cp(uc)) }
+        }
+        lxGtkQueueDraw(widget)
+        return 1
+    }
+    if win.searchOpen && !ctrl && !alt {
+        if kv == 65307 { win.searchOpen = false }
+        else if kv == 65293 || kv == 65421 {
+            if len(win.searchHits) > 0 {
+                if shift { win.searchCur = (win.searchCur + len(win.searchHits) - 1) % len(win.searchHits) }
+                else { win.searchCur = (win.searchCur + 1) % len(win.searchHits) }
+            }
+        } else if kv == 65288 { win.searchInput.backspace(); ctx.app.runSearch(win) }
+        else if kv == 65535 { win.searchInput.delForward(); ctx.app.runSearch(win) }
+        else if kv == 65361 { win.searchInput.moveLeft(shift) }
+        else if kv == 65363 { win.searchInput.moveRight(shift) }
+        else {
+            uc = lxGdkKeyvalToUnicode(kv)
+            if uc >= 32 { win.searchInput.insertText(encodeUtf8Cp(uc)); ctx.app.runSearch(win) }
+        }
+        lxGtkQueueDraw(widget)
+        return 1
+    }
     if (win.agentSplitOpen || ctx.app.agentHudOpen) && win.agentFocused && !ctrl && !alt {
         if kv == 65307 { win.agentFocused = false }
         else if kv == 65293 || kv == 65421 {
@@ -2459,19 +2580,21 @@ func lxOnKey(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         lxGtkQueueDraw(widget)
         return 1
     }
-    if win.renameTabIdx >= 0 && win.renameTabIdx < len(win.tabs) {
-        if kv == 65307 { win.renameTabIdx = -1 }
-        else if kv == 65293 {
-            nt = win.renameInput.buf.trim()
-            if nt != "" {
-                win.tabs[win.renameTabIdx].title = nt
-                win.tabs[win.renameTabIdx].customTitle = true
+    if win.histOpen && !ctrl && !alt {
+        if kv == 65307 { win.histOpen = false; lxLayoutWindow(ctx, win) }
+        else if kv == 65288 { win.histInput.backspace() }
+        else if kv == 65293 || kv == 65421 {
+            if !isNil(po) && len(ctx.app.cmdHistory) > 0 {
+                p = expect(po, "pane")
+                sel = ctx.app.cmdHistory[0]
+                if p.sid > 0 { ctx.app.pty.write(p.sid, sel) }
+                p.curInput = sel
             }
-            win.renameTabIdx = -1
-        } else if kv == 65288 { win.renameInput.backspace() }
-        else {
+            win.histOpen = false
+            lxLayoutWindow(ctx, win)
+        } else {
             uc = lxGdkKeyvalToUnicode(kv)
-            if uc >= 32 { win.renameInput.insertText(encodeUtf8Cp(uc)) }
+            if uc >= 32 { win.histInput.insertText(encodeUtf8Cp(uc)) }
         }
         lxGtkQueueDraw(widget)
         return 1
@@ -2626,9 +2749,6 @@ func lxOnKey(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         if p.sid > 0 { ctx.app.pty.write(p.sid, "\x1b" + chr(kv)) }
         return 1
     }
-    if !win.imCtx.isNull() && lxGtkImFilterKey(win.imCtx, evPtr) != 0 {
-        return 1
-    }
     if !isNil(po) {
         p = expect(po, "pane")
         if p.sid > 0 && p.hasStagedPaste() {
@@ -2692,12 +2812,53 @@ func lxOnImCommit(im: Ptr, txtPtr: Ptr, userData: Ptr) -> nil {
     if len(ctx.app.windows) == 0 { return }
     win = ctx.app.windows[0]
     s = txtPtr.readStr()
-    po = win.activePaneObj()
-    if !isNil(po) && s != "" {
-        p = expect(po, "pane")
-        if p.hasStagedPaste() { p.stagedAppendTyped(s) }
-        else if p.sid > 0 { ctx.app.pty.write(p.sid, s) }
+    if s != "" {
+        _ = ctx.app.routeImeCommit(win, s)
     }
+    win.imeComposing = false
+    win.imePreedit = ""
+    lxSyncImCursor(ctx, win)
+    if !win.drawArea.isNull() { lxGtkQueueDraw(win.drawArea) }
+}
+
+@c.callback
+func lxOnImPreeditStart(im: Ptr, userData: Ptr) -> nil {
+    if userData.isNull() { return }
+    ctx = c.fromHandle<LxGuiCtx>(userData)
+    if len(ctx.app.windows) == 0 { return }
+    win = ctx.app.windows[0]
+    win.imeComposing = true
+    lxSyncImCursor(ctx, win)
+    if !win.drawArea.isNull() { lxGtkQueueDraw(win.drawArea) }
+}
+
+@c.callback
+func lxOnImPreeditChanged(im: Ptr, userData: Ptr) -> nil {
+    if userData.isNull() || im.isNull() { return }
+    ctx = c.fromHandle<LxGuiCtx>(userData)
+    if len(ctx.app.windows) == 0 { return }
+    win = ctx.app.windows[0]
+    strOut = c.alloc(8)
+    posOut = c.alloc(8)
+    lxGtkImGetPreedit(im, strOut.ptr(), c.null(), posOut.ptr())
+    sp = strOut.readPtr(0)
+    pre = ""
+    if !sp.isNull() {
+        pre = sp.readStr()
+        lxGFree(sp)
+    }
+    win.imePreedit = pre
+    win.imeComposing = pre != ""
+    lxSyncImCursor(ctx, win)
+    if !win.drawArea.isNull() { lxGtkQueueDraw(win.drawArea) }
+}
+
+@c.callback
+func lxOnImPreeditEnd(im: Ptr, userData: Ptr) -> nil {
+    if userData.isNull() { return }
+    ctx = c.fromHandle<LxGuiCtx>(userData)
+    if len(ctx.app.windows) == 0 { return }
+    win = ctx.app.windows[0]
     win.imeComposing = false
     win.imePreedit = ""
     if !win.drawArea.isNull() { lxGtkQueueDraw(win.drawArea) }
@@ -2943,6 +3104,9 @@ func linuxRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
     lxGSignalConnect(gw, "key-press-event", c.fnPtr(lxOnKey), ud, c.null(), 0)
     lxGSignalConnect(gw, "destroy", c.fnPtr(lxOnDestroy), ud, c.null(), 0)
     lxGSignalConnect(win.imCtx, "commit", c.fnPtr(lxOnImCommit), ud, c.null(), 0)
+    lxGSignalConnect(win.imCtx, "preedit-start", c.fnPtr(lxOnImPreeditStart), ud, c.null(), 0)
+    lxGSignalConnect(win.imCtx, "preedit-changed", c.fnPtr(lxOnImPreeditChanged), ud, c.null(), 0)
+    lxGSignalConnect(win.imCtx, "preedit-end", c.fnPtr(lxOnImPreeditEnd), ud, c.null(), 0)
     lxGtkDragDestSet(da, 7, c.null(), 0, 2)
     lxGtkDragDestAddUriTargets(da)
     lxGtkDragDestAddImageTargets(da)

@@ -528,12 +528,20 @@ func ideBuildCommandPalette(sc: IdeDockScene, st: IdeDockState, t: IdeThemeToken
     sc.strokeRoundRect(float(mx), float(my), float(mw), float(mh), t.radiusMd, t.borderStrong, 1.0)
     sc.hit("palette-modal", "", mx, my, mw, mh)
 
-    # Search input header
+    # Search input header (with inline IME preedit)
     sc.icon("search", float(mx + 16), float(my + 16), 15.0, t.textPrimary)
     qDisp = st.paletteQuery
+    if st.imeComposing && st.imePreedit != "" {
+        qDisp = qDisp + st.imePreedit
+    }
     qCol = t.textPrimary
     if qDisp == "" { qDisp = "Type a command, file, or symbol..."; qCol = t.textMuted }
     sc.text(ideTruncate(qDisp, max(16, (mw - 60) / 7)), float(mx + 40), float(my + 16), float(mw - 64), qCol, "ui")
+    if st.imeComposing && st.imePreedit != "" {
+        uX = float(mx + 40 + len(st.paletteQuery) * 7)
+        uW = float(max(12, len(st.imePreedit) * 7))
+        sc.line(uX, float(my + 33), min(float(mx + mw - 16), uX + uW), float(my + 33), 1.0, t.textPrimary, 1.0)
+    }
     sc.line(float(mx), float(my + 46), float(mx + mw), float(my + 46), 1.0, t.borderSubtle, 1.0)
 
     for i in range(min(8, len(items))) {

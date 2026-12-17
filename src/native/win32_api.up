@@ -410,6 +410,9 @@ func wImmGetCompStrW(himc: Ptr, idx: uint32, buf: Ptr, len: uint32) -> int32
 @c.extern(lib = "imm32.dll", sym = "ImmSetCompositionWindow")
 func wImmSetCompWin(himc: Ptr, form: Ptr) -> int32
 
+@c.extern(lib = "imm32.dll", sym = "ImmNotifyIME")
+func wImmNotifyIme(himc: Ptr, dwAction: uint32, dwIndex: uint32, dwValue: uint32) -> int32
+
 # === gdiplus.dll (Flat C API for PNG/JPG/BMP/GIF/WebP decoding) ===
 
 @c.extern(lib = "gdiplus.dll", sym = "GdiplusStartup")

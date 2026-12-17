@@ -6,14 +6,14 @@ import file
 import path
 import time
 import winCountErrorDialogs, winCountProcsByName, winDetachConsoleIfGui from native.pty_native
-import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, computeTabDropIndex, detectCodeRefOnRow, saveClipboardRgbaToTempPng, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle from native.term_state
+import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, computeTabDropIndex, detectCodeRefOnRow, saveClipboardRgbaToTempPng, buildAtCompletions, encodeUtf8Cp, utf8PopLastChar, ytThumbFetchGen, ytReadCachedTitle from native.term_state
 import tokenizeCodeLine, syntaxColor from native.syntax
 import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo from native.media_preview
 import decodeRemixIcon from native.remix_icons
 import ideGenerateSamplePng from native.ide_viewers
 import IdeDockState, IdeDockScene, ideHandleClick, ideHandleKey, ideHandleScroll, ideCreateDemoWorkspace, ideAuditDesignCompliance from native.ide_dock
 import buildIdeDockScene from native.ide_scene_render
-import WinPoint, WinRect, WinSize, WinWndClassExW, WinMsg, WinPaintStruct, WinMargins, WinTextMetricW, WinBitmapInfoHeader, WinTrackMouseEvent, WinGdiplusStartupInput, WinCompositionForm, rgbToCref, rgbToArgb, wGetModuleHandleW, wGlobalAlloc, wGlobalLock, wGlobalUnlock, wGlobalFree, wRegisterClassExW, wCreateWindowExW, wDestroyWindow, wShowWindow, wUpdateWindow, wSetWindowPos, wGetClientRect, wGetWindowRect, wScreenToClient, wInvalidateRect, wBeginPaint, wEndPaint, wGetDC, wReleaseDC, wDefWindowProcW, wGetMessageW, wPeekMessageW, wTranslateMessage, wDispatchMessageW, wPostMessageW, wSendMessageW, wPostQuitMessage, wSetTimer, wKillTimer, wLoadCursorW, wSetCapture, wReleaseCapture, wTrackMouseEvent, wGetKeyState, wIsZoomed, wGetSystemMetrics, wSetWindowLongPtrW, wGetWindowLongPtrW, wFillRect, wDrawTextW, wOpenClipboard, wCloseClipboard, wEmptyClipboard, wGetClipboardData, wSetClipboardData, wIsClipboardFormatAvailable, wSetProcessDpiAware, wCreateCompatibleDC, wDeleteDC, wCreateCompatibleBitmap, wCreateDIBSection, wSelectObject, wDeleteObject, wGetStockObject, wCreateSolidBrush, wCreatePen, wMoveToEx, wLineTo, wRectangle, wRoundRect, wCreateRoundRectRgn, wSelectClipRgn, wSaveDC, wRestoreDC, wIntersectClipRect, wSetPolyFillMode, wPolyPolygon, wBitBlt, wStretchBlt, wSetStretchBltMode, wSetBkMode, wSetTextColor, wTextOutW, wCreateFontW, wGetTextMetricsW, wGetTextExtentPoint32W, wGetDIBits, wDwmExtendFrame, wDwmSetWinAttr, wImmGetContext, wImmReleaseContext, wImmGetCompStrW, wImmSetCompWin, wGdipStartup, wGdipBitmapFromFile, wGdipCreateHBmp, wGdipImageWidth, wGdipImageHeight, wGdipDisposeImage, wGdipCreateFromHDC, wGdipDeleteGraphics, wGdipSetSmoothingMode, wGdipCreatePen1, wGdipSetPenLineCap, wGdipDeletePen, wGdipCreateSolidFill, wGdipDeleteBrush, wGdipDrawLine, wGdipDrawRect, wGdipFillRect, wGdipDrawEllipse, wGdipFillEllipse, wShellExecuteW, wDragAcceptFiles, wDragQueryFileW, wDragFinish, wSetDCBrushColor, wSetDCPenColor, wGetDpiForWindow, wGetForegroundWindow, wIsIconic, wReadFileSync, wSleepMs, wSampleCpuTicks, wSampleMemPct, wSampleBattery from native.win32_api
+import WinPoint, WinRect, WinSize, WinWndClassExW, WinMsg, WinPaintStruct, WinMargins, WinTextMetricW, WinBitmapInfoHeader, WinTrackMouseEvent, WinGdiplusStartupInput, WinCompositionForm, rgbToCref, rgbToArgb, wGetModuleHandleW, wGlobalAlloc, wGlobalLock, wGlobalUnlock, wGlobalFree, wRegisterClassExW, wCreateWindowExW, wDestroyWindow, wShowWindow, wUpdateWindow, wSetWindowPos, wGetClientRect, wGetWindowRect, wScreenToClient, wInvalidateRect, wBeginPaint, wEndPaint, wGetDC, wReleaseDC, wDefWindowProcW, wGetMessageW, wPeekMessageW, wTranslateMessage, wDispatchMessageW, wPostMessageW, wSendMessageW, wPostQuitMessage, wSetTimer, wKillTimer, wLoadCursorW, wSetCapture, wReleaseCapture, wTrackMouseEvent, wGetKeyState, wIsZoomed, wGetSystemMetrics, wSetWindowLongPtrW, wGetWindowLongPtrW, wFillRect, wDrawTextW, wOpenClipboard, wCloseClipboard, wEmptyClipboard, wGetClipboardData, wSetClipboardData, wIsClipboardFormatAvailable, wSetProcessDpiAware, wCreateCompatibleDC, wDeleteDC, wCreateCompatibleBitmap, wCreateDIBSection, wSelectObject, wDeleteObject, wGetStockObject, wCreateSolidBrush, wCreatePen, wMoveToEx, wLineTo, wRectangle, wRoundRect, wCreateRoundRectRgn, wSelectClipRgn, wSaveDC, wRestoreDC, wIntersectClipRect, wSetPolyFillMode, wPolyPolygon, wBitBlt, wStretchBlt, wSetStretchBltMode, wSetBkMode, wSetTextColor, wTextOutW, wCreateFontW, wGetTextMetricsW, wGetTextExtentPoint32W, wGetDIBits, wDwmExtendFrame, wDwmSetWinAttr, wImmGetContext, wImmReleaseContext, wImmGetCompStrW, wImmSetCompWin, wImmNotifyIme, wGdipStartup, wGdipBitmapFromFile, wGdipCreateHBmp, wGdipImageWidth, wGdipImageHeight, wGdipDisposeImage, wGdipCreateFromHDC, wGdipDeleteGraphics, wGdipSetSmoothingMode, wGdipCreatePen1, wGdipSetPenLineCap, wGdipDeletePen, wGdipCreateSolidFill, wGdipDeleteBrush, wGdipDrawLine, wGdipDrawRect, wGdipFillRect, wGdipDrawEllipse, wGdipFillEllipse, wShellExecuteW, wDragAcceptFiles, wDragQueryFileW, wDragFinish, wSetDCBrushColor, wSetDCPenColor, wGetDpiForWindow, wGetForegroundWindow, wIsIconic, wReadFileSync, wSleepMs, wSampleCpuTicks, wSampleMemPct, wSampleBattery from native.win32_api
 
 # === GDI+ Image LRU Cache (16 slots, theme-aware alpha backdrop) ===
 
@@ -1485,13 +1485,14 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
                 wFillRoundBox(hdc, hintX, hintY, hintW, hintH, 6, pillBg)
                 wDrawRoundBorder(hdc, hintX, hintY, hintW, hintH, 6, pillBorder)
                 wDrawTextClipped(hdc, ctx.fontUiSm, hintTxt, hintX + 10, hintY, hintW - 20, hintH, pillMuted, 34852)
-            } else if isActPane && p.vt.showCursor && p.vt.scrollOffset == 0 && ctx.app.cursorBlinkOn {
-                if win.imeComposing && win.imePreedit != "" {
-                    pw = len(win.imePreedit) * cw
+            } else if isActPane && p.vt.scrollOffset == 0 {
+                termPre = ctx.app.imePreeditFor(win, "terminal")
+                if termPre != "" {
+                    pw = max(cw, len(termPre) * cw)
                     wFillBox(hdc, curX, curY, pw, ch, t.bgActive)
-                    wDrawTextClipped(hdc, ctx.fontMono, win.imePreedit, curX, curY, pw + 16, ch, t.textPrimary, 2080)
-                    wDrawLine(hdc, curX, curY + ch - 1, curX + pw, curY + ch - 1, 0x60A5FA, 2)
-                } else {
+                    wDrawTextClipped(hdc, ctx.fontMono, termPre, curX, curY, pw + 16, ch, t.textPrimary, 2080)
+                    wDrawLine(hdc, curX, curY + ch - 1, curX + pw, curY + ch - 1, t.textPrimary, 1)
+                } else if p.vt.showCursor && ctx.app.cursorBlinkOn && !win.agentFocused && !win.searchOpen && !win.histOpen && win.renameTabIdx < 0 {
                     wFillBox(hdc, curX, curY + 1, 2, ch - 2, t.textPrimary)
                 }
             }
@@ -1756,12 +1757,19 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         wFillRoundBox(hdc, sx, sy, sw, 36, 8, t.bgSubtle)
         wDrawRoundBorder(hdc, sx, sy, sw, 36, 8, bcolS)
         qtxt = win.searchInput.buf
-        if qtxt == "" {
+        sPre = ctx.app.imePreeditFor(win, "search")
+        if qtxt == "" && sPre == "" {
             wDrawTextClipped(hdc, ctx.fontUi, "Find in terminal...", sx + 12, sy + 4, sw - 120, 28, t.textSecondary, 34852)
             wDrawLine(hdc, sx + 12, sy + 8, sx + 12, sy + 28, t.textPrimary, 1)
         } else {
-            wDrawTextClipped(hdc, ctx.fontUi, qtxt, sx + 12, sy + 4, sw - 120, 28, t.textPrimary, 34852)
-            cxCur = sx + 12 + min(sw - 128, clamp(win.searchInput.cursor, 0, len(qtxt)) * 7)
+            curS = clamp(win.searchInput.cursor, 0, len(qtxt))
+            sDisp = qtxt.readN(0, curS).toStr() + sPre + qtxt.readN(curS, len(qtxt) - curS).toStr()
+            wDrawTextClipped(hdc, ctx.fontUi, sDisp, sx + 12, sy + 4, sw - 120, 28, t.textPrimary, 34852)
+            cxCur = sx + 12 + min(sw - 128, (curS + len(sPre)) * 7)
+            if sPre != "" {
+                u0 = sx + 12 + min(sw - 128, curS * 7)
+                wDrawLine(hdc, u0, sy + 27, max(u0 + 8, cxCur), sy + 27, t.textPrimary, 1)
+            }
             wDrawLine(hdc, cxCur, sy + 8, cxCur, sy + 28, t.textPrimary, 1)
         }
         cntLbl = str(len(win.searchHits)) + " hits"
@@ -1777,8 +1785,9 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         wFillBox(hdc, 0, hy, w, 208, t.bgSubtle)
         wDrawLine(hdc, 0, hy, w, hy, t.bgElevated, 1)
         q = win.histInput.buf
-        if q == "" { wDrawTextClipped(hdc, ctx.fontUi, "Search command history...", 16, hy + 8, w - 32, 26, t.textSecondary, 34852) }
-        else { wDrawTextClipped(hdc, ctx.fontUi, q, 16, hy + 8, w - 32, 26, t.textPrimary, 34852) }
+        hPre = ctx.app.imePreeditFor(win, "hist")
+        if q == "" && hPre == "" { wDrawTextClipped(hdc, ctx.fontUi, "Search command history...", 16, hy + 8, w - 32, 26, t.textSecondary, 34852) }
+        else { wDrawTextClipped(hdc, ctx.fontUi, q + hPre, 16, hy + 8, w - 32, 26, t.textPrimary, 34852) }
         rowY = hy + 40
         shown = 0
         ql = q.toLower()
@@ -1847,7 +1856,8 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         rx = clamp(12 + win.renameTabIdx * 170, 8, max(8, w - 220))
         wFillBox(hdc, rx, 6, 200, 28, t.bgActive)
         wDrawRoundBorder(hdc, rx, 6, 200, 28, 4, 0x3B82F6)
-        wDrawTextClipped(hdc, ctx.fontUi, win.renameInput.buf + "|", rx + 8, 6, 184, 28, t.textPrimary, 34852)
+        renPre = ctx.app.imePreeditFor(win, "rename")
+        wDrawTextClipped(hdc, ctx.fontUi, win.renameInput.buf + renPre + "|", rx + 8, 6, 184, 28, t.textPrimary, 34852)
     }
 
     # 8d. Clipboard History Picker (Alt+Shift+V)
@@ -1909,13 +1919,23 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
         wFillBox(hdc, 0, inY, w, inBarH, t.termBg)
         wDrawLine(hdc, 0, inY, w, inY, bcolA, 1)
         wDrawTextClipped(hdc, ctx.fontMonoBold, "❯", 16, inY + 8, 16, 22, t.textPrimary, 34852)
-        if win.agentInput.buf == "" {
+        agPre = ctx.app.imePreeditFor(win, "agent")
+        if win.agentInput.buf == "" && agPre == "" {
             wDrawTextClipped(hdc, ctx.fontUi, "Ask Agent or type a guarded shell request (Enter to run)...", 34, inY + 8, w - 82, 22, t.textSecondary, 34852)
+            if win.agentFocused { wDrawLine(hdc, 34, inY + 9, 34, inY + 29, t.textPrimary, 1) }
         } else {
-            wDrawTextClipped(hdc, ctx.fontUi, win.agentInput.buf, 34, inY + 8, w - 82, 22, t.textPrimary, 34852)
+            curA = clamp(win.agentInput.cursor, 0, len(win.agentInput.buf))
+            aDisp = win.agentInput.buf.readN(0, curA).toStr() + agPre + win.agentInput.buf.readN(curA, len(win.agentInput.buf) - curA).toStr()
+            wDrawTextClipped(hdc, ctx.fontUi, aDisp, 34, inY + 8, w - 82, 22, t.textPrimary, 34852)
+            cxA = 34 + min(w - 92, (curA + len(agPre)) * 7)
+            if agPre != "" {
+                u0 = 34 + min(w - 92, curA * 7)
+                wDrawLine(hdc, u0, inY + 28, max(u0 + 8, cxA), inY + 28, t.textPrimary, 1)
+            }
+            if win.agentFocused { wDrawLine(hdc, cxA, inY + 9, cxA, inY + 29, t.textPrimary, 1) }
         }
         sendColW = t.textSecondary
-        if win.agentInput.buf.trim() != "" { sendColW = t.textPrimary }
+        if win.agentInput.buf.trim() != "" || agPre != "" { sendColW = t.textPrimary }
         wDrawRemixIconCentered(hdc, "send-plane-2", float(w - 26), float(inY + 19), 16.0, sendColW)
     }
 
@@ -2235,6 +2255,64 @@ func winEnsureSuspendTimer(ctx: WinGuiCtx, hwnd: Ptr) -> nil {
     if len(ctx.app.suspended) > 0 && !hwnd.isNull() {
         wSetTimer(hwnd, 4, 250, c.null())
     }
+}
+
+func winSyncImeWindow(ctx: WinGuiCtx, win: TermWindow, hwnd: Ptr) -> nil {
+    if hwnd.isNull() { return }
+    himc = wImmGetContext(hwnd)
+    if himc.isNull() { return }
+    kind = ctx.app.imeTargetKind(win)
+    px = 24
+    py = 60
+    if kind == "rename" {
+        rx = clamp(12 + win.renameTabIdx * 170, 8, max(8, win.winW - 220))
+        px = rx + 8 + min(180, len(win.renameInput.buf) * 7)
+        py = 34
+    } else if kind == "search" {
+        sw = 380
+        sx = max(12, win.winW - sw - 16)
+        px = sx + 12 + min(sw - 128, (win.searchInput.cursor + len(win.imePreedit)) * 7)
+        py = 76
+    } else if kind == "agent" {
+        sh = wStatusBarHeight(ctx.app)
+        inY = win.winH - sh - 38
+        px = 34 + min(max(80, win.winW - 92), (win.agentInput.cursor + len(win.imePreedit)) * 7)
+        py = inY + 28
+    } else if kind == "hist" {
+        px = 16 + min(max(80, win.winW - 48), len(win.histInput.buf) * 7)
+        py = win.winH - 176
+    } else {
+        po = win.activePaneObj()
+        if !isNil(po) {
+            p = expect(po, "pane")
+            px = p.rectX + 10 + clamp(p.vt.curCol, 0, max(0, p.vt.cols - 1)) * ctx.cellW
+            py = p.rectY + 8 + clamp(p.vt.curRow, 0, max(0, p.vt.rows - 1)) * ctx.cellH + ctx.cellH
+        }
+    }
+    cf = c.alloc(32)
+    # CFS_POINT = 2
+    cf.writeU32(0, 2)
+    cf.writeI32(4, px)
+    cf.writeI32(8, py)
+    _ = wImmSetCompWin(himc, cf.ptr())
+    _ = wImmReleaseContext(hwnd, himc)
+}
+
+func winFlushIme(ctx: WinGuiCtx, win: TermWindow, hwnd: Ptr) -> nil {
+    if !win.imeComposing && win.imePreedit == "" { return }
+    if !hwnd.isNull() {
+        himc = wImmGetContext(hwnd)
+        if !himc.isNull() {
+            # NI_COMPOSITIONSTR = 21, CPS_COMPLETE = 1
+            _ = wImmNotifyIme(himc, 21, 1, 0)
+            _ = wImmReleaseContext(hwnd, himc)
+        }
+    }
+    if win.imePreedit != "" {
+        _ = ctx.app.routeImeCommit(win, win.imePreedit)
+    }
+    ctx.app.clearImeState(win)
+    if !hwnd.isNull() { wInvalidateRect(hwnd, c.null(), 0) }
 }
 
 @c.callback
@@ -2708,6 +2786,7 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
 
     # WM_LBUTTONDOWN = 513
     if msg == 513 {
+        winFlushIme(ctx, win, hwnd)
         mx = lp & 65535
         my = (lp >> 16) & 65535
         if win.lightboxOpen {
@@ -3340,7 +3419,7 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
                         p.inlineAtActive = false
                         p.inlineAtBuf = ""
                     } else {
-                        p.inlineAtBuf = p.inlineAtBuf.readN(0, len(p.inlineAtBuf) - 1).toStr()
+                        p.inlineAtBuf = utf8PopLastChar(p.inlineAtBuf)
                     }
                 } else if cp >= 32 {
                     p.inlineAtBuf = p.inlineAtBuf + encodeUtf8Cp(cp)
@@ -3375,7 +3454,7 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
                     p.curInput = ""
                     ctx.app.pty.write(p.sid, "\r")
                 } else if cp == 8 {
-                    if len(p.curInput) > 0 { p.curInput = p.curInput.readN(0, len(p.curInput) - 1).toStr() }
+                    if len(p.curInput) > 0 { p.curInput = utf8PopLastChar(p.curInput) }
                     ctx.app.pty.write(p.sid, "\x7f")
                 } else if cp >= 1 {
                     s = encodeUtf8Cp(cp)
@@ -3391,6 +3470,7 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
     if msg == 269 {
         win.imeComposing = true
         win.imePreedit = ""
+        winSyncImeWindow(ctx, win, hwnd)
         return 0
     }
     if msg == 271 {
@@ -3402,9 +3482,12 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
                 if sz > 0 && sz < 512 {
                     buf = c.alloc(sz + 4)
                     wImmGetCompStrW(himc, 8, buf.ptr(), sz)
+                    win.imeComposing = true
                     win.imePreedit = buf.readUtf16()
-                    wInvalidateRect(hwnd, c.null(), 0)
+                } else {
+                    win.imePreedit = ""
                 }
+                wInvalidateRect(hwnd, c.null(), 0)
             }
             # GCS_RESULTSTR = 0x800 = 2048
             if (lp & 2048) != 0 {
@@ -3413,16 +3496,15 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
                     buf = c.alloc(sz + 4)
                     wImmGetCompStrW(himc, 2048, buf.ptr(), sz)
                     res = buf.readUtf16()
-                    po = win.activePaneObj()
-                    if !isNil(po) && res != "" {
-                        p = expect(po, "pane")
-                        if p.hasStagedPaste() { p.stagedAppendTyped(res); wInvalidateRect(hwnd, c.null(), 0) }
-                        else if p.sid > 0 { ctx.app.pty.write(p.sid, res) }
+                    if res != "" {
+                        _ = ctx.app.routeImeCommit(win, res)
                     }
                     win.imePreedit = ""
+                    wInvalidateRect(hwnd, c.null(), 0)
                 }
             }
             wImmReleaseContext(hwnd, himc)
+            winSyncImeWindow(ctx, win, hwnd)
         }
         return 0
     }
@@ -3961,6 +4043,57 @@ func winIdeWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             wInvalidateRect(hwnd, c.null(), 0)
             return 0
         }
+    }
+    if msg == 258 {
+        cp = wp & 65535
+        if cp >= 32 && ctx.state.paletteOpen {
+            if ideHandleKey(ctx.state, "", encodeUtf8Cp(cp), false) {
+                wInvalidateRect(hwnd, c.null(), 0)
+            }
+            return 0
+        }
+    }
+    if msg == 269 {
+        ctx.state.imeComposing = true
+        ctx.state.imePreedit = ""
+        return 0
+    }
+    if msg == 271 {
+        himc = wImmGetContext(hwnd)
+        if !himc.isNull() {
+            if (lp & 8) != 0 {
+                sz = wImmGetCompStrW(himc, 8, c.null(), 0)
+                if sz > 0 && sz < 512 {
+                    buf = c.alloc(sz + 4)
+                    wImmGetCompStrW(himc, 8, buf.ptr(), sz)
+                    ctx.state.imeComposing = true
+                    ctx.state.imePreedit = buf.readUtf16()
+                } else {
+                    ctx.state.imePreedit = ""
+                }
+                wInvalidateRect(hwnd, c.null(), 0)
+            }
+            if (lp & 2048) != 0 {
+                sz = wImmGetCompStrW(himc, 2048, c.null(), 0)
+                if sz > 0 && sz < 512 {
+                    buf = c.alloc(sz + 4)
+                    wImmGetCompStrW(himc, 2048, buf.ptr(), sz)
+                    res = buf.readUtf16()
+                    if res != "" && ideHandleKey(ctx.state, "", res, false) {
+                        wInvalidateRect(hwnd, c.null(), 0)
+                    }
+                    ctx.state.imePreedit = ""
+                }
+            }
+            wImmReleaseContext(hwnd, himc)
+        }
+        return 0
+    }
+    if msg == 270 {
+        ctx.state.imeComposing = false
+        ctx.state.imePreedit = ""
+        wInvalidateRect(hwnd, c.null(), 0)
+        return 0
     }
     if msg == 2 {
         wPostQuitMessage(0)

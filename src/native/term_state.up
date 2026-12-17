@@ -5339,4 +5339,104 @@ class TermAppState {
         }
         return joined
     }
+
+    func imeTargetKind(win: TermWindow) -> str {
+        if win.dropConfirmOpen || win.clipHistOpen || win.lightboxOpen { return "none" }
+        if win.renameTabIdx >= 0 && win.renameTabIdx < len(win.tabs) { return "rename" }
+        if win.settingsOpen {
+            if win.settingsNumField > 0 { return "settings_num" }
+            return "none"
+        }
+        if win.searchOpen { return "search" }
+        if (win.agentSplitOpen || this.agentHudOpen) && win.agentFocused { return "agent" }
+        if win.histOpen { return "hist" }
+        return "terminal"
+    }
+
+    func imePreeditFor(win: TermWindow, target: str) -> str {
+        if !win.imeComposing || win.imePreedit == "" { return "" }
+        if this.imeTargetKind(win) != target { return "" }
+        return win.imePreedit
+    }
+
+    func clearImeState(win: TermWindow) -> nil {
+        win.imeComposing = false
+        win.imePreedit = ""
+    }
+
+    func routeImeCommit(win: TermWindow, text: str) -> bool {
+        if text == "" { return false }
+        kind = this.imeTargetKind(win)
+        if kind == "none" { return false }
+        if kind == "rename" {
+            win.renameInput.insertText(text)
+            win.paintPending = true
+            return true
+        }
+        if kind == "settings_num" {
+            # Accept ASCII digits only inside numeric preference inputs; never leak text to terminal
+            sb = StrBuf()
+            for i in range(len(text)) {
+                b = text.byteAt(i)
+                if b >= 48 && b <= 57 { sb.appendByte(byte(b)) }
+            }
+            digits = sb.str()
+            if digits != "" && len(win.settingsNumInput.buf) + len(digits) <= 6 {
+                win.settingsNumInput.insertText(digits)
+                win.paintPending = true
+                return true
+            }
+            return false
+        }
+        if kind == "search" {
+            win.searchInput.insertText(text)
+            this.runSearch(win)
+            win.paintPending = true
+            return true
+        }
+        if kind == "agent" {
+            win.agentInput.insertText(text)
+            win.paintPending = true
+            return true
+        }
+        if kind == "hist" {
+            win.histInput.insertText(text)
+            win.paintPending = true
+            return true
+        }
+        po = win.activePaneObj()
+        if isNil(po) { return false }
+        p = expect(po, "pane")
+        if p.inlineAtActive {
+            p.inlineAtBuf = p.inlineAtBuf + text
+            win.paintPending = true
+            return true
+        }
+        if p.hasStagedPaste() {
+            p.stagedAppendTyped(text)
+            win.paintPending = true
+            return true
+        }
+        this.ensurePanePty(p)
+        if p.sid > 0 {
+            p.vt.scrollOffset = 0
+            p.curInput = p.curInput + text
+            this.pty.write(p.sid, text)
+            p.clearSelection()
+            win.paintPending = true
+            return true
+        }
+        return false
+    }
 }
+
+func utf8PopLastChar(s: str) -> str {
+    n = len(s)
+    if n <= 0 { return "" }
+    i = n - 1
+    while i > 0 && (s.byteAt(i) & 192) == 128 {
+        i -= 1
+    }
+    return s.readN(0, i).toStr()
+}
+

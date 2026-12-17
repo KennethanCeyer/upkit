@@ -5,12 +5,12 @@ import os
 import file
 import path
 import time
-import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, ColorSwatch, RowLayout, classifyProceduralGlyph, p10kFallbackIconName, boxDrawingMask, colFromPixelX, computeTabDropIndex, writeRgbaPng, decodeFileUriToPath, termWrapDisplayLine from native.term_state
+import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, ColorSwatch, RowLayout, classifyProceduralGlyph, p10kFallbackIconName, boxDrawingMask, colFromPixelX, computeTabDropIndex, writeRgbaPng, decodeFileUriToPath, termWrapDisplayLine, utf8PopLastChar from native.term_state
 import decodeRemixIcon from native.remix_icons
 import ideGenerateSamplePng from native.ide_viewers
 import IdeDockState, IdeDockScene, ideHandleClick, ideHandleKey, ideHandleScroll, ideCreateDemoWorkspace, ideAuditDesignCompliance from native.ide_dock
 import buildIdeDockScene from native.ide_scene_render
-import macLoadFrameworks, macCls, macSel, macNsStr, macStrFromNs, macCfStr, macResolveCtAttrKey, macResolveCfCallbacks, macInvokeWindowInit, macInvokeGetRect, macInvokeGetPoint, macInvokeGetF64, macMsgPtr0, macMsgPtr1, macMsgPtr2, macMsgPtrNextEvent, macMsgVoid0, macMsgVoid1, macMsgVoidBool, macMsgVoidI64, macMsgVoidU64, macMsgVoidF64, macMsgBool0, macMsgU64, macMsgU16, macCfRelease, macCfDictCreateMutable, macCfDictSetValue, macCfAttrStrCreate, macCgColorSpaceRgb, macCgColorSpaceRelease, macCgColorCreate, macCgColorRelease, macCgBitmapCreate, macCgBitmapCreateImage, macCgImageRelease, macCgContextRelease, macCgSave, macCgRestore, macCgScale, macCgSetLineWidth, macCgBeginPath, macCgMoveTo, macCgLineTo, macCgAddArc, macCgClosePath, macCgFillPath, macCgEoFillPath, macCgFlush, macCgStrokePath, macCgClip, macCgSetTextPos, macCgSetAntialias, macCgSetAllowsFontSmooth, macCgSetShouldSmoothFonts, macCtFontCreate, macCtFontCreateForStr, macCtTryFontExact, macCtFontHasCodepoint, macCtLineCreate, macCtLineDraw, macCtLineBounds, macSetHexFill, macSetHexStroke, macPathRectTopDown, macFillRectTd, macStrokeRectTd, macFillRoundRectTd, macStrokeRoundRectTd, macClipboardGet, macClipboardGetFileUrl, macClipboardSet, MacBitmapImage, macLoadBitmapImage, macSampleCpuTicks, macSampleMemPct from native.macos_api
+import macLoadFrameworks, macCls, macSel, macNsStr, macStrFromNs, macCfStr, macResolveCtAttrKey, macResolveCfCallbacks, macInvokeWindowInit, macInvokeGetRect, macInvokeGetPoint, macInvokeGetF64, macMsgPtr0, macMsgPtr1, macMsgPtr2, macMsgPtrNextEvent, macMsgVoid0, macMsgVoid1, macMsgVoidBool, macMsgVoidI64, macMsgVoidU64, macMsgVoidF64, macMsgBool0, macMsgU64, macMsgU16, macCfRelease, macCfDictCreateMutable, macCfDictSetValue, macCfAttrStrCreate, macCgColorSpaceRgb, macCgColorSpaceRelease, macCgColorCreate, macCgColorRelease, macCgBitmapCreate, macCgBitmapCreateImage, macCgImageRelease, macCgContextRelease, macCgSave, macCgRestore, macCgScale, macCgSetLineWidth, macCgBeginPath, macCgMoveTo, macCgLineTo, macCgAddArc, macCgClosePath, macCgFillPath, macCgEoFillPath, macCgFlush, macCgStrokePath, macCgClip, macCgSetTextPos, macCgSetAntialias, macCgSetAllowsFontSmooth, macCgSetShouldSmoothFonts, macCtFontCreate, macCtFontCreateForStr, macCtTryFontExact, macCtFontHasCodepoint, macCtLineCreate, macCtLineDraw, macCtLineBounds, macSetHexFill, macSetHexStroke, macPathRectTopDown, macFillRectTd, macStrokeRectTd, macFillRoundRectTd, macStrokeRoundRectTd, macClipboardGet, macClipboardGetFileUrl, macClipboardSet, MacBitmapImage, macLoadBitmapImage, MacImeHost, MacImeResult, macSampleCpuTicks, macSampleMemPct from native.macos_api
 
 class MacGuiCtx {
     app: TermAppState
@@ -1127,21 +1127,42 @@ func macDrawSearchBar(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, t: Te
     # Search Remix Icon (optically centered)
     macDrawRemixIconCentered(cg, fh, "search", float(sx + 17), float(sy + 18), 14.0, t.textSecondary)
 
-    # Input box area with visible pixel-accurate 1px cursor
+    # Input box area with visible pixel-accurate 1px cursor & inline IME preedit
     inX = sx + 30
     inW = sw - 166
     qBuf = win.searchInput.buf
-    if qBuf == "" {
+    preedit = ctx.app.imePreeditFor(win, "search")
+    if qBuf == "" && preedit == "" {
         macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, "Find in terminal...", float(inX), float(sy + 12), ctx.uiSmAscent, t.textSecondary)
         macDrawLineTd(cg, fh, float(inX), float(sy + 9), float(inX), float(sy + 27), t.textPrimary, 1.0)
     } else {
         macCgSave(cg)
         macPathRectTopDown(cg, fh, float(inX), float(sy + 4), float(inW), 28.0)
         macCgClip(cg)
-        macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, qBuf, float(inX), float(sy + 12), ctx.uiSmAscent, t.textPrimary)
         curPos = clamp(win.searchInput.cursor, 0, len(qBuf))
         pre = qBuf.readN(0, curPos).toStr()
-        cxCur = float(inX) + macMeasureTextWidth(ctx, ctx.fontUiSm, pre)
+        post = qBuf.readN(curPos, len(qBuf) - curPos).toStr()
+        wPre = macMeasureTextWidth(ctx, ctx.fontUiSm, pre)
+        wIme = macMeasureTextWidth(ctx, ctx.fontUiSm, preedit)
+        scrollX = 0.0
+        if wPre + wIme > float(inW - 8) {
+            scrollX = (wPre + wIme) - float(inW - 8)
+        }
+        baseX = float(inX) - scrollX
+        if pre != "" {
+            macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, pre, baseX, float(sy + 12), ctx.uiSmAscent, t.textPrimary)
+        }
+        if preedit != "" {
+            imeX = baseX + wPre
+            macSetHexFill(cg, t.bgElevated, 0.9)
+            macFillRoundRectTd(cg, fh, imeX - 1.0, float(sy + 8), wIme + 2.0, 20.0, 3.0)
+            macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, preedit, imeX, float(sy + 12), ctx.uiSmAscent, t.textPrimary)
+            macDrawLineTd(cg, fh, imeX, float(sy + 26), imeX + wIme, float(sy + 26), t.textPrimary, 1.0)
+        }
+        if post != "" {
+            macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, post, baseX + wPre + wIme, float(sy + 12), ctx.uiSmAscent, t.textPrimary)
+        }
+        cxCur = baseX + wPre + wIme
         macDrawLineTd(cg, fh, cxCur, float(sy + 9), cxCur, float(sy + 27), t.textPrimary, 1.0)
         macCgRestore(cg)
     }
@@ -1258,32 +1279,53 @@ func macDrawAgentSplit(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, t: T
     macDrawTextTd(ctx, cg, fh, ctx.fontMonoBold, "❯", 16.0, float(inY + 10), ctx.monoAscent, t.textPrimary)
 
     aBuf = win.agentInput.buf
+    agPreedit = ctx.app.imePreeditFor(win, "agent")
     inTextX = 34.0
     inMaxW = float(max(80, w - 82))
     macCgSave(cg)
     macPathRectTopDown(cg, fh, inTextX - 2.0, float(inY + 2), inMaxW, float(inBarH - 4))
     macCgClip(cg)
-    if aBuf == "" {
+    if aBuf == "" && agPreedit == "" {
         macDrawTextTd(ctx, cg, fh, ctx.fontUi, "Ask Agent or type a guarded shell request (Enter to run)...", inTextX, float(inY + 12), ctx.uiAscent, t.textSecondary)
         if win.agentFocused {
             macDrawLineTd(cg, fh, inTextX, float(inY + 9), inTextX, float(inY + 29), t.textPrimary, 1.0)
         }
     } else {
-        if win.agentFocused && win.agentInput.hasSelection() {
+        curPos = clamp(win.agentInput.cursor, 0, len(aBuf))
+        pre = aBuf.readN(0, curPos).toStr()
+        post = aBuf.readN(curPos, len(aBuf) - curPos).toStr()
+        wPre = macMeasureTextWidth(ctx, ctx.fontUi, pre)
+        wIme = macMeasureTextWidth(ctx, ctx.fontUi, agPreedit)
+        scrollX = 0.0
+        if wPre + wIme > inMaxW - 10.0 {
+            scrollX = (wPre + wIme) - (inMaxW - 10.0)
+        }
+        baseX = inTextX - scrollX
+        if win.agentFocused && win.agentInput.hasSelection() && agPreedit == "" {
             s0 = min(win.agentInput.cursor, win.agentInput.selAnchor)
             s1 = max(win.agentInput.cursor, win.agentInput.selAnchor)
             preSel = aBuf.readN(0, s0).toStr()
             selTxt = aBuf.readN(s0, s1 - s0).toStr()
-            sx0 = inTextX + macMeasureTextWidth(ctx, ctx.fontUi, preSel)
+            sx0 = baseX + macMeasureTextWidth(ctx, ctx.fontUi, preSel)
             sw0 = max(4.0, macMeasureTextWidth(ctx, ctx.fontUi, selTxt))
             macSetHexFill(cg, t.bgActive, 0.85)
             macFillRoundRectTd(cg, fh, sx0, float(inY + 8), sw0, 22.0, 3.0)
         }
-        macDrawTextTd(ctx, cg, fh, ctx.fontUi, aBuf, inTextX, float(inY + 12), ctx.uiAscent, t.textPrimary)
+        if pre != "" {
+            macDrawTextTd(ctx, cg, fh, ctx.fontUi, pre, baseX, float(inY + 12), ctx.uiAscent, t.textPrimary)
+        }
+        if agPreedit != "" {
+            imeX = baseX + wPre
+            macSetHexFill(cg, t.bgElevated, 0.95)
+            macFillRoundRectTd(cg, fh, imeX - 1.0, float(inY + 8), wIme + 2.0, 22.0, 3.0)
+            macDrawTextTd(ctx, cg, fh, ctx.fontUi, agPreedit, imeX, float(inY + 12), ctx.uiAscent, t.textPrimary)
+            macDrawLineTd(cg, fh, imeX, float(inY + 28), imeX + wIme, float(inY + 28), t.textPrimary, 1.0)
+        }
+        if post != "" {
+            macDrawTextTd(ctx, cg, fh, ctx.fontUi, post, baseX + wPre + wIme, float(inY + 12), ctx.uiAscent, t.textPrimary)
+        }
         if win.agentFocused {
-            curPos = clamp(win.agentInput.cursor, 0, len(aBuf))
-            pre = aBuf.readN(0, curPos).toStr()
-            cxCur = inTextX + macMeasureTextWidth(ctx, ctx.fontUi, pre)
+            cxCur = baseX + wPre + wIme
             macDrawLineTd(cg, fh, cxCur, float(inY + 9), cxCur, float(inY + 29), t.textPrimary, 1.0)
         }
     }
@@ -1291,7 +1333,7 @@ func macDrawAgentSplit(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, t: T
 
     # Modern frameless icon-only Send action (zero button box/border, Remix Icon v4.6 send-plane-2)
     sendCol = t.textSecondary
-    if aBuf.trim() != "" || win.hoverZone == 51 {
+    if aBuf.trim() != "" || agPreedit != "" || win.hoverZone == 51 {
         sendCol = t.textPrimary
     }
     macDrawRemixIconCentered(cg, fh, "send-plane-2", float(w - 26), float(inY + 19), 16.0, sendCol)
@@ -1944,20 +1986,31 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
                 macSetHexFill(cg, pillBg, 1.0)
                 macFillRoundRectTd(cg, fh, float(hintX), float(hintY), float(hintW), float(hintH), 6.0)
                 macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, hintTxt, float(hintX + 10), float(hintY + 5), ctx.uiSmAscent, pillMuted)
-            } else if isActivePane && !win.agentFocused && !win.searchOpen && !win.settingsOpen && p.vt.showCursor && p.vt.scrollOffset == 0 {
+            } else if isActivePane && !win.agentFocused && !win.searchOpen && !win.settingsOpen && p.vt.scrollOffset == 0 {
                 curR = clamp(p.vt.curRow, 0, p.vt.rows - 1)
                 curC = clamp(p.vt.curCol, 0, p.vt.cols - 1)
                 curX = ox + curC * cw
                 curY = oy + curR * ch
-                if ctx.app.cursorStyle == 1 {
-                    macSetHexFill(cg, t.termFg, 0.45)
-                    macFillRectTd(cg, fh, float(curX), float(curY + 1), float(cw), float(ch - 2))
-                } else if ctx.app.cursorStyle == 2 {
+                termPreedit = ctx.app.imePreeditFor(win, "terminal")
+                if termPreedit != "" {
+                    pw = max(float(cw), macMeasureTextWidth(ctx, ctx.fontMono, termPreedit))
+                    macSetHexFill(cg, t.bgElevated, 0.96)
+                    macFillRoundRectTd(cg, fh, float(curX) - 1.0, float(curY), pw + 2.0, float(ch), 3.0)
+                    macDrawTextTd(ctx, cg, fh, ctx.fontMono, termPreedit, float(curX), float(curY), ctx.monoAscent, t.textPrimary)
+                    macDrawLineTd(cg, fh, float(curX), float(curY + ch - 2), float(curX) + pw, float(curY + ch - 2), t.textPrimary, 1.0)
                     macSetHexFill(cg, t.termFg, 0.85)
-                    macFillRectTd(cg, fh, float(curX), float(curY + ch - 2), float(cw), 1.0)
-                } else {
-                    macSetHexFill(cg, t.termFg, 0.85)
-                    macFillRectTd(cg, fh, float(curX), float(curY + 1), 1.0, float(ch - 2))
+                    macFillRectTd(cg, fh, float(curX) + pw + 1.0, float(curY + 1), 1.0, float(ch - 2))
+                } else if p.vt.showCursor {
+                    if ctx.app.cursorStyle == 1 {
+                        macSetHexFill(cg, t.termFg, 0.45)
+                        macFillRectTd(cg, fh, float(curX), float(curY + 1), float(cw), float(ch - 2))
+                    } else if ctx.app.cursorStyle == 2 {
+                        macSetHexFill(cg, t.termFg, 0.85)
+                        macFillRectTd(cg, fh, float(curX), float(curY + ch - 2), float(cw), 1.0)
+                    } else {
+                        macSetHexFill(cg, t.termFg, 0.85)
+                        macFillRectTd(cg, fh, float(curX), float(curY + 1), 1.0, float(ch - 2))
+                    }
                 }
             }
 
@@ -2061,7 +2114,72 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
     macCgRestore(cg)
 }
 
-func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
+func macActiveImeCaretRect(ctx: MacGuiCtx, win: TermWindow) -> List<float> {
+    kind = ctx.app.imeTargetKind(win)
+    if kind == "search" {
+        sw = min(384, max(260, win.winW - 32))
+        sx = max(12, win.winW - sw - 16)
+        inX = float(sx + 30)
+        qBuf = win.searchInput.buf
+        curPos = clamp(win.searchInput.cursor, 0, len(qBuf))
+        pre = qBuf.readN(0, curPos).toStr()
+        cx = inX + macMeasureTextWidth(ctx, ctx.fontUiSm, pre) + macMeasureTextWidth(ctx, ctx.fontUiSm, win.imePreedit)
+        return [min(cx, float(sx + sw - 140)), 56.0, 20.0]
+    }
+    if kind == "agent" {
+        sh = macStatusBarHeight(ctx.app)
+        ah = macActiveAgentHeight(win, ctx.app)
+        inY = win.winH - sh - 38
+        if ah <= 0 { inY = win.winH - 42 }
+        aBuf = win.agentInput.buf
+        curPos = clamp(win.agentInput.cursor, 0, len(aBuf))
+        pre = aBuf.readN(0, curPos).toStr()
+        cx = 34.0 + macMeasureTextWidth(ctx, ctx.fontUi, pre) + macMeasureTextWidth(ctx, ctx.fontUi, win.imePreedit)
+        return [min(cx, float(max(60, win.winW - 56))), float(inY + 8), 22.0]
+    }
+    if kind == "settings_num" {
+        sb = macSettingsBounds(win)
+        return [float(sb[0] + sb[2] - 96), float(sb[1] + 180), 24.0]
+    }
+    po = win.activePaneObj()
+    if !isNil(po) {
+        p = expect(po, "pane")
+        pad = clamp(ctx.app.paddingPx, 4, 28)
+        curR = clamp(p.vt.curRow, 0, max(0, p.vt.rows - 1))
+        curC = clamp(p.vt.curCol, 0, max(0, p.vt.cols - 1))
+        cx = float(p.rectX + pad + curC * ctx.cellW) + macMeasureTextWidth(ctx, ctx.fontMono, win.imePreedit)
+        cy = float(p.rectY + 8 + curR * ctx.cellH)
+        return [cx, cy, float(ctx.cellH)]
+    }
+    return [24.0, 60.0, 20.0]
+}
+
+func macSyncImeCaret(ime: MacImeHost, ctx: MacGuiCtx, win: TermWindow) -> nil {
+    if !ime.isAttached() { return }
+    r = macActiveImeCaretRect(ctx, win)
+    ime.setCaretRect(r[0], r[1], r[2], float(win.winH))
+}
+
+func macFlushIme(ime: MacImeHost, ctx: MacGuiCtx, win: TermWindow) -> nil {
+    if !ime.isAttached() {
+        if win.imeComposing || win.imePreedit != "" {
+            ctx.app.clearImeState(win)
+            win.paintPending = true
+        }
+        return
+    }
+    wasComp = win.imeComposing || win.imePreedit != ""
+    flushed = ime.flush()
+    ctx.app.clearImeState(win)
+    if flushed != "" {
+        _ = ctx.app.routeImeCommit(win, flushed)
+        win.paintPending = true
+    } else if wasComp {
+        win.paintPending = true
+    }
+}
+
+func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr, allowRawChars: bool) -> bool {
     # Returns true if app should quit
     mods = macMsgU64(ev, macSel("modifierFlags"))
     keyCode = macMsgU16(ev, macSel("keyCode"))
@@ -2352,7 +2470,7 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
                 win.paintPending = true
                 return false
             }
-            if chars != "" && len(chars) == 1 {
+            if allowRawChars && chars != "" && len(chars) == 1 {
                 cb = chars.byteAt(0)
                 if cb >= 48 && cb <= 57 && len(win.settingsNumInput.buf) < 6 {
                     win.settingsNumInput.insertText(chars)
@@ -2409,7 +2527,7 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
             win.paintPending = true
             return false
         }
-        if chars != "" && chars.byteAt(0) >= 32 {
+        if allowRawChars && chars != "" && chars.byteAt(0) >= 32 {
             win.searchInput.insertText(chars)
             ctx.app.runSearch(win)
             win.paintPending = true
@@ -2464,7 +2582,7 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
             win.paintPending = true
             return false
         }
-        if chars != "" && chars.byteAt(0) >= 32 {
+        if allowRawChars && chars != "" && chars.byteAt(0) >= 32 {
             win.agentInput.insertText(chars)
             win.paintPending = true
             return false
@@ -2500,7 +2618,7 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
             win.paintPending = true
             return false
         }
-        if chars != "" && chars.byteAt(0) >= 32 {
+        if allowRawChars && chars != "" && chars.byteAt(0) >= 32 {
             p.stagedAppendTyped(chars)
             win.paintPending = true
             return false
@@ -2538,7 +2656,7 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr) -> bool {
             sb.appendByte(byte(cb - 96))
             seq = sb.str()
         }
-    } else if chars != "" {
+    } else if allowRawChars && chars != "" {
         seq = chars
     }
 
@@ -3029,6 +3147,9 @@ func macRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
     macMsgVoidBool(contentView, macSel("setWantsLayer:"), 1)
     layer = macMsgPtr0(contentView, macSel("layer"))
 
+    ime = MacImeHost()
+    _ = ime.attach(nsWin, contentView)
+
     ctx = MacGuiCtx(app)
     win = TermWindow(1, w, h)
     win.handle = nsWin
@@ -3037,6 +3158,7 @@ func macRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
 
     app.createTabInWindow(win, app.defaultShell, 100, 30, false)
     macLayoutWindow(ctx, win)
+    macSyncImeCaret(ime, ctx, win)
     win.paintPending = true
 
     nsDefaultMode = macNsStr("kCFRunLoopDefaultMode")
@@ -3075,13 +3197,51 @@ func macRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
             hadEv = true
             evType = macMsgU64(ev, macSel("type"))
             if evType == 10 {
-                # NSEventTypeKeyDown
-                if macHandleKeyEvent(ctx, win, ev) {
-                    running = false
-                    break
+                # NSEventTypeKeyDown — route non-shortcut keystrokes through native AppKit NSTextInputContext
+                evMods = macMsgU64(ev, macSel("modifierFlags"))
+                evCmd = (evMods & 1048576) != 0
+                evCtrl = (evMods & 262144) != 0
+                evKind = ctx.app.imeTargetKind(win)
+                if evCmd {
+                    macFlushIme(ime, ctx, win)
+                    if macHandleKeyEvent(ctx, win, ev, true) {
+                        running = false
+                        break
+                    }
+                    macSyncImeCaret(ime, ctx, win)
+                } else if evCtrl || evKind == "none" || !ime.isAttached() {
+                    if evCtrl && ime.hasMarkedText() {
+                        macFlushIme(ime, ctx, win)
+                    }
+                    if macHandleKeyEvent(ctx, win, ev, true) {
+                        running = false
+                        break
+                    }
+                    macSyncImeCaret(ime, ctx, win)
+                } else {
+                    macSyncImeCaret(ime, ctx, win)
+                    prevComp = win.imeComposing
+                    prevPre = win.imePreedit
+                    imeRes = ime.handleKeyEvent(ev)
+                    win.imeComposing = imeRes.composing
+                    win.imePreedit = imeRes.preedit
+                    if imeRes.committed != "" {
+                        _ = ctx.app.routeImeCommit(win, imeRes.committed)
+                    }
+                    if win.imeComposing != prevComp || win.imePreedit != prevPre || imeRes.committed != "" {
+                        win.paintPending = true
+                    }
+                    if imeRes.passThroughCommand {
+                        if macHandleKeyEvent(ctx, win, ev, !imeRes.handled) {
+                            running = false
+                            break
+                        }
+                    }
+                    macSyncImeCaret(ime, ctx, win)
                 }
             } else if evType == 1 {
-                # NSEventTypeLeftMouseDown
+                # NSEventTypeLeftMouseDown — flush any active IME preedit before focus change or Send click
+                macFlushIme(ime, ctx, win)
                 inNativeChrome = false
                 if macInvokeGetPoint(ev, "locationInWindow", ptBuf.ptr()) {
                     mx = int(ptBuf.readF64(0) + 0.5)
@@ -3098,6 +3258,8 @@ func macRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
                             running = false
                             break
                         }
+                        ime.ensureFirstResponder()
+                        macSyncImeCaret(ime, ctx, win)
                     }
                 }
                 if inNativeChrome {
@@ -3244,8 +3406,15 @@ func macRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
             running = false
         }
 
-        # Drain PTY output, poll async Agent responses & sample live system telemetry
+        # Drain PTY output, poll async Agent responses, poll Emoji Picker / Dictation commits & sample telemetry
         ptyDirty = macDrainAllPtys(ctx, win)
+        asyncIme = ime.pollAsyncCommit()
+        if asyncIme != "" {
+            if ctx.app.routeImeCommit(win, asyncIme) {
+                ptyDirty = true
+                win.paintPending = true
+            }
+        }
         if ctx.app.pollAgentJob(win) {
             ptyDirty = true
             win.paintPending = true
@@ -3713,6 +3882,9 @@ func macRunIdeApp(state: IdeDockState, title: str, initW: int, initH: int) -> in
     macMsgVoid1(nsWin, macSel("makeKeyAndOrderFront:"), c.null())
     macMsgVoidBool(nsApp, macSel("activateIgnoringOtherApps:"), 1)
 
+    ime = MacImeHost()
+    _ = ime.attach(nsWin, contentView)
+
     ctx = MacIdeGuiCtx()
     winW = initW
     winH = initH
@@ -3743,24 +3915,64 @@ func macRunIdeApp(state: IdeDockState, title: str, initW: int, initH: int) -> in
             hadEv = true
             evType = macMsgU64(ev, macSel("type"))
             if evType == 1 {
+                flushed = ime.flush()
+                state.imeComposing = false
+                state.imePreedit = ""
+                if flushed != "" && state.paletteOpen {
+                    state.paletteQuery = state.paletteQuery + flushed
+                    state.paletteSelected = 0
+                    dirty = true
+                }
                 if macInvokeGetPoint(ev, "locationInWindow", ptBuf.ptr()) {
                     px = int(ptBuf.readF64(0))
                     py = winH - int(ptBuf.readF64(8))
                     if ideHandleClick(state, lastScene, px, py) { dirty = true }
                 }
                 macMsgVoid1(nsApp, macSel("sendEvent:"), ev)
+                ime.ensureFirstResponder()
             } else if evType == 10 {
                 mods = macMsgU64(ev, macSel("modifierFlags"))
                 cmdMod = (mods & 1048576) != 0
+                ctrlMod = (mods & 262144) != 0
                 kc = int(macMsgU16(ev, macSel("keyCode")))
                 ch = macStrFromNs(macMsgPtr0(ev, macSel("charactersIgnoringModifiers")))
                 kn = ch
                 if kc == 53 { kn = "Escape"; ch = "" }
-                else if kc == 36 { kn = "Return"; ch = "" }
+                else if kc == 36 || kc == 76 { kn = "Return"; ch = "" }
                 else if kc == 51 { kn = "BackSpace"; ch = "" }
                 else if kc == 126 { kn = "Up"; ch = "" }
                 else if kc == 125 { kn = "Down"; ch = "" }
-                if ideHandleKey(state, kn, ch, cmdMod) { dirty = true }
+                if cmdMod || ctrlMod || !ime.isAttached() {
+                    flushed = ime.flush()
+                    state.imeComposing = false
+                    state.imePreedit = ""
+                    if flushed != "" && state.paletteOpen {
+                        state.paletteQuery = state.paletteQuery + flushed
+                        state.paletteSelected = 0
+                        dirty = true
+                    }
+                    if ideHandleKey(state, kn, ch, cmdMod) { dirty = true }
+                } else {
+                    if state.paletteOpen {
+                        ime.setCaretRect(float(winW / 2 - 200), 116.0, 22.0, float(winH))
+                    } else {
+                        ime.setCaretRect(240.0, 120.0, 20.0, float(winH))
+                    }
+                    imeRes = ime.handleKeyEvent(ev)
+                    if state.imeComposing != imeRes.composing || state.imePreedit != imeRes.preedit {
+                        state.imeComposing = imeRes.composing
+                        state.imePreedit = imeRes.preedit
+                        dirty = true
+                    }
+                    if imeRes.committed != "" {
+                        if ideHandleKey(state, "", imeRes.committed, false) { dirty = true }
+                    }
+                    if imeRes.passThroughCommand {
+                        rawCh = ch
+                        if imeRes.handled { rawCh = "" }
+                        if ideHandleKey(state, kn, rawCh, false) { dirty = true }
+                    }
+                }
             } else if evType == 22 {
                 dy = macInvokeGetF64(ev, "scrollingDeltaY", 0.0)
                 if dy != 0.0 {

@@ -397,6 +397,8 @@ class IdeDockState {
     paletteQuery: str
     paletteSelected: int
     paletteItems: List<IdePaletteItem>
+    imeComposing: bool
+    imePreedit: str
     statusMessage: str
 
     func init(projectName: str, themeMode: str) {
@@ -435,6 +437,8 @@ class IdeDockState {
         this.paletteQuery = ""
         this.paletteSelected = 0
         this.paletteItems = List<IdePaletteItem>()
+        this.imeComposing = false
+        this.imePreedit = ""
         this.statusMessage = "LSP Ready"
         this.seedDefaultPalette()
     }
@@ -682,12 +686,14 @@ func ideHandleKey(state: IdeDockState, keyName: str, ch: str, modCmd: bool) -> b
         }
         if keyName == "BackSpace" {
             if len(state.paletteQuery) > 0 {
-                state.paletteQuery = state.paletteQuery.readN(0, len(state.paletteQuery) - 1).toStr()
+                i = len(state.paletteQuery) - 1
+                while i > 0 && (state.paletteQuery.byteAt(i) & 192) == 128 { i -= 1 }
+                state.paletteQuery = state.paletteQuery.readN(0, i).toStr()
                 state.paletteSelected = 0
             }
             return true
         }
-        if !modCmd && len(ch) == 1 && ch.byteAt(0) >= 32 && ch.byteAt(0) <= 126 {
+        if !modCmd && ch != "" && ch.byteAt(0) >= 32 {
             state.paletteQuery = state.paletteQuery + ch
             state.paletteSelected = 0
             return true

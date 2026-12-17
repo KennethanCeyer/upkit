@@ -174,6 +174,9 @@ func lxGtkImGetPreedit(im: Ptr, strOut: Ptr, attrsOut: Ptr, posOut: Ptr) -> nil
 @c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_set_use_preedit")
 func lxGtkImUsePreedit(im: Ptr, use: int32) -> nil
 
+@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_reset")
+func lxGtkImReset(im: Ptr) -> nil
+
 @c.extern(lib = "libgdk-3.so.0", sym = "gdk_atom_intern")
 func lxGdkAtomIntern(name: str, onlyIfExists: int32) -> Ptr
 

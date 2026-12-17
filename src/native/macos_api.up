@@ -7,6 +7,15 @@ import c
 @c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_getClass")
 func macObjcGetClass(name: str) -> Ptr
 
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_allocateClassPair")
+func macObjcAllocClassPair(superCls: Ptr, name: str, extraBytes: uint64) -> Ptr
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_registerClassPair")
+func macObjcRegisterClassPair(cls: Ptr) -> nil
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "class_addMethod")
+func macClassAddMethod(cls: Ptr, sel: Ptr, imp: Ptr, types: str) -> int8
+
 @c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "sel_registerName")
 func macSelRegisterName(name: str) -> Ptr
 
@@ -51,6 +60,9 @@ func macMsgVoidPtrI64(obj: Ptr, sel: Ptr, p: Ptr, idx: int64) -> nil
 
 @c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
 func macMsgBool0(obj: Ptr, sel: Ptr) -> int8
+
+@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+func macMsgBool1(obj: Ptr, sel: Ptr, a0: Ptr) -> int8
 
 @c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
 func macMsgBool2(obj: Ptr, sel: Ptr, a0: Ptr, a1: Ptr) -> int8
@@ -513,6 +525,295 @@ func macLoadBitmapImage(filePath: str) -> MacBitmapImage? {
     out.dataPtr = dp
     out.nsRep = rep
     return out
+}
+
+# === Native macOS IME Host (NSTextView-backed <NSTextInputClient>, zero struct-by-value FFI) ===
+
+func macInvokeInitWithFrame(allocObj: Ptr, x: float, y: float, w: float, h: float) -> Ptr {
+    if allocObj.isNull() { return c.null() }
+    sel = macSel("initWithFrame:")
+    sig = macMsgPtr1(allocObj, macSel("methodSignatureForSelector:"), sel)
+    if sig.isNull() { return c.null() }
+    inv = macMsgPtr1(macCls("NSInvocation"), macSel("invocationWithMethodSignature:"), sig)
+    if inv.isNull() { return c.null() }
+    macMsgVoid1(inv, macSel("setTarget:"), allocObj)
+    macMsgVoid1(inv, macSel("setSelector:"), sel)
+    rect = c.alloc(32)
+    rect.writeF64(0, x)
+    rect.writeF64(8, y)
+    rect.writeF64(16, w)
+    rect.writeF64(24, h)
+    macMsgVoidPtrI64(inv, macSel("setArgument:atIndex:"), rect.ptr(), 2)
+    macMsgVoid0(inv, macSel("invoke"))
+    retBox = c.alloc(8)
+    macMsgVoid1(inv, macSel("getReturnValue:"), retBox.ptr())
+    return retBox.readPtr(0)
+}
+
+func macInvokeSetRect(obj: Ptr, selName: str, x: float, y: float, w: float, h: float) -> bool {
+    if obj.isNull() { return false }
+    sel = macSel(selName)
+    sig = macMsgPtr1(obj, macSel("methodSignatureForSelector:"), sel)
+    if sig.isNull() { return false }
+    inv = macMsgPtr1(macCls("NSInvocation"), macSel("invocationWithMethodSignature:"), sig)
+    if inv.isNull() { return false }
+    macMsgVoid1(inv, macSel("setTarget:"), obj)
+    macMsgVoid1(inv, macSel("setSelector:"), sel)
+    rect = c.alloc(32)
+    rect.writeF64(0, x)
+    rect.writeF64(8, y)
+    rect.writeF64(16, w)
+    rect.writeF64(24, h)
+    macMsgVoidPtrI64(inv, macSel("setArgument:atIndex:"), rect.ptr(), 2)
+    macMsgVoid0(inv, macSel("invoke"))
+    return true
+}
+
+func macInvokeGetRange(obj: Ptr, selName: str, outBuf: Ptr) -> bool {
+    return macInvokeGetRect(obj, selName, outBuf)
+}
+
+func macInvokeSubstringWithRange(nsStr: Ptr, loc: int, length: int) -> str {
+    if nsStr.isNull() || loc < 0 || length <= 0 { return "" }
+    sel = macSel("substringWithRange:")
+    sig = macMsgPtr1(nsStr, macSel("methodSignatureForSelector:"), sel)
+    if sig.isNull() { return "" }
+    inv = macMsgPtr1(macCls("NSInvocation"), macSel("invocationWithMethodSignature:"), sig)
+    if inv.isNull() { return "" }
+    macMsgVoid1(inv, macSel("setTarget:"), nsStr)
+    macMsgVoid1(inv, macSel("setSelector:"), sel)
+    rng = c.alloc(16)
+    rng.writeU64(0, loc)
+    rng.writeU64(8, length)
+    macMsgVoidPtrI64(inv, macSel("setArgument:atIndex:"), rng.ptr(), 2)
+    macMsgVoid0(inv, macSel("invoke"))
+    retBox = c.alloc(8)
+    macMsgVoid1(inv, macSel("getReturnValue:"), retBox.ptr())
+    return macStrFromNs(retBox.readPtr(0))
+}
+
+@c.callback
+func macImeDoCommandCb(self: Ptr, cmd: Ptr, aSel: Ptr) -> nil {
+    # Capture command selector without invoking super (prevents NSBeep and unwanted newline edits)
+    c.setGlobal(50, aSel)
+}
+
+func macEnsureImeTextViewClass() -> Ptr {
+    existing = macCls("UpkitImeTextView")
+    if !existing.isNull() { return existing }
+    superCls = macCls("NSTextView")
+    if superCls.isNull() { return c.null() }
+    cls = macObjcAllocClassPair(superCls, "UpkitImeTextView", 0)
+    if cls.isNull() { return superCls }
+    _ = macClassAddMethod(cls, macSel("doCommandBySelector:"), c.fnPtr(macImeDoCommandCb), "v@::")
+    macObjcRegisterClassPair(cls)
+    return cls
+}
+
+class MacImeResult {
+    handled: bool
+    wasComposing: bool
+    composing: bool
+    didCommand: bool
+    passThroughCommand: bool
+    committed: str
+    preedit: str
+
+    func init() {
+        this.handled = false
+        this.wasComposing = false
+        this.composing = false
+        this.didCommand = false
+        this.passThroughCommand = true
+        this.committed = ""
+        this.preedit = ""
+    }
+}
+
+class MacImeHost {
+    nsWin: Ptr
+    textView: Ptr
+    committedU16: int
+    lastCaretX: float
+    lastCaretY: float
+    lastCaretH: float
+    rangeBuf: CMem?
+
+    func init() {
+        this.nsWin = c.null()
+        this.textView = c.null()
+        this.committedU16 = 0
+        this.lastCaretX = -1.0
+        this.lastCaretY = -1.0
+        this.lastCaretH = -1.0
+        this.rangeBuf = nil
+    }
+
+    func isAttached() -> bool {
+        return !this.textView.isNull() && !this.nsWin.isNull()
+    }
+
+    func attach(nsWin: Ptr, contentView: Ptr) -> bool {
+        if nsWin.isNull() || contentView.isNull() { return false }
+        cls = macEnsureImeTextViewClass()
+        if cls.isNull() { return false }
+        tvAlloc = macMsgPtr0(cls, macSel("alloc"))
+        tv = macInvokeInitWithFrame(tvAlloc, 0.0, 0.0, 200.0, 22.0)
+        if tv.isNull() { return false }
+
+        macMsgVoidBool(tv, macSel("setEditable:"), 1)
+        macMsgVoidBool(tv, macSel("setSelectable:"), 1)
+        macMsgVoidBool(tv, macSel("setRichText:"), 0)
+        macMsgVoidBool(tv, macSel("setDrawsBackground:"), 0)
+        macMsgVoidBool(tv, macSel("setAutomaticQuoteSubstitutionEnabled:"), 0)
+        macMsgVoidBool(tv, macSel("setAutomaticDashSubstitutionEnabled:"), 0)
+        macMsgVoidBool(tv, macSel("setAutomaticTextReplacementEnabled:"), 0)
+        macMsgVoidBool(tv, macSel("setAutomaticSpellingCorrectionEnabled:"), 0)
+        macMsgVoidBool(tv, macSel("setContinuousSpellCheckingEnabled:"), 0)
+        macMsgVoidBool(tv, macSel("setGrammarCheckingEnabled:"), 0)
+        macMsgVoidBool(tv, macSel("setSmartInsertDeleteEnabled:"), 0)
+        clearCol = macMsgPtr0(macCls("NSColor"), macSel("clearColor"))
+        if !clearCol.isNull() {
+            macMsgVoid1(tv, macSel("setTextColor:"), clearCol)
+            macMsgVoid1(tv, macSel("setInsertionPointColor:"), clearCol)
+        }
+        macMsgVoidF64(tv, macSel("setAlphaValue:"), 0.0)
+        macMsgVoid1(contentView, macSel("addSubview:"), tv)
+        _ = macMsgBool1(nsWin, macSel("makeFirstResponder:"), tv)
+
+        this.nsWin = nsWin
+        this.textView = tv
+        this.committedU16 = 0
+        this.lastCaretX = -1.0
+        this.lastCaretY = -1.0
+        this.lastCaretH = -1.0
+        this.rangeBuf = c.alloc(16)
+        return true
+    }
+
+    func ensureFirstResponder() -> nil {
+        if !this.isAttached() { return }
+        fr = macMsgPtr0(this.nsWin, macSel("firstResponder"))
+        if fr.addr() != this.textView.addr() {
+            _ = macMsgBool1(this.nsWin, macSel("makeFirstResponder:"), this.textView)
+        }
+    }
+
+    func setCaretRect(x: float, yTop: float, h: float, winH: float) -> nil {
+        if !this.isAttached() { return }
+        ch = h
+        if ch < 16.0 { ch = 16.0 }
+        cx = x
+        if cx < 0.0 { cx = 0.0 }
+        cocoaY = winH - (yTop + ch)
+        if cocoaY < 0.0 { cocoaY = 0.0 }
+        if cx == this.lastCaretX && cocoaY == this.lastCaretY && ch == this.lastCaretH {
+            return
+        }
+        this.lastCaretX = cx
+        this.lastCaretY = cocoaY
+        this.lastCaretH = ch
+        _ = macInvokeSetRect(this.textView, "setFrame:", cx, cocoaY, 220.0, ch)
+        ic = macMsgPtr0(this.textView, macSel("inputContext"))
+        if !ic.isNull() {
+            macMsgVoid0(ic, macSel("invalidateCharacterCoordinates"))
+        }
+    }
+
+    func hasMarkedText() -> bool {
+        if !this.isAttached() { return false }
+        return macMsgBool0(this.textView, macSel("hasMarkedText")) != 0
+    }
+
+    func syncState(res: MacImeResult) -> nil {
+        if !this.isAttached() { return }
+        nsStr = macMsgPtr0(this.textView, macSel("string"))
+        if nsStr.isNull() {
+            res.composing = false
+            res.preedit = ""
+            return
+        }
+        totalU16 = int(macMsgU64(nsStr, macSel("length")))
+        hasMarked = macMsgBool0(this.textView, macSel("hasMarkedText")) != 0
+        if hasMarked && !isNil(this.rangeBuf) {
+            rb = expect(this.rangeBuf, "rangebuf")
+            if macInvokeGetRange(this.textView, "markedRange", rb.ptr()) {
+                mLoc = int(rb.readU64(0))
+                mLen = int(rb.readU64(8))
+                if mLoc >= 0 && mLen > 0 && mLoc + mLen <= totalU16 {
+                    if mLoc > this.committedU16 {
+                        res.committed = macInvokeSubstringWithRange(nsStr, this.committedU16, mLoc - this.committedU16)
+                        this.committedU16 = mLoc
+                    }
+                    res.preedit = macInvokeSubstringWithRange(nsStr, mLoc, mLen)
+                    res.composing = true
+                    return
+                }
+            }
+        }
+        if totalU16 > this.committedU16 {
+            res.committed = macInvokeSubstringWithRange(nsStr, this.committedU16, totalU16 - this.committedU16)
+        }
+        if totalU16 > 0 {
+            macMsgVoid1(this.textView, macSel("setString:"), macNsStr(""))
+        }
+        this.committedU16 = 0
+        res.preedit = ""
+        res.composing = false
+    }
+
+    func handleKeyEvent(ev: Ptr) -> MacImeResult {
+        res = MacImeResult()
+        if !this.isAttached() || ev.isNull() { return res }
+        this.ensureFirstResponder()
+        ic = macMsgPtr0(this.textView, macSel("inputContext"))
+        if ic.isNull() { return res }
+        res.wasComposing = macMsgBool0(this.textView, macSel("hasMarkedText")) != 0
+        c.setGlobal(50, c.null())
+        handled = macMsgBool1(ic, macSel("handleEvent:"), ev) != 0
+        cmdSel = c.getGlobal(50)
+        res.handled = handled
+        res.didCommand = !cmdSel.isNull()
+        this.syncState(res)
+        res.passThroughCommand = (!handled) || res.didCommand
+        return res
+    }
+
+    func pollAsyncCommit() -> str {
+        if !this.isAttached() { return "" }
+        if macMsgBool0(this.textView, macSel("hasMarkedText")) != 0 { return "" }
+        nsStr = macMsgPtr0(this.textView, macSel("string"))
+        if nsStr.isNull() { return "" }
+        totalU16 = int(macMsgU64(nsStr, macSel("length")))
+        if totalU16 <= this.committedU16 { return "" }
+        out = macInvokeSubstringWithRange(nsStr, this.committedU16, totalU16 - this.committedU16)
+        macMsgVoid1(this.textView, macSel("setString:"), macNsStr(""))
+        this.committedU16 = 0
+        return out
+    }
+
+    func flush() -> str {
+        if !this.isAttached() { return "" }
+        nsStr = macMsgPtr0(this.textView, macSel("string"))
+        out = ""
+        totalU16 = 0
+        if !nsStr.isNull() {
+            totalU16 = int(macMsgU64(nsStr, macSel("length")))
+            if totalU16 > this.committedU16 {
+                out = macInvokeSubstringWithRange(nsStr, this.committedU16, totalU16 - this.committedU16)
+            }
+        }
+        ic = macMsgPtr0(this.textView, macSel("inputContext"))
+        if !ic.isNull() {
+            macMsgVoid0(ic, macSel("discardMarkedText"))
+        }
+        if totalU16 > 0 || macMsgBool0(this.textView, macSel("hasMarkedText")) != 0 {
+            macMsgVoid0(this.textView, macSel("unmarkText"))
+            macMsgVoid1(this.textView, macSel("setString:"), macNsStr(""))
+        }
+        this.committedU16 = 0
+        return out
+    }
 }
 
 # === Lightweight Native System Telemetry (Mach + sysctl, zero subprocesses) ===
