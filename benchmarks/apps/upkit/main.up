@@ -1,7 +1,7 @@
-##! Reproducible upkit native GTK3/Cairo split-pane desktop window benchmark entry.
+##! Reproducible upkit native X11/Cairo (GTK3 fallback) split-pane desktop window benchmark entry.
 
 import os
-import NativeHost from src.platform.native_host
+import NativeDesktopManager from src.native.desktop_native
 
 ## Parses a positive decimal integer from CLI arguments, defaulting to 1.
 func parseFrames(s: str) -> int {
@@ -23,8 +23,8 @@ func main() {
     if len(args) >= 2 {
         frames = parseFrames(args[1])
     }
-    host = NativeHost("native")
-    rc = host.desktopBench(frames)
+    desk = NativeDesktopManager()
+    rc = desk.desktopBench(frames)
     if rc < 0 {
         print("UPKIT_BENCH_ERR " + str(rc))
         os.exit(1)

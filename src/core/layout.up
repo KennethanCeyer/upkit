@@ -284,3 +284,92 @@ func layoutVirtualWindow(totalItems: int, itemHeight: float, viewportHeight: flo
     endIdx = min(totalItems, startIdx + visCount)
     return VirtualRange(startIdx, endIdx, totalH, float(startIdx) * itemHeight)
 }
+
+func rectIsEmpty(r: Rect) -> bool {
+    return r.width <= 0.0 || r.height <= 0.0
+}
+
+func rectUnion(a: Rect, b: Rect) -> Rect {
+    if rectIsEmpty(a) { return Rect(b.x, b.y, b.width, b.height) }
+    if rectIsEmpty(b) { return Rect(a.x, a.y, a.width, a.height) }
+    x0 = min(a.x, b.x)
+    y0 = min(a.y, b.y)
+    x1 = max(a.right(), b.right())
+    y1 = max(a.bottom(), b.bottom())
+    return Rect(x0, y0, x1 - x0, y1 - y0)
+}
+
+class LayoutCache {
+    lastKey: str
+    cachedBoxes: List<ComputedBox>
+    valid: bool
+    hits: int
+    misses: int
+    dirty: bool
+    dirtyRect: Rect
+
+    func init() {
+        this.lastKey = ""
+        this.cachedBoxes = List<ComputedBox>()
+        this.valid = false
+        this.hits = 0
+        this.misses = 0
+        this.dirty = true
+        this.dirtyRect = Rect(0.0, 0.0, 0.0, 0.0)
+    }
+
+    func cloneBoxes() -> List<ComputedBox> {
+        out = List<ComputedBox>()
+        for i in range(len(this.cachedBoxes)) {
+            b = this.cachedBoxes[i]
+            out.push(ComputedBox(b.id, Rect(b.rect.x, b.rect.y, b.rect.width, b.rect.height)))
+        }
+        return out
+    }
+
+    func invalidate() -> nil {
+        this.valid = false
+        this.lastKey = ""
+        this.dirty = true
+    }
+
+    func invalidateRect(r: Rect) -> nil {
+        this.dirtyRect = rectUnion(this.dirtyRect, r)
+        this.dirty = true
+    }
+
+    func consumeDirty() -> Rect {
+        out = Rect(this.dirtyRect.x, this.dirtyRect.y, this.dirtyRect.width, this.dirtyRect.height)
+        this.dirtyRect = Rect(0.0, 0.0, 0.0, 0.0)
+        this.dirty = false
+        return out
+    }
+
+    func getSplit(root: SplitNode, bounds: Rect, sashPx: float, revision: int) -> List<ComputedBox> {
+        key = "split|" + root.id + "|" + formatFloat(bounds.x, 1) + "," + formatFloat(bounds.y, 1) + "," + formatFloat(bounds.width, 1) + "," + formatFloat(bounds.height, 1) + "|" + formatFloat(sashPx, 1) + "|" + str(revision)
+        if this.valid && this.lastKey == key {
+            this.hits += 1
+            return this.cloneBoxes()
+        }
+        this.misses += 1
+        this.cachedBoxes = layoutComputeSplit(root, bounds, sashPx)
+        this.lastKey = key
+        this.valid = true
+        this.invalidateRect(bounds)
+        return this.cloneBoxes()
+    }
+
+    func getFlex(container: Rect, dir: str, justify: str, align: str, gap: float, items: List<LayoutItem>, revision: int) -> List<ComputedBox> {
+        key = "flex|" + dir + "|" + justify + "|" + align + "|" + formatFloat(gap, 1) + "|" + formatFloat(container.width, 1) + "," + formatFloat(container.height, 1) + "|" + str(len(items)) + "|" + str(revision)
+        if this.valid && this.lastKey == key {
+            this.hits += 1
+            return this.cloneBoxes()
+        }
+        this.misses += 1
+        this.cachedBoxes = layoutComputeFlex(container, dir, justify, align, gap, items)
+        this.lastKey = key
+        this.valid = true
+        this.invalidateRect(container)
+        return this.cloneBoxes()
+    }
+}

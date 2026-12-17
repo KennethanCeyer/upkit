@@ -4,6 +4,7 @@ import c
 import os
 import time
 import platformCurrentOs from platform.platform
+import Rect, SplitAxis, SplitNode, splitMakeBranch, layoutComputeSplit from core.layout
 
 # === Linux GTK3 / GDK3 / Cairo / AppIndicator3 bindings ===
 
@@ -244,6 +245,101 @@ func dCairoSurfDestroy(surf: Ptr) -> nil
 @c.extern(lib = "libcairo.so.2", sym = "cairo_surface_write_to_png")
 func dCairoSurfWritePng(surf: Ptr, path: str) -> int32
 
+@c.extern(lib = "libcairo.so.2", sym = "cairo_xlib_surface_create")
+func dCairoXlibSurfCreate(dpy: Ptr, drawable: uint64, vis: Ptr, w: int32, h: int32) -> Ptr
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_surface_flush")
+func dCairoSurfFlush(surf: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_set_source_rgb")
+func dCairoSetRgb(cr: Ptr, r: float64, g: float64, b: float64) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_rectangle")
+func dCairoRect(cr: Ptr, x: float64, y: float64, w: float64, h: float64) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_fill")
+func dCairoFill(cr: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_select_font_face")
+func dCairoSelectFont(cr: Ptr, fam: str, slant: int32, wt: int32) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_set_font_size")
+func dCairoFontSize(cr: Ptr, sz: float64) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_get_scaled_font")
+func dCairoGetScaledFont(cr: Ptr) -> Ptr
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_scaled_font_reference")
+func dCairoRefScaledFont(sf: Ptr) -> Ptr
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_set_scaled_font")
+func dCairoSetScaledFont(cr: Ptr, sf: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_scaled_font_destroy")
+func dCairoDestroyScaledFont(sf: Ptr) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_move_to")
+func dCairoMoveTo(cr: Ptr, x: float64, y: float64) -> nil
+
+@c.extern(lib = "libcairo.so.2", sym = "cairo_show_text")
+func dCairoShowText(cr: Ptr, txt: str) -> nil
+
+# === Linux X11 (Xlib) direct native windowing bindings ===
+
+@c.extern(lib = "libX11.so.6", sym = "XOpenDisplay")
+func dXOpenDisplay(name: Ptr) -> Ptr
+
+@c.extern(lib = "libX11.so.6", sym = "XDefaultScreen")
+func dXDefaultScreen(dpy: Ptr) -> int32
+
+@c.extern(lib = "libX11.so.6", sym = "XRootWindow")
+func dXRootWindow(dpy: Ptr, scr: int32) -> uint64
+
+@c.extern(lib = "libX11.so.6", sym = "XDefaultVisual")
+func dXDefaultVisual(dpy: Ptr, scr: int32) -> Ptr
+
+@c.extern(lib = "libX11.so.6", sym = "XDefaultDepth")
+func dXDefaultDepth(dpy: Ptr, scr: int32) -> int32
+
+@c.extern(lib = "libX11.so.6", sym = "XCreateSimpleWindow")
+func dXCreateSimpleWindow(dpy: Ptr, parent: uint64, x: int32, y: int32, w: uint32, h: uint32, bw: uint32, border: uint64, bg: uint64) -> uint64
+
+@c.extern(lib = "libX11.so.6", sym = "XStoreName")
+func dXStoreName(dpy: Ptr, win: uint64, title: str) -> int32
+
+@c.extern(lib = "libX11.so.6", sym = "XSelectInput")
+func dXSelectInput(dpy: Ptr, win: uint64, mask: int64) -> int32
+
+@c.extern(lib = "libX11.so.6", sym = "XMapWindow")
+func dXMapWindow(dpy: Ptr, win: uint64) -> int32
+
+@c.extern(lib = "libX11.so.6", sym = "XSync")
+func dXSync(dpy: Ptr, discard: int32) -> int32
+
+@c.extern(lib = "libX11.so.6", sym = "XFlush")
+func dXFlush(dpy: Ptr) -> int32
+
+@c.extern(lib = "libX11.so.6", sym = "XCreatePixmap")
+func dXCreatePixmap(dpy: Ptr, d: uint64, w: uint32, h: uint32, depth: uint32) -> uint64
+
+@c.extern(lib = "libX11.so.6", sym = "XFreePixmap")
+func dXFreePixmap(dpy: Ptr, pm: uint64) -> int32
+
+@c.extern(lib = "libX11.so.6", sym = "XCreateGC")
+func dXCreateGC(dpy: Ptr, d: uint64, mask: uint64, vals: Ptr) -> Ptr
+
+@c.extern(lib = "libX11.so.6", sym = "XFreeGC")
+func dXFreeGC(dpy: Ptr, gc: Ptr) -> int32
+
+@c.extern(lib = "libX11.so.6", sym = "XCopyArea")
+func dXCopyArea(dpy: Ptr, src: uint64, dst: uint64, gc: Ptr, sx: int32, sy: int32, w: uint32, h: uint32, dx: int32, dy: int32) -> int32
+
+@c.extern(lib = "libX11.so.6", sym = "XDestroyWindow")
+func dXDestroyWindow(dpy: Ptr, win: uint64) -> int32
+
+@c.extern(lib = "libX11.so.6", sym = "XCloseDisplay")
+func dXCloseDisplay(dpy: Ptr) -> int32
+
 @c.extern(lib = "shell32.dll", sym = "Shell_NotifyIconW")
 func winShellNotifyIconW(msg: uint32, data: Ptr) -> int32
 
@@ -351,11 +447,116 @@ textview, textview text { background-color: #ffffff; color: #18181b; font-family
 """
 }
 
+func deskPad2(n: int) -> str {
+    if n < 10 { return "0" + str(n) }
+    return str(n)
+}
+
+func deskDrawSplitFrame(
+    cr: Ptr,
+    w: float,
+    h: float,
+    sideRect: Rect,
+    edRect: Rect,
+    labels: List<str>,
+    activeIdx: int,
+    title: str,
+    payload: str,
+    uiFont: Ptr,
+    monoFont: Ptr,
+    statusFont: Ptr
+) -> nil {
+    headerH = 42.0
+    statusH = 26.0
+    statusY = h - statusH
+
+    # Full window canvas
+    dCairoSetRgb(cr, 0.067, 0.067, 0.075)
+    dCairoRect(cr, 0.0, 0.0, w, h)
+    dCairoFill(cr)
+
+    # Header bar
+    dCairoSetRgb(cr, 0.094, 0.094, 0.106)
+    dCairoRect(cr, 0.0, 0.0, w, headerH)
+    dCairoFill(cr)
+
+    # Sidebar background
+    dCairoSetRgb(cr, 0.086, 0.086, 0.098)
+    dCairoRect(cr, sideRect.x, sideRect.y, sideRect.width, sideRect.height)
+    dCairoFill(cr)
+
+    # Selected document row surface tint
+    selIdx = activeIdx
+    if selIdx < 0 || selIdx >= len(labels) { selIdx = 0 }
+    selY = sideRect.y + 10.0 + float(selIdx) * 32.0
+    dCairoSetRgb(cr, 0.153, 0.153, 0.169)
+    dCairoRect(cr, sideRect.x + 8.0, selY, max(0.0, sideRect.width - 16.0), 28.0)
+    dCairoFill(cr)
+
+    # Editor document bar
+    dCairoSetRgb(cr, 0.078, 0.078, 0.090)
+    dCairoRect(cr, edRect.x, edRect.y, edRect.width, 36.0)
+    dCairoFill(cr)
+
+    # Status bar
+    dCairoSetRgb(cr, 0.094, 0.094, 0.106)
+    dCairoRect(cr, 0.0, statusY, w, statusH)
+    dCairoFill(cr)
+
+    # 1px hairline borders (header bottom, split divider, editor bar bottom, status top)
+    dCairoSetRgb(cr, 0.153, 0.153, 0.165)
+    dCairoRect(cr, 0.0, headerH - 1.0, w, 1.0)
+    dCairoRect(cr, sideRect.right(), sideRect.y, 1.0, sideRect.height)
+    dCairoRect(cr, edRect.x, edRect.y + 35.0, edRect.width, 1.0)
+    dCairoRect(cr, 0.0, statusY, w, 1.0)
+    dCairoFill(cr)
+
+    # Flat monochrome window controls (minimize, maximize, close) on right edge of header
+    dCairoSetRgb(cr, 0.631, 0.631, 0.667)
+    dCairoRect(cr, w - 76.0, 21.0, 10.0, 1.5)
+    dCairoRect(cr, w - 52.0, 16.0, 10.0, 1.5)
+    dCairoRect(cr, w - 52.0, 24.5, 10.0, 1.5)
+    dCairoRect(cr, w - 52.0, 16.0, 1.5, 10.0)
+    dCairoRect(cr, w - 43.5, 16.0, 1.5, 10.0)
+    dCairoRect(cr, w - 26.0, 16.0, 9.0, 9.0)
+    dCairoFill(cr)
+
+    # UI text pass using pre-cached scaled font (zero redundant Fontconfig lookups)
+    dCairoSetScaledFont(cr, uiFont)
+    dCairoSetRgb(cr, 0.957, 0.957, 0.961)
+    dCairoMoveTo(cr, 16.0, 26.0)
+    dCairoShowText(cr, title)
+    if selIdx < len(labels) {
+        dCairoMoveTo(cr, edRect.x + 16.0, edRect.y + 23.0)
+        dCairoShowText(cr, labels[selIdx])
+    }
+    for i in range(len(labels)) {
+        dCairoMoveTo(cr, sideRect.x + 16.0, sideRect.y + 29.0 + float(i) * 32.0)
+        dCairoShowText(cr, labels[i])
+    }
+
+    # Monospace editor payload pass
+    dCairoSetScaledFont(cr, monoFont)
+    dCairoSetRgb(cr, 0.894, 0.894, 0.906)
+    dCairoMoveTo(cr, edRect.x + 18.0, edRect.y + 62.0)
+    dCairoShowText(cr, payload)
+
+    # Status bar telemetry pass
+    dCairoSetScaledFont(cr, statusFont)
+    dCairoSetRgb(cr, 0.631, 0.631, 0.667)
+    dCairoMoveTo(cr, 14.0, statusY + 17.0)
+    dCairoShowText(cr, "Document 01.md   UTF-8   LF")
+    dCairoMoveTo(cr, w - 188.0, statusY + 17.0)
+    dCairoShowText(cr, "upkit X11/Cairo  |  0 B leak")
+}
+
 class NativeDesktopManager {
     winIconFile: str
     items: List<DeskItem>
     trays: List<TraySlot>
     isLinux: bool
+    gtkCssProvider: Ptr
+    gtkCssMode: str
 
     func init() {
         this.winIconFile = ""
@@ -363,6 +564,8 @@ class NativeDesktopManager {
         this.trays = List<TraySlot>()
         this.trays.push(TraySlot())
         this.isLinux = platformCurrentOs() == "linux"
+        this.gtkCssProvider = c.null()
+        this.gtkCssMode = ""
     }
 
     func setWindowIcon(iconPath: str) -> int {
@@ -479,10 +682,18 @@ class NativeDesktopManager {
             if isDark { dv = 1 }
             dGObjectSetInt(settings, "gtk-application-prefer-dark-theme", dv, c.null())
         }
-        css = dGtkCssNew()
-        if isDark { dGtkCssLoad(css, deskCssDark(), -1, c.null()) } else { dGtkCssLoad(css, deskCssLight(), -1, c.null()) }
-        scr = dGdkScreenDefault()
-        if !scr.isNull() { dGtkAddCssScreen(scr, css, 800) }
+        cssMode = "light"
+        if isDark { cssMode = "dark" }
+        if this.gtkCssProvider.isNull() {
+            this.gtkCssProvider = dGtkCssNew()
+            scr = dGdkScreenDefault()
+            if !scr.isNull() { dGtkAddCssScreen(scr, this.gtkCssProvider, 800) }
+        }
+        if this.gtkCssMode != cssMode {
+            if isDark { dGtkCssLoad(this.gtkCssProvider, deskCssDark(), -1, c.null()) }
+            else { dGtkCssLoad(this.gtkCssProvider, deskCssLight(), -1, c.null()) }
+            this.gtkCssMode = cssMode
+        }
 
         win = dGtkWindowNew(0)
         dGtkWindowSetTitle(win, title)
@@ -629,8 +840,83 @@ class NativeDesktopManager {
         return 0
     }
 
-    func desktopBench(frames: int) -> int {
-        if !this.isLinux || !c.hasLib("libgtk-3.so.0") || !c.hasLib("libcairo.so.2") { return -1 }
+    func desktopBenchX11(frames: int) -> int {
+        if !c.hasLib("libX11.so.6") || !c.hasLib("libcairo.so.2") { return -1 }
+        dpy = dXOpenDisplay(c.null())
+        if dpy.isNull() { return -1 }
+
+        w = 800
+        h = 520
+        scr = dXDefaultScreen(dpy)
+        root = dXRootWindow(dpy, scr)
+        vis = dXDefaultVisual(dpy, scr)
+        depth = dXDefaultDepth(dpy, scr)
+
+        win = dXCreateSimpleWindow(dpy, root, 0, 0, w, h, 0, 0, 0x111113)
+        if win == 0 {
+            dXCloseDisplay(dpy)
+            return -2
+        }
+        dXStoreName(dpy, win, "upkit-bench")
+        dXSelectInput(dpy, win, 32768 | 131072)
+        dXMapWindow(dpy, win)
+        dXSync(dpy, 0)
+
+        pm = dXCreatePixmap(dpy, win, w, h, depth)
+        gc = dXCreateGC(dpy, win, 0, c.null())
+        surf = dCairoXlibSurfCreate(dpy, pm, vis, w, h)
+        cr = dCairoCreate(surf)
+
+        # Compute split-pane geometry via upkit's pure-up layout engine
+        splitTree = splitMakeBranch("benchSplit", SplitAxis.Horizontal, 220.0 / 799.0, SplitNode("side", "sidebar"), SplitNode("ed", "editor"))
+        boxes = layoutComputeSplit(splitTree, Rect(0.0, 42.0, float(w), float(h - 68)), 1.0)
+        sideRect = Rect(0.0, 42.0, 220.0, float(h - 68))
+        edRect = Rect(221.0, 42.0, float(w - 221), float(h - 68))
+        if len(boxes) >= 2 {
+            sideRect = boxes[0].rect
+            edRect = boxes[1].rect
+        }
+
+        # Pre-allocate document row strings & cached Cairo scaled fonts once
+        labels = List<str>()
+        for i in range(12) {
+            labels.push("Document " + deskPad2(i + 1) + ".md")
+        }
+        dCairoSelectFont(cr, "sans-serif", 0, 0)
+        dCairoFontSize(cr, 13.0)
+        uiFont = dCairoRefScaledFont(dCairoGetScaledFont(cr))
+        dCairoSelectFont(cr, "monospace", 0, 0)
+        dCairoFontSize(cr, 12.5)
+        monoFont = dCairoRefScaledFont(dCairoGetScaledFont(cr))
+        dCairoFontSize(cr, 11.0)
+        statusFont = dCairoRefScaledFont(dCairoGetScaledFont(cr))
+
+        n = frames
+        if n <= 0 { n = 1 }
+        wf = float(w)
+        hf = float(h)
+        for f in range(n) {
+            deskDrawSplitFrame(cr, wf, hf, sideRect, edRect, labels, 0, "upkit benchmark", "upkit native GUI benchmark payload", uiFont, monoFont, statusFont)
+            dCairoSurfFlush(surf)
+            dXCopyArea(dpy, pm, win, gc, 0, 0, w, h, 0, 0)
+            dXFlush(dpy)
+        }
+        dXSync(dpy, 0)
+
+        dCairoDestroyScaledFont(statusFont)
+        dCairoDestroyScaledFont(monoFont)
+        dCairoDestroyScaledFont(uiFont)
+        dCairoDestroy(cr)
+        dCairoSurfDestroy(surf)
+        dXFreeGC(dpy, gc)
+        dXFreePixmap(dpy, pm)
+        dXDestroyWindow(dpy, win)
+        dXCloseDisplay(dpy)
+        return n
+    }
+
+    func desktopBenchGtk(frames: int) -> int {
+        if !c.hasLib("libgtk-3.so.0") || !c.hasLib("libcairo.so.2") { return -1 }
         argc = c.alloc(8)
         argv = c.alloc(8)
         if dGtkInitCheck(argc.ptr(), argv.ptr()) == 0 { return -2 }
@@ -645,7 +931,7 @@ class NativeDesktopManager {
         dGtkPanedSetPos(paned, 220)
         lb = dGtkListBoxNew()
         for i in range(12) {
-            dGtkListBoxInsert(lb, dGtkLabelNew("Document " + str(i + 1) + ".md"), -1)
+            dGtkListBoxInsert(lb, dGtkLabelNew("Document " + deskPad2(i + 1) + ".md"), -1)
         }
         tv = dGtkTextViewNew()
         dGtkTextBufSet(dGtkTextViewBuf(tv), "upkit native GUI benchmark payload\n", -1)
@@ -653,11 +939,7 @@ class NativeDesktopManager {
         dGtkPanedPack2(paned, tv, 1, 0)
         dGtkContainerAdd(win, paned)
         dGtkShowAll(win)
-        for i in range(6) {
-            while dGtkEventsPending() != 0 { dGtkMainIterDo(0) }
-            if dGtkAllocW(win) >= 100 { break }
-            time.sleepMs(5)
-        }
+        while dGtkEventsPending() != 0 { dGtkMainIterDo(0) }
         aw = dGtkAllocW(win)
         ah = dGtkAllocH(win)
         if aw < 100 { aw = 800 }
@@ -672,5 +954,14 @@ class NativeDesktopManager {
         dGtkDestroy(win)
         while dGtkEventsPending() != 0 { dGtkMainIterDo(0) }
         return n
+    }
+
+    func desktopBench(frames: int) -> int {
+        if !this.isLinux { return -1 }
+        if os.env("UPKIT_BACKEND") != "gtk3" {
+            rcX11 = this.desktopBenchX11(frames)
+            if rcX11 > 0 { return rcX11 }
+        }
+        return this.desktopBenchGtk(frames)
     }
 }

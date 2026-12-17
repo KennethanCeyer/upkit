@@ -2,8 +2,8 @@
 
 import file
 import path
-import ThemeMode, ThemeRegistry, themeEmitCssVariables, designHasEmoji, designIsValidRemixIcon, designAuditCss from src.theme.tokens
-import TabSpec, PaletteItem, Canvas2D, uiBox, uiRow, uiColumn, uiSpacer, uiDivider, uiText, uiHeading, uiCode, uiIcon, uiBadge, uiKbd, uiButton, uiIconButton, uiToggle, uiCheckbox, uiSlider, uiSelect, uiTextInput, uiTextArea, uiSearchInput, uiTabBar, uiSplitView, uiScrollView, uiModal, uiDrawer, uiToast, uiProgressBar, uiEmptyState, uiCommandPalette, uiTable, uiImageView, uiMediaLightbox, uiAudioPlayer, uiVideoPlayer, fuzzyScore, validateRequired, validateLength, validateRange from src.widgets.widgets
+import ThemeMode, ThemeRegistry, ReactiveThemeManager, themeEmitCssVariables, designHasEmoji, designIsValidRemixIcon, designAuditCss from src.theme.tokens
+import TabSpec, PaletteItem, Canvas2D, uiBox, uiRow, uiColumn, uiSpacer, uiDivider, uiText, uiHeading, uiCode, uiIcon, uiBadge, uiKbd, uiButton, uiIconButton, uiToggle, uiCheckbox, uiSlider, uiSelect, uiTextInput, uiTextArea, uiSearchInput, uiTabBar, uiSplitView, uiScrollView, uiModal, uiDrawer, uiToast, uiProgressBar, uiListBox, uiEmptyState, uiCommandPalette, uiTable, uiImageView, uiMediaLightbox, uiAudioPlayer, uiVideoPlayer, fuzzyScore, validateRequired, validateLength, validateRange from src.widgets.widgets
 
 test "theme registry, JSON import, and design-style static compliance audit" {
     reg = ThemeRegistry()
@@ -297,4 +297,85 @@ test "declarative widgets, form validation, fuzzy palette, media, and Canvas2D" 
     assertTrue(svg.contains("<circle"))
     root.addChild(cv.toNode("cv1"))
     assertTrue(root.childCount() > 15)
+}
+
+test "accessible uiListBox ARIA semantics and ReactiveThemeManager reactivity" {
+    # Accessible ListBox + enhanced ARIA attributes on checkbox, slider, progress, palette
+    lb = uiListBox("docs", ["d1", "d2", "d3"], ["Document 01.md", "Document 02.md"], 1, "Workspace documents", "doc:select")
+    assertEq(lb.aria["role"], "listbox")
+    assertEq(lb.aria["aria-label"], "Workspace documents")
+    assertEq(lb.aria["aria-activedescendant"], "docs-opt-d2")
+    assertEq(lb.childCount(), 3)
+    assertEq(lb.children[0].aria["aria-selected"], "false")
+    assertEq(lb.children[1].aria["aria-selected"], "true")
+
+    cbOn = uiCheckbox("cb-on", "Autosave", true, "cfg:auto")
+    cbOff = uiCheckbox("cb-off", "Telemetry", false, "cfg:tel")
+    assertEq(cbOn.aria["aria-checked"], "true")
+    assertEq(cbOff.aria["aria-checked"], "false")
+
+    sl = uiSlider("vol", 0.0, 100.0, 42.0, 1.0, "vol:set")
+    assertEq(sl.aria["aria-valuemin"], "0.00")
+    assertEq(sl.aria["aria-valuemax"], "100.00")
+    assertEq(sl.aria["aria-valuenow"], "42.00")
+
+    prg = uiProgressBar("dl", 60.0, 100.0)
+    assertEq(prg.aria["aria-valuemin"], "0")
+    assertEq(prg.aria["aria-valuemax"], "100")
+    assertEq(prg.aria["aria-valuenow"], "60.0")
+
+    pal = uiCommandPalette("pal2", true, "", [PaletteItem("a", "Open", "Ctrl+O", "ri-folder-line", "File")], "cmd")
+    assertEq(pal.aria["aria-modal"], "true")
+    assertEq(pal.aria["aria-label"], "Command Palette")
+
+    # ReactiveThemeManager subscriptions, toggleMode, cached CSS variables, and token resolution
+    reg = ThemeRegistry()
+    tm = ReactiveThemeManager(reg, "mono-dark")
+    assertEq(tm.current().id, "mono-dark")
+    assertEq(tm.revision, 1)
+    tm.subscribe("sidebar")
+    tm.subscribe("sidebar")
+    tm.subscribe("editor")
+    assertEq(len(tm.subscribers), 2)
+
+    css1 = tm.cssVariables()
+    css2 = tm.cssVariables()
+    assertEq(css1, css2)
+    assertEq(tm.cssBuilds, 1)
+
+    # No-op on same theme or unknown theme
+    assertEq(len(tm.setTheme("mono-dark")), 0)
+    assertEq(len(tm.setTheme("nonexistent-theme")), 0)
+
+    # Toggle dark -> light notifies subscribers and rebuilds CSS once
+    n1 = tm.toggleMode()
+    assertEq(len(n1), 2)
+    assertEq(tm.current().id, "mono-light")
+    assertEq(tm.revision, 2)
+    cssLight = tm.cssVariables()
+    assertTrue(cssLight.contains("[data-theme=\"light\"]"))
+    assertEq(tm.cssBuilds, 2)
+
+    # Toggle light -> dark
+    tm.unsubscribe("sidebar")
+    n2 = tm.toggleMode()
+    assertEq(len(n2), 1)
+    assertEq(n2[0], "editor")
+    assertEq(tm.current().id, "mono-dark")
+
+    # Token resolution across all semantic keys
+    assertEq(tm.resolveToken("bgCanvas"), tm.current().bgCanvas)
+    assertEq(tm.resolveToken("bgSubtle"), tm.current().bgSubtle)
+    assertEq(tm.resolveToken("bgElevated"), tm.current().bgElevated)
+    assertEq(tm.resolveToken("bgActive"), tm.current().bgActive)
+    assertEq(tm.resolveToken("textPrimary"), tm.current().textPrimary)
+    assertEq(tm.resolveToken("textSecondary"), tm.current().textSecondary)
+    assertEq(tm.resolveToken("textTertiary"), tm.current().textTertiary)
+    assertEq(tm.resolveToken("borderSubtle"), tm.current().borderSubtle)
+    assertEq(tm.resolveToken("borderFocus"), tm.current().borderFocus)
+    assertEq(tm.resolveToken("accent"), tm.current().accent)
+    assertEq(tm.resolveToken("accentContrast"), tm.current().accentContrast)
+    assertEq(tm.resolveToken("termBg"), tm.current().termBg)
+    assertEq(tm.resolveToken("termFg"), tm.current().termFg)
+    assertEq(tm.resolveToken("unknownToken"), "")
 }

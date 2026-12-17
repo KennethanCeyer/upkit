@@ -45,6 +45,7 @@ jobs:
         working-directory: website
         run: |
           npm run build
+          npm run verify:entities
           test -f dist/index.html
 
       - name: Authenticate to Google Cloud

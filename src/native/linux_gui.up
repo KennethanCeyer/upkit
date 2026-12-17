@@ -12,7 +12,7 @@ import decodeRemixIcon from native.remix_icons
 import ideGenerateSamplePng from native.ide_viewers
 import IdeDockState, IdeDockScene, ideHandleClick, ideHandleKey, ideHandleScroll, ideCreateDemoWorkspace, ideAuditDesignCompliance from native.ide_dock
 import buildIdeDockScene from native.ide_scene_render
-import GdkRect, GdkEventKey, GdkEventButton, GdkEventMotion, GdkEventScroll, lxGtkInitCheck, lxGtkEventsPending, lxGtkMainIterDo, lxGtkMain, lxGtkMainQuit, lxGtkWindowNew, lxGtkWindowSetTitle, lxGtkWindowSetDefSize, lxGtkWindowSetDecorated, lxGtkWindowIconify, lxGtkWindowMaximize, lxGtkWindowUnmaximize, lxGtkWindowIsMaximized, lxGtkWindowBeginMove, lxGtkWindowClose, lxGtkDrawingAreaNew, lxGtkContainerAdd, lxGtkSetCanFocus, lxGtkGrabFocus, lxGtkAddEvents, lxGtkQueueDraw, lxGtkDestroy, lxGtkGetWindow, lxGtkAllocW, lxGtkAllocH, lxGtkShowAll, lxGtkImNew, lxGtkImSetWin, lxGtkImFilterKey, lxGtkImFocusIn, lxGtkImFocusOut, lxGtkImSetCursor, lxGtkImGetPreedit, lxGtkImUsePreedit, lxGtkImReset, lxGdkAtomIntern, lxGtkClipboardGet, lxGtkClipboardSetText, lxGtkClipboardWaitText, lxGtkClipboardWaitImage, lxGtkDragDestSet, lxGtkDragDestAddUriTargets, lxGtkDragDestAddImageTargets, lxGtkSelectionGetUris, lxGtkSelectionGetPixbuf, lxGtkDragFinish, lxGStrfreev, lxGdkKeyvalToUnicode, lxGSignalConnect, lxGObjectUnref, lxGFree, lxGTimeoutAdd, lxCairoImgSurfCreate, lxCairoCreate, lxCairoDestroy, lxCairoSurfDestroy, lxCairoSurfWritePng, lxCairoSetRgba, lxCairoRect, lxCairoFill, lxCairoSetFillRule, lxCairoStroke, lxCairoLineWidth, lxCairoLineCap, lxCairoLineJoin, lxCairoMoveTo, lxCairoLineTo, lxCairoNewPath, lxCairoClosePath, lxCairoArc, lxCairoSave, lxCairoRestore, lxCairoClip, lxCairoScale, lxCairoTranslate, lxCairoPaint, lxCairoSelectFont, lxCairoFontSize, lxCairoShowText, lxPangoCreateLayout, lxPangoShowLayout, lxPangoSetText, lxPangoSetFontDesc, lxPangoFontFromStr, lxPangoFontFree, lxPangoGetPixelSize, lxPixbufFromFile, lxPixbufWidth, lxPixbufHeight, lxPixbufRowstride, lxPixbufNChannels, lxPixbufHasAlpha, lxPixbufPixels, lxGdkCairoSetPixbuf, lxGUnixFdAdd, lxGSourceRemove, lxGIdleAdd, lxGtkWindowIsActive, lxCairoSetHex from native.linux_api
+import GdkRect, GdkEventKey, GdkEventButton, GdkEventMotion, GdkEventScroll, lxGtkInitCheck, lxGtkEventsPending, lxGtkMainIterDo, lxGtkMain, lxGtkMainQuit, lxGtkWindowNew, lxGtkWindowSetTitle, lxGtkWindowSetDefSize, lxGtkWindowSetDecorated, lxGtkWindowIconify, lxGtkWindowMaximize, lxGtkWindowUnmaximize, lxGtkWindowIsMaximized, lxGtkWindowBeginMove, lxGtkWindowClose, lxGtkDrawingAreaNew, lxGtkContainerAdd, lxGtkSetCanFocus, lxGtkGrabFocus, lxGtkAddEvents, lxGtkQueueDraw, lxGtkDestroy, lxGtkGetWindow, lxGtkAllocW, lxGtkAllocH, lxGtkShowAll, lxGtkImNew, lxGtkImSetWin, lxGtkImFilterKey, lxGtkImFocusIn, lxGtkImFocusOut, lxGtkImSetCursor, lxGtkImGetPreedit, lxGtkImUsePreedit, lxGtkImReset, lxGdkAtomIntern, lxGtkClipboardGet, lxGtkClipboardSetText, lxGtkClipboardWaitText, lxGtkClipboardWaitImage, lxGtkDragDestSet, lxGtkDragDestAddUriTargets, lxGtkDragDestAddImageTargets, lxGtkSelectionGetUris, lxGtkSelectionGetPixbuf, lxGtkDragFinish, lxGStrfreev, lxGdkKeyvalToUnicode, lxGSignalConnect, lxGObjectUnref, lxGFree, lxGTimeoutAdd, lxCairoImgSurfCreate, lxCairoCreate, lxCairoDestroy, lxCairoSurfDestroy, lxCairoSurfWritePng, lxCairoSetRgba, lxCairoRect, lxCairoFill, lxCairoSetFillRule, lxCairoStroke, lxCairoLineWidth, lxCairoLineCap, lxCairoLineJoin, lxCairoMoveTo, lxCairoLineTo, lxCairoNewPath, lxCairoClosePath, lxCairoArc, lxCairoSave, lxCairoRestore, lxCairoClip, lxCairoScale, lxCairoTranslate, lxCairoPaint, lxCairoSelectFont, lxCairoFontSize, lxCairoShowText, lxPangoCreateLayout, lxPangoUpdateLayout, lxPangoShowLayout, lxPangoSetText, lxPangoSetFontDesc, lxPangoFontFromStr, lxPangoFontFree, lxPangoGetPixelSize, lxPixbufFromFile, lxPixbufWidth, lxPixbufHeight, lxPixbufRowstride, lxPixbufNChannels, lxPixbufHasAlpha, lxPixbufPixels, lxGdkCairoSetPixbuf, lxGUnixFdAdd, lxGSourceRemove, lxGIdleAdd, lxGtkWindowIsActive, lxCairoSetHex from native.linux_api
 
 class LxImgCacheEntry {
     filePath: str
@@ -38,6 +38,8 @@ class LxGuiCtx {
     pangoMonoBold: Ptr
     pangoUi: Ptr
     pangoUiSm: Ptr
+    pangoLay: Ptr
+    pangoLayFont: Ptr
     hasPango: bool
     hasPixbuf: bool
     imgCache: List<LxImgCacheEntry>
@@ -53,6 +55,8 @@ class LxGuiCtx {
         this.pangoMonoBold = c.null()
         this.pangoUi = c.null()
         this.pangoUiSm = c.null()
+        this.pangoLay = c.null()
+        this.pangoLayFont = c.null()
         this.hasPango = c.hasLib("libpangocairo-1.0.so.0") && c.hasLib("libpango-1.0.so.0")
         this.hasPixbuf = c.hasLib("libgdk_pixbuf-2.0.so.0")
         this.imgCache = List<LxImgCacheEntry>()
@@ -98,10 +102,26 @@ class LxGuiCtx {
     }
 
     func freeFonts() -> nil {
+        if !this.pangoLay.isNull() { lxGObjectUnref(this.pangoLay); this.pangoLay = c.null() }
+        this.pangoLayFont = c.null()
         if !this.pangoMono.isNull() { lxPangoFontFree(this.pangoMono); this.pangoMono = c.null() }
         if !this.pangoMonoBold.isNull() { lxPangoFontFree(this.pangoMonoBold); this.pangoMonoBold = c.null() }
         if !this.pangoUi.isNull() { lxPangoFontFree(this.pangoUi); this.pangoUi = c.null() }
         if !this.pangoUiSm.isNull() { lxPangoFontFree(this.pangoUiSm); this.pangoUiSm = c.null() }
+    }
+
+    func getPangoLayout(cr: Ptr, fontDesc: Ptr) -> Ptr {
+        if this.pangoLay.isNull() {
+            this.pangoLay = lxPangoCreateLayout(cr)
+            this.pangoLayFont = c.null()
+        } else {
+            lxPangoUpdateLayout(cr, this.pangoLay)
+        }
+        if !this.pangoLay.isNull() && this.pangoLayFont != fontDesc {
+            lxPangoSetFontDesc(this.pangoLay, fontDesc)
+            this.pangoLayFont = fontDesc
+        }
+        return this.pangoLay
     }
 
     func loadCachedPixbuf(filePath: str) -> LxImgCacheEntry? {
@@ -567,13 +587,13 @@ func lxDrawText(ctx: LxGuiCtx, cr: Ptr, fontDesc: Ptr, text: str, x: int, y: int
     if text == "" { return }
     lxCairoSetHex(cr, rgb, 1.0)
     if ctx.hasPango && !fontDesc.isNull() {
-        lay = lxPangoCreateLayout(cr)
-        lxPangoSetFontDesc(lay, fontDesc)
-        lxPangoSetText(lay, text, -1)
-        lxCairoMoveTo(cr, float(x), float(y))
-        lxPangoShowLayout(cr, lay)
-        lxGObjectUnref(lay)
-        return
+        lay = ctx.getPangoLayout(cr, fontDesc)
+        if !lay.isNull() {
+            lxPangoSetText(lay, text, -1)
+            lxCairoMoveTo(cr, float(x), float(y))
+            lxPangoShowLayout(cr, lay)
+            return
+        }
     }
     lxCairoSelectFont(cr, "monospace", 0, 0)
     lxCairoFontSize(cr, 13.0)
@@ -584,15 +604,15 @@ func lxDrawText(ctx: LxGuiCtx, cr: Ptr, fontDesc: Ptr, text: str, x: int, y: int
 func lxMeasureTextWidth(ctx: LxGuiCtx, cr: Ptr, fontDesc: Ptr, text: str) -> int {
     if text == "" { return 0 }
     if ctx.hasPango && !fontDesc.isNull() {
-        lay = lxPangoCreateLayout(cr)
-        lxPangoSetFontDesc(lay, fontDesc)
-        lxPangoSetText(lay, text, -1)
-        wBuf = c.alloc(8)
-        hBuf = c.alloc(8)
-        lxPangoGetPixelSize(lay, wBuf.ptr(), hBuf.ptr())
-        pw = wBuf.readI32(0)
-        lxGObjectUnref(lay)
-        if pw > 0 { return pw }
+        lay = ctx.getPangoLayout(cr, fontDesc)
+        if !lay.isNull() {
+            lxPangoSetText(lay, text, -1)
+            wBuf = c.alloc(8)
+            hBuf = c.alloc(8)
+            lxPangoGetPixelSize(lay, wBuf.ptr(), hBuf.ptr())
+            pw = wBuf.readI32(0)
+            if pw > 0 { return pw }
+        }
     }
     return len(text) * max(7, ctx.cellW)
 }

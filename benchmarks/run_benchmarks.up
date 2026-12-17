@@ -364,7 +364,7 @@ func main() {
     keys = ["upkit", "gtk3_c", "tkinter_py", "pyqt6_py", "avalonia_cs", "webkit2gtk_c", "electron"]
     labels = ["upkit", "GTK3 (C)", "Tkinter", "PyQt6", "Avalonia", "WebKit2GTK", "Electron"]
     arches = [
-        "up (-O3) single native binary (GTK3/Cairo)",
+        "up (-O3) single native binary (X11/Cairo, GTK3 fallback)",
         "gcc (-O3) native GTK3/Cairo baseline",
         "Python 3.13 + Tk/Tcl",
         "Python 3.13 + Qt 6.4 (XCB)",

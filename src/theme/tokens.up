@@ -750,3 +750,91 @@ func designAuditCss(cssText: str) -> List<str> {
     }
     return issues
 }
+
+class ReactiveThemeManager {
+    registry: ThemeRegistry
+    activeId: str
+    revision: int
+    subscribers: List<str>
+    cachedCss: str
+    cachedCssThemeId: str
+    cssBuilds: int
+
+    func init(registry: ThemeRegistry, initialThemeId: str) {
+        this.registry = registry
+        this.activeId = registry.get(initialThemeId).id
+        this.revision = 1
+        this.subscribers = List<str>()
+        this.cachedCss = ""
+        this.cachedCssThemeId = ""
+        this.cssBuilds = 0
+    }
+
+    func current() -> ThemeSpec {
+        return this.registry.get(this.activeId)
+    }
+
+    func subscribe(listenerId: str) -> nil {
+        for i in range(len(this.subscribers)) {
+            if this.subscribers[i] == listenerId { return }
+        }
+        this.subscribers.push(listenerId)
+    }
+
+    func unsubscribe(listenerId: str) -> nil {
+        out = List<str>()
+        for i in range(len(this.subscribers)) {
+            if this.subscribers[i] != listenerId { out.push(this.subscribers[i]) }
+        }
+        this.subscribers = out
+    }
+
+    func setTheme(id: str) -> List<str> {
+        if !this.registry.has(id) || id == this.activeId {
+            return List<str>()
+        }
+        this.activeId = id
+        this.revision += 1
+        this.cachedCss = ""
+        this.cachedCssThemeId = ""
+        notified = List<str>()
+        for i in range(len(this.subscribers)) {
+            notified.push(this.subscribers[i])
+        }
+        return notified
+    }
+
+    func toggleMode() -> List<str> {
+        cur = this.current()
+        if cur.mode == "dark" { return this.setTheme("mono-light") }
+        return this.setTheme("mono-dark")
+    }
+
+    func cssVariables() -> str {
+        if this.cachedCssThemeId == this.activeId && this.cachedCss != "" {
+            return this.cachedCss
+        }
+        this.cachedCss = themeEmitCssVariables(this.current())
+        this.cachedCssThemeId = this.activeId
+        this.cssBuilds += 1
+        return this.cachedCss
+    }
+
+    func resolveToken(tokenName: str) -> str {
+        t = this.current()
+        if tokenName == "bgCanvas" { return t.bgCanvas }
+        if tokenName == "bgSubtle" { return t.bgSubtle }
+        if tokenName == "bgElevated" { return t.bgElevated }
+        if tokenName == "bgActive" { return t.bgActive }
+        if tokenName == "textPrimary" { return t.textPrimary }
+        if tokenName == "textSecondary" { return t.textSecondary }
+        if tokenName == "textTertiary" { return t.textTertiary }
+        if tokenName == "borderSubtle" { return t.borderSubtle }
+        if tokenName == "borderFocus" { return t.borderFocus }
+        if tokenName == "accent" { return t.accent }
+        if tokenName == "accentContrast" { return t.accentContrast }
+        if tokenName == "termBg" { return t.termBg }
+        if tokenName == "termFg" { return t.termFg }
+        return ""
+    }
+}

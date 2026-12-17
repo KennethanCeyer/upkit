@@ -318,6 +318,9 @@ func lxCairoShowText(cr: Ptr, txt: str) -> nil
 @c.extern(lib = "libpangocairo-1.0.so.0", sym = "pango_cairo_create_layout")
 func lxPangoCreateLayout(cr: Ptr) -> Ptr
 
+@c.extern(lib = "libpangocairo-1.0.so.0", sym = "pango_cairo_update_layout")
+func lxPangoUpdateLayout(cr: Ptr, lay: Ptr) -> nil
+
 @c.extern(lib = "libpangocairo-1.0.so.0", sym = "pango_cairo_show_layout")
 func lxPangoShowLayout(cr: Ptr, lay: Ptr) -> nil
 

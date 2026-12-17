@@ -13,4 +13,7 @@ OUT_BIN="$2"
 OPT="${3:--O3}"
 
 up build "$OPT" -o "$OUT_BIN" "$ENTRY"
+if command -v strip >/dev/null 2>&1; then
+    strip --strip-all "$OUT_BIN" 2>/dev/null || strip "$OUT_BIN" 2>/dev/null || true
+fi
 echo "built pure-up single-binary executable -> $OUT_BIN"

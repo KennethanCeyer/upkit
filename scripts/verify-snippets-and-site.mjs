@@ -12,6 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { verifyHtmlEntities } from "../website/scripts/verify-html-entities.mjs";
 
 const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const websiteDir = path.join(repoRoot, "website");
@@ -238,7 +239,7 @@ function verifyBuiltWebsite() {
     for (const e of errors) console.error(`FAIL [website] ${e}`);
     return false;
   }
-  return true;
+  return verifyHtmlEntities();
 }
 
 async function main() {

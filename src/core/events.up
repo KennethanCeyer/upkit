@@ -178,3 +178,149 @@ class ShortcutRegistry {
         return out.join("+")
     }
 }
+
+class KeyboardNavController {
+    itemIds: List<str>
+    labels: List<str>
+    disabled: Map<str, int>
+    activeIdx: int
+    wrap: bool
+    pageStep: int
+
+    func init(wrap: bool, pageStep: int) {
+        this.itemIds = List<str>()
+        this.labels = List<str>()
+        this.disabled = Map<str, int>()
+        this.activeIdx = -1
+        this.wrap = wrap
+        this.pageStep = max(1, pageStep)
+    }
+
+    func setItems(ids: List<str>, labels: List<str>) -> nil {
+        this.itemIds = List<str>()
+        this.labels = List<str>()
+        for i in range(len(ids)) {
+            this.itemIds.push(ids[i])
+            if i < len(labels) { this.labels.push(labels[i]) } else { this.labels.push(ids[i]) }
+        }
+        this.activeIdx = this.findFirstEnabled()
+    }
+
+    func setDisabled(id: str, isDisabled: bool) -> nil {
+        if isDisabled {
+            this.disabled[id] = 1
+        } else {
+            this.disabled[id] = 0
+        }
+        if this.activeIdx >= 0 && this.activeIdx < len(this.itemIds) && this.isIndexDisabled(this.activeIdx) {
+            this.activeIdx = this.findFirstEnabled()
+        }
+    }
+
+    func isIndexDisabled(idx: int) -> bool {
+        if idx < 0 || idx >= len(this.itemIds) { return true }
+        id = this.itemIds[idx]
+        return this.disabled.has(id) && this.disabled[id] != 0
+    }
+
+    func findFirstEnabled() -> int {
+        for i in range(len(this.itemIds)) {
+            if !this.isIndexDisabled(i) { return i }
+        }
+        return -1
+    }
+
+    func findLastEnabled() -> int {
+        i = len(this.itemIds) - 1
+        while i >= 0 {
+            if !this.isIndexDisabled(i) { return i }
+            i -= 1
+        }
+        return -1
+    }
+
+    func activeId() -> str {
+        if this.activeIdx < 0 || this.activeIdx >= len(this.itemIds) { return "" }
+        return this.itemIds[this.activeIdx]
+    }
+
+    func stepBy(delta: int) -> str {
+        n = len(this.itemIds)
+        if n == 0 { return "" }
+        dir = 1
+        if delta < 0 { dir = -1 }
+        cur = this.activeIdx
+        if cur < 0 {
+            if dir > 0 { cur = -1 } else { cur = n }
+        }
+        steps = abs(delta)
+        for s in range(steps) {
+            cand = cur + dir
+            found = -1
+            for tries in range(n) {
+                if cand < 0 || cand >= n {
+                    if !this.wrap { break }
+                    cand = ((cand % n) + n) % n
+                }
+                if !this.isIndexDisabled(cand) {
+                    found = cand
+                    break
+                }
+                cand += dir
+            }
+            if found >= 0 { cur = found } else { break }
+        }
+        if cur >= 0 && cur < n && !this.isIndexDisabled(cur) {
+            this.activeIdx = cur
+        }
+        return this.activeId()
+    }
+
+    func moveNext() -> str { return this.stepBy(1) }
+    func movePrev() -> str { return this.stepBy(-1) }
+    func moveFirst() -> str { this.activeIdx = this.findFirstEnabled(); return this.activeId() }
+    func moveLast() -> str { this.activeIdx = this.findLastEnabled(); return this.activeId() }
+    func movePage(dir: int) -> str {
+        if dir < 0 { return this.stepBy(-this.pageStep) }
+        return this.stepBy(this.pageStep)
+    }
+
+    func typeAhead(prefix: str) -> str {
+        q = prefix.trim().toLower()
+        n = len(this.itemIds)
+        if q == "" || n == 0 { return this.activeId() }
+        start = this.activeIdx + 1
+        for offset in range(n) {
+            idx = (start + offset) % n
+            if !this.isIndexDisabled(idx) && this.labels[idx].toLower().startsWith(q) {
+                this.activeIdx = idx
+                return this.activeId()
+            }
+        }
+        return this.activeId()
+    }
+
+    func handleKey(ev: UiEvent) -> str {
+        k = ev.key.trim().toLower()
+        if k == "arrowdown" || k == "arrowright" { return this.moveNext() }
+        if k == "arrowup" || k == "arrowleft" { return this.movePrev() }
+        if k == "home" { return this.moveFirst() }
+        if k == "end" { return this.moveLast() }
+        if k == "pagedown" { return this.movePage(1) }
+        if k == "pageup" { return this.movePage(-1) }
+        if k == "tab" {
+            if ev.shift { return this.movePrev() }
+            return this.moveNext()
+        }
+        if k == "enter" || k == " " {
+            aid = this.activeId()
+            if aid != "" { return "activate:" + aid }
+            return ""
+        }
+        if k == "escape" { return "dismiss" }
+        if len(k) == 1 && !ev.ctrl && !ev.meta && !ev.alt {
+            return this.typeAhead(k)
+        }
+        return this.activeId()
+    }
+}

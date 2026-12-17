@@ -120,17 +120,25 @@ func uiCheckbox(id: str, label: str, checked: bool, actionId: str) -> UiNode {
     n.setText(label)
     if checked { n.setProp("checked", "true") } else { n.setProp("checked", "false") }
     n.setAria("role", "checkbox")
+    if checked { n.setAria("aria-checked", "true") } else { n.setAria("aria-checked", "false") }
     n.onEvent("change", actionId)
     return n
 }
 
 func uiSlider(id: str, minVal: float, maxVal: float, curVal: float, stepVal: float, actionId: str) -> UiNode {
+    clamped = clamp(curVal, minVal, maxVal)
+    minS = formatFloat(minVal, 2)
+    maxS = formatFloat(maxVal, 2)
+    valS = formatFloat(clamped, 2)
     n = UiNode(id, NodeKind.Slider)
-    n.setProp("min", formatFloat(minVal, 2))
-    n.setProp("max", formatFloat(maxVal, 2))
-    n.setProp("value", formatFloat(clamp(curVal, minVal, maxVal), 2))
+    n.setProp("min", minS)
+    n.setProp("max", maxS)
+    n.setProp("value", valS)
     n.setProp("step", formatFloat(stepVal, 2))
     n.setAria("role", "slider")
+    n.setAria("aria-valuemin", minS)
+    n.setAria("aria-valuemax", maxS)
+    n.setAria("aria-valuenow", valS)
     n.onEvent("input", actionId)
     return n
 }
@@ -297,10 +305,43 @@ func uiToast(id: str, message: str, tone: str) -> UiNode {
 func uiProgressBar(id: str, value: float, maxVal: float) -> UiNode {
     pct = 0.0
     if maxVal > 0.0 { pct = clamp(value / maxVal, 0.0, 1.0) * 100.0 }
+    pctS = formatFloat(pct, 1)
     n = UiNode(id, NodeKind.Progress)
-    n.setProp("percent", formatFloat(pct, 1))
+    n.setProp("percent", pctS)
     n.setAria("role", "progressbar")
+    n.setAria("aria-valuemin", "0")
+    n.setAria("aria-valuemax", "100")
+    n.setAria("aria-valuenow", pctS)
     return n
+}
+
+func uiListBox(id: str, itemIds: List<str>, labels: List<str>, activeIdx: int, ariaLabel: str, selectAction: str) -> UiNode {
+    list = uiColumn(id, 2)
+    list.setProp("class", "upkit-listbox")
+    list.setProp("tabindex", "0")
+    list.setAria("role", "listbox")
+    list.setAria("aria-label", ariaLabel)
+    if activeIdx >= 0 && activeIdx < len(itemIds) {
+        list.setAria("aria-activedescendant", id + "-opt-" + itemIds[activeIdx])
+    }
+    for i in range(len(itemIds)) {
+        oid = itemIds[i]
+        lbl = oid
+        if i < len(labels) { lbl = labels[i] }
+        opt = uiRow(id + "-opt-" + oid, 8)
+        opt.setProp("class", "upkit-listbox-option")
+        opt.setAria("role", "option")
+        if i == activeIdx {
+            opt.setProp("active", "true")
+            opt.setAria("aria-selected", "true")
+        } else {
+            opt.setAria("aria-selected", "false")
+        }
+        opt.onEvent("click", selectAction + ":" + oid)
+        opt.addChild(uiText(id + "-lbl-" + oid, lbl, "primary"))
+        list.addChild(opt)
+    }
+    return list
 }
 
 func uiEmptyState(id: str, iconName: str, title: str, subtitle: str) -> UiNode {
@@ -359,6 +400,8 @@ func uiCommandPalette(id: str, open: bool, query: str, items: List<PaletteItem>,
     if open { n.setProp("open", "true") } else { n.setProp("open", "false") }
     n.setProp("query", query)
     n.setAria("role", "dialog")
+    n.setAria("aria-modal", "true")
+    n.setAria("aria-label", "Command Palette")
     for i in range(len(items)) {
         it = items[i]
         sc = fuzzyScore(query, it.title + " " + it.category)

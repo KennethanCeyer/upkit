@@ -2,8 +2,8 @@
 
 import NodeKind, PatchOp, UiNode, uiCountNodes, uiFindById, uiFindIdsByRole, uiCollectText, uiDiffTrees, uiNodeToJson from src.core.node
 import StateStore, HistoryStack from src.core.reactive
-import Rect, LayoutItem, FlexDirection, JustifyContent, AlignItems, SplitAxis, SplitNode, splitMakeBranch, layoutComputeFlex, layoutComputeGrid, layoutComputeSplit, layoutHitTest, layoutVirtualWindow from src.core.layout
-import EventKind, ShortcutRegistry, shortcutNormalizeChord, makeKeyEvent, makePasteEvent from src.core.events
+import Rect, LayoutItem, FlexDirection, JustifyContent, AlignItems, SplitAxis, SplitNode, splitMakeBranch, layoutComputeFlex, layoutComputeGrid, layoutComputeSplit, layoutHitTest, layoutVirtualWindow, rectIsEmpty, rectUnion, LayoutCache from src.core.layout
+import EventKind, ShortcutRegistry, KeyboardNavController, shortcutNormalizeChord, makeKeyEvent, makePasteEvent from src.core.events
 import Router, FocusManager, I18nCatalog, easeLinear, easeOutCubic, easeInOutQuart, tweenSample from src.core.router
 
 test "ui node tree, queries, JSON, and structural diffing" {
@@ -272,4 +272,111 @@ test "shortcuts, router, focus manager, i18n, and animation curves" {
     assertEq(tweenSample(0.0, 100.0, 0.2, true), 0.0)
     assertEq(tweenSample(0.0, 100.0, 0.8, true), 100.0)
     assertTrue(tweenSample(0.0, 100.0, 0.5, false) > 50.0)
+}
+
+test "LayoutCache dirty-region tracking and KeyboardNavController desktop navigation" {
+    # Rect union & empty checks
+    emptyR = Rect(0.0, 0.0, 0.0, 0.0)
+    rA = Rect(10.0, 20.0, 100.0, 40.0)
+    rB = Rect(50.0, 10.0, 120.0, 80.0)
+    assertTrue(rectIsEmpty(emptyR))
+    assertFalse(rectIsEmpty(rA))
+    assertEq(rectUnion(emptyR, rA).width, 100.0)
+    assertEq(rectUnion(rA, emptyR).width, 100.0)
+    u = rectUnion(rA, rB)
+    assertEq(u.x, 10.0)
+    assertEq(u.y, 10.0)
+    assertEq(u.right(), 170.0)
+    assertEq(u.bottom(), 90.0)
+
+    # LayoutCache split & flex caching + dirty consumption
+    cache = LayoutCache()
+    splitRoot = splitMakeBranch("sp", SplitAxis.Horizontal, 0.3, SplitNode("l", "left"), SplitNode("r", "right"))
+    bounds = Rect(0.0, 0.0, 800.0, 520.0)
+    s1 = cache.getSplit(splitRoot, bounds, 1.0, 1)
+    assertEq(len(s1), 2)
+    assertEq(cache.misses, 1)
+    assertEq(cache.hits, 0)
+    assertTrue(cache.dirty)
+    d1 = cache.consumeDirty()
+    assertEq(d1.width, 800.0)
+    assertFalse(cache.dirty)
+
+    s2 = cache.getSplit(splitRoot, bounds, 1.0, 1)
+    assertEq(len(s2), 2)
+    assertEq(cache.hits, 1)
+    assertEq(cache.misses, 1)
+    assertFalse(cache.dirty)
+
+    # Revision bump invalidates cache
+    s3 = cache.getSplit(splitRoot, bounds, 1.0, 2)
+    assertEq(len(s3), 2)
+    assertEq(cache.misses, 2)
+    _ = cache.consumeDirty()
+    cache.invalidate()
+    assertTrue(cache.dirty)
+    cache.invalidateRect(Rect(20.0, 30.0, 60.0, 40.0))
+    d2 = cache.consumeDirty()
+    assertEq(d2.width, 60.0)
+
+    # Flex layout caching
+    fItems = [
+        LayoutItem("a", 100.0, 0.0, 60.0, 0.0, 30.0),
+        LayoutItem("b", 100.0, 1.0, 60.0, 0.0, 30.0)
+    ]
+    f1 = cache.getFlex(bounds, FlexDirection.Row, JustifyContent.Start, AlignItems.Stretch, 8.0, fItems, 1)
+    assertEq(len(f1), 2)
+    assertEq(cache.misses, 3)
+    f2 = cache.getFlex(bounds, FlexDirection.Row, JustifyContent.Start, AlignItems.Stretch, 8.0, fItems, 1)
+    assertEq(len(f2), 2)
+    assertEq(cache.hits, 2)
+
+    # KeyboardNavController with wrap, disabled skipping, page steps, type-ahead, and keys
+    nav = KeyboardNavController(true, 2)
+    assertEq(nav.activeId(), "")
+    assertEq(nav.stepBy(1), "")
+    assertEq(nav.handleKey(makeKeyEvent("lb", "Enter", false, false, false, false)), "")
+    nav.setItems(["d1", "d2", "d3", "d4", "d5"], ["Alpha", "Beta", "Gamma", "Delta"])
+    assertEq(nav.activeId(), "d1")
+    nav.setDisabled("d2", true)
+    assertEq(nav.moveNext(), "d3")
+    assertEq(nav.movePrev(), "d1")
+    assertEq(nav.movePrev(), "d5")
+    assertEq(nav.moveNext(), "d1")
+    assertEq(nav.moveLast(), "d5")
+    assertEq(nav.moveFirst(), "d1")
+    assertEq(nav.movePage(1), "d4")
+    assertEq(nav.movePage(-1), "d1")
+    nav.setDisabled("d1", true)
+    assertEq(nav.activeId(), "d3")
+    nav.setDisabled("d1", false)
+
+    # handleKey dispatch across arrows, home, end, page, tab, enter, escape, type-ahead
+    assertEq(nav.handleKey(makeKeyEvent("lb", "Home", false, false, false, false)), "d1")
+    assertEq(nav.handleKey(makeKeyEvent("lb", "ArrowDown", false, false, false, false)), "d3")
+    assertEq(nav.handleKey(makeKeyEvent("lb", "ArrowUp", false, false, false, false)), "d1")
+    assertEq(nav.handleKey(makeKeyEvent("lb", "End", false, false, false, false)), "d5")
+    assertEq(nav.handleKey(makeKeyEvent("lb", "PageUp", false, false, false, false)), "d3")
+    assertEq(nav.handleKey(makeKeyEvent("lb", "PageDown", false, false, false, false)), "d5")
+    assertEq(nav.handleKey(makeKeyEvent("lb", "Tab", false, false, false, false)), "d1")
+    assertEq(nav.handleKey(makeKeyEvent("lb", "Tab", false, false, false, true)), "d5")
+    assertEq(nav.handleKey(makeKeyEvent("lb", "d", false, false, false, false)), "d4")
+    assertEq(nav.handleKey(makeKeyEvent("lb", "Enter", false, false, false, false)), "activate:d4")
+    assertEq(nav.handleKey(makeKeyEvent("lb", "Escape", false, false, false, false)), "dismiss")
+    assertEq(nav.handleKey(makeKeyEvent("lb", "F12", false, false, false, false)), "d4")
+    assertEq(nav.typeAhead(""), "d4")
+    assertEq(nav.typeAhead("zzz"), "d4")
+
+    # Non-wrapping mode stops at boundaries & all-disabled returns -1
+    nw = KeyboardNavController(false, 2)
+    nw.setItems(["x", "y"], ["X", "Y"])
+    assertEq(nw.movePrev(), "x")
+    assertEq(nw.moveNext(), "y")
+    assertEq(nw.moveNext(), "y")
+    nw.setDisabled("x", true)
+    nw.setDisabled("y", true)
+    assertEq(nw.activeId(), "")
+    assertEq(nw.findLastEnabled(), -1)
+    assertEq(nw.stepBy(1), "")
+    assertEq(nw.stepBy(-1), "")
 }
