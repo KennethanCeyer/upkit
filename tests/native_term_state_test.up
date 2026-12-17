@@ -994,16 +994,28 @@ test "tab drag reorder, remix icons v4.6 alignment, and realtime telemetry statu
     assertTrue(hasRemixIcon("arrow-up"))
     assertEq(len(decodeRemixIcon("send-plane-2")), 2)
     assertEq(len(decodeRemixIcon("arrow-up")), 1)
+    assertEq(len(termWrapDisplayLine("", 24)), 1)
     wrappedEn = termWrapDisplayLine("alpha beta gamma delta epsilon zeta eta theta", 24)
     assertTrue(len(wrappedEn) >= 2)
-    wrappedKo = termWrapDisplayLine("에이전트에 요청 보내기 한글 줄바꿈 테스트입니다", 24)
+    wrappedHard = termWrapDisplayLine("abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", 24)
+    assertTrue(len(wrappedHard) >= 2)
+    wrappedKo = termWrapDisplayLine("에이전트에 요청 보내기 한글 줄바꿈 테스트입니다 café 🚀🚀", 24)
     assertTrue(len(wrappedKo) >= 2)
     assertEq(termShellQuoteSingle("a'b"), "'a'\\''b'")
 
     win.agentMessages.clear()
+    app.submitAgentPrompt(win, "")
+    assertTrue(len(win.agentMessages) >= 1)
+    app.submitAgentPrompt(win, "split")
+    app.submitAgentPrompt(win, "split down")
+    app.submitAgentPrompt(win, "new tab")
+    app.submitAgentPrompt(win, "theme brogrammer")
+    app.submitAgentPrompt(win, "theme nonexistent_theme_xyz")
+    app.submitAgentPrompt(win, "pwd")
+    app.submitAgentPrompt(win, "ls")
+    app.submitAgentPrompt(win, "explain git rebase")
     app.submitAgentPrompt(win, "run echo UPKIT_AGENT_EXEC_OK")
     if win.agentJobActive {
-        # Wait briefly if a real upterm binary was resolved on host
         for _ in range(50) {
             if app.pollAgentJob(win) { break }
             time.sleepMs(50)
@@ -1013,7 +1025,56 @@ test "tab drag reorder, remix icons v4.6 alignment, and realtime telemetry statu
     assertTrue(joined.contains("UPKIT_AGENT_EXEC_OK"))
     assertFalse(joined.contains("Planned safe action for:"))
 
-    # Guardrail block & instant terminal actions
+    # Exercise appendAgentReplyLines edge cases (empty, whitespace-only, guardrail, >24 lines truncation)
+    app.appendAgentReplyLines(win, "")
+    app.appendAgentReplyLines(win, "   \n\n  ")
+    app.appendAgentReplyLines(win, "agent: already prefixed\n\n  detail line")
+    app.appendAgentReplyLines(win, "[GUARDRAIL BLOCKED] force push")
+    manySb = StrBuf()
+    for li in range(30) { manySb.append("line_" + str(li) + "\n") }
+    app.appendAgentReplyLines(win, manySb.str())
+    assertTrue(win.agentMessages.join("\n").contains("more lines"))
+    assertTrue(len(win.agentMessages) <= 160)
+    # Exercise >160 line trim cap in appendAgentReplyLines
+    for bi in range(8) {
+        app.appendAgentReplyLines(win, manySb.str())
+    }
+    assertTrue(len(win.agentMessages) <= 160)
+
+    # Exercise pollAgentJob (inactive, done normal, done guardrail, timeout)
+    assertFalse(app.pollAgentJob(win))
+    basePoll = path.join(file.tempDir(), "upkit_poll_test_" + str(os.pid()))
+    file.writeAll(basePoll + ".prompt", "hi")
+    file.writeAll(basePoll + ".out", "hello from async worker\nsecond line")
+    file.writeAll(basePoll + ".done", "done")
+    win.agentMessages.push("agent: [qwen2.5:3b] Thinking...")
+    win.agentJobActive = true
+    win.agentJobPromptPath = basePoll + ".prompt"
+    win.agentJobOutPath = basePoll + ".out"
+    win.agentJobDonePath = basePoll + ".done"
+    win.agentJobStartMs = time.nowMs()
+    assertTrue(app.pollAgentJob(win))
+    assertFalse(win.agentJobActive)
+    assertTrue(win.agentMessages.join("\n").contains("hello from async worker"))
+
+    file.writeAll(basePoll + ".out", "[GUARDRAIL BLOCKED] test block")
+    file.writeAll(basePoll + ".done", "done")
+    win.agentJobActive = true
+    win.agentJobOutPath = basePoll + ".out"
+    win.agentJobDonePath = basePoll + ".done"
+    win.agentJobStartMs = time.nowMs()
+    assertTrue(app.pollAgentJob(win))
+    assertEq(app.agentHudTitle, "Guardrail Blocked")
+
+    win.agentJobActive = true
+    win.agentJobPromptPath = ""
+    win.agentJobOutPath = ""
+    win.agentJobDonePath = basePoll + ".never"
+    win.agentJobStartMs = time.nowMs() - 60000
+    assertTrue(app.pollAgentJob(win))
+    assertEq(app.agentHudTitle, "Agent Timeout")
+
+    # Guardrail block & clear
     app.submitAgentPrompt(win, "rm -rf /tmp/never")
     assertEq(app.agentHudTitle, "Guardrail Blocked")
     app.submitAgentPrompt(win, "clear")
