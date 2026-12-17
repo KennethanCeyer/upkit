@@ -107,11 +107,11 @@ func main() {
         ]
     },
     {
-        slug: "layouts-widgets",
+        slug: "layouts",
         group: "UI & Layout",
-        title: "Layouts, Splits & Virtual Scroll",
-        subtitle: "Flexbox, Grid, recursive SplitView & VirtualWindow",
-        description: "Compute exact pixel geometry in pure up with Flexbox, Grid, arbitrary recursive SplitView panes, pointer hit-testing, and virtualized 10,000+ row lists.",
+        title: "Flexbox & Grid Layouts",
+        subtitle: "layoutComputeFlex and layoutComputeGrid pixel solvers",
+        description: "Compute exact pixel geometry in pure `up` with deterministic Flexbox and Grid solvers.",
         sections: [
             {
                 id: "flex-and-grid",
@@ -132,7 +132,16 @@ func computePageLayout() {
     gridBoxes = layoutComputeGrid(Rect(0.0, 0.0, 900.0, 400.0), 3, 120.0, 12.0, 12.0, ["c1", "c2", "c3", "c4", "c5", "c6"])
     print("content:", flexBoxes[1].rect.width, "| card 0:", gridBoxes[0].rect.width)
 }`
-            },
+            }
+        ]
+    },
+    {
+        slug: "splits-virtual",
+        group: "UI & Layout",
+        title: "Split Panes & Virtual Scroll",
+        subtitle: "Recursive SplitView, hit-testing & 10,000+ row VirtualWindow",
+        description: "Compose recursive horizontal/vertical splits, resolve mouse hit-testing, and slice 10,000+ list rows to visible bounds.",
+        sections: [
             {
                 id: "split-panes",
                 heading: "Recursive Split Panes & Virtual Lists",
@@ -192,11 +201,11 @@ func buildLauncher(query: str) -> UiNode {
         ]
     },
     {
-        slug: "reactive-state-routing",
+        slug: "state-history",
         group: "UI & Layout",
-        title: "State, Undo, Shortcuts & Router",
-        subtitle: "StateStore batching, HistoryStack, Mod+ chords & i18n",
-        description: "Manage batched reactive state, multi-step undo/redo history, cross-platform Mod+ keybindings, parameterized path routing, and localization.",
+        title: "State & Undo History",
+        subtitle: "Batched StateStore transactions and bounded HistoryStack",
+        description: "Manage batched reactive state updates and multi-step undo/redo history snapshots.",
         sections: [
             {
                 id: "state-and-history",
@@ -221,7 +230,16 @@ func updateDocument() {
     history.push("Updated draft")
     print("Notified:", len(notified), "| Undo:", history.undo())
 }`
-            },
+            }
+        ]
+    },
+    {
+        slug: "shortcuts-routing",
+        group: "UI & Layout",
+        title: "Shortcuts, Routing & I18n",
+        subtitle: "Mod+ keybindings, parameterized Router & I18nCatalog",
+        description: "Wire cross-platform `Mod+` keyboard shortcuts, parameterized path routing with Back/Forward stacks, and localization catalogs.",
+        sections: [
             {
                 id: "shortcuts-router-i18n",
                 heading: "Cross-Platform Shortcuts, Routing & I18n",
@@ -303,9 +321,9 @@ func runWithTray() {
     {
         slug: "themes",
         group: "Styling & Platform",
-        title: "88 Themes & Inline Media",
-        subtitle: "ThemeRegistry, .colortheme import, image Lightbox & audio",
-        description: "Switch across 88 Light and Dark palettes at runtime, load custom .colortheme files, audit emitted CSS, and render inline images and audio controls.",
+        title: "88 Themes",
+        subtitle: "ThemeRegistry palettes, CSS variables & .colortheme import",
+        description: "Switch across 88 Light and Dark palettes at runtime, load custom `.colortheme` files, and audit emitted CSS.",
         sections: [
             {
                 id: "theme-registry",
@@ -327,7 +345,16 @@ func loadAndAudit() {
     issues = designAuditCss(themeEmitCssVariables(theme))
     print("Loaded:", theme.name, "| total themes:", len(reg.listIds()), "| audit issues:", len(issues))
 }`
-            },
+            }
+        ]
+    },
+    {
+        slug: "inline-media",
+        group: "Styling & Platform",
+        title: "Inline Media & Audio",
+        subtitle: "uiImageView cards, 25%-400% Lightbox & uiAudioPlayer",
+        description: "Render inline image cards, inspect media at 25% to 400% zoom inside Lightbox, and embed native audio controls.",
+        sections: [
             {
                 id: "inline-media",
                 heading: "Inline Image Cards, Lightbox & Audio Controls",
@@ -342,11 +369,11 @@ func loadAndAudit() {
         ]
     },
     {
-        slug: "pty-js",
+        slug: "pty",
         group: "Extensions & Testing",
-        title: "Optional PTY & FastJsRuntime",
-        subtitle: "forkpty / ConPTY shells, JSC FTL JIT & upterm showcase",
-        description: "Opt into native pseudo-terminals and in-process JavaScriptCore FTL JIT scripting only when building terminals, IDEs, or extensible desktop tools.",
+        title: "Pseudo-Terminal (PTY)",
+        subtitle: "Cross-platform forkpty / ConPTY shells and upterm showcase",
+        description: "Opt into native pseudo-terminals via `NativeHost.ptySpawn` on Linux, macOS, and Windows.",
         sections: [
             {
                 id: "real-usecase",
@@ -384,7 +411,16 @@ func runInteractiveShell() {
     print("Exit:", host.ptyExitCode(sid), output.str())
     host.ptyClose(sid)
 }`
-            },
+            }
+        ]
+    },
+    {
+        slug: "js-runtime",
+        group: "Extensions & Testing",
+        title: "FastJsRuntime Plugins",
+        subtitle: "In-process JavaScriptCore FTL JIT & V8 plugin execution",
+        description: "Execute user extensions in-process on JavaScriptCore FTL JIT (with V8 fallback on Windows) with isolated error handling.",
+        sections: [
             {
                 id: "fast-js-runtime",
                 heading: "Embedded JavaScript Plugins (FastJsRuntime)",
@@ -453,9 +489,16 @@ up lint src/ tests/ examples/`
     }
 ]
 
+const DOC_SLUG_ALIASES = {
+    "layouts-widgets": "layouts",
+    "reactive-state-routing": "state-history",
+    "pty-js": "pty"
+}
+
 export func findDocChapter(slug) {
+    const resolved = DOC_SLUG_ALIASES[slug] || slug
     for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
-        if DOC_CHAPTERS[i].slug === slug {
+        if DOC_CHAPTERS[i].slug === resolved {
             return DOC_CHAPTERS[i]
         }
     }

@@ -27,7 +27,7 @@ export func Footer({ navigate }) {
             { label: "Layout Studio", href: "/playground" },
             { label: "GitHub", href: "https://github.com/KennethanCeyer/upkit", external: true }
         ]}
-        ecosystemSites={ECOSYSTEM_SITES}
+        ecosystemCurrent="upkit"
         ecosystemLabel="Ecosystem"
         navigate={navigate}
     />
