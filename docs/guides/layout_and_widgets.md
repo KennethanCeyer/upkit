@@ -115,6 +115,7 @@ Total scroll height: 1100000 px | top offset: 2112 px
 - **Quick-action popup (`uiCommandPalette`):** Pass a list of `PaletteItem` entries and the current search query. `fuzzyScore` automatically matches partial substrings and abbreviations (for example, typing `split` or `sph` surfaces `Split Pane Horizontally`) and ranks closer matches higher.
 
 ```up
+import UiNode from upkit.core.node
 import PaletteItem, uiColumn, uiRow, uiHeading, uiTextInput, uiSlider, uiToggle, uiButton, uiSplitView, uiCommandPalette, validateRequired, validateRange from upkit.widgets.widgets
 
 func buildSettingsAndLauncher() -> UiNode {

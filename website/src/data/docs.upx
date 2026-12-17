@@ -173,7 +173,8 @@ func computeWorkspaceSplits() {
                 codeTitle: "palette.up",
                 codeLang: "up",
                 studioPreset: "palette",
-                code: `import PaletteItem, uiColumn, uiHeading, uiTextInput, uiCommandPalette, validateRequired, validateRange from upkit.widgets.widgets
+                code: `import UiNode from upkit.core.node
+import PaletteItem, uiColumn, uiHeading, uiTextInput, uiCommandPalette, validateRequired, validateRange from upkit.widgets.widgets
 
 func buildLauncher(query: str) -> UiNode {
     items = [

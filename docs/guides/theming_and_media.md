@@ -92,6 +92,7 @@ When users paste an image from the clipboard or attach a local media file in a n
 - `uiAudioPlayer` and `uiVideoPlayer` render inline playback controls with title and duration metadata.
 
 ```up
+import UiNode from upkit.core.node
 import ClipboardKind, platformClipboardFromDataUri from upkit.platform.platform
 import uiColumn, uiImageView, uiAudioPlayer, uiVideoPlayer, uiMediaLightbox from upkit.widgets.widgets
 

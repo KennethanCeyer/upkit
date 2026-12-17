@@ -15,7 +15,13 @@ Running the finished app opens a native OS window (GTK3 on Linux, Win32 on Windo
 
 ## Prerequisites
 
-Install [`up`](https://github.com/KennethanCeyer/up) and `git`. Then install `upkit` locally:
+Install standalone [`up` v0.3.0](https://github.com/KennethanCeyer/up/releases/tag/v0.3.0) (ships with the embedded LLVM 18 + LLD backend; no Zig or C compiler needed) and `git`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.3.0/install.sh | UP_VERSION=0.3.0 sh
+```
+
+Then add `upkit` via `up pkg add upkit` (or verify the pure-`up` package with `install.sh`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upkit/main/install.sh | sh
@@ -23,12 +29,15 @@ curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upkit/main/install.s
 
 ## Step 1: Create Your Project Manifest
 
-Create a new project directory next to `upkit` and declare `upkit` as a dependency in `upkg.toml`. This tells the `up` compiler where to resolve `import ... from upkit.*` modules.
+Create a new project directory next to `upkit` and pin the `up` toolchain and `upkit` dependency in `upkg.toml`. This tells the `up` compiler which toolchain version to use and where to resolve `import ... from upkit.*` modules.
 
 ```toml
 [package]
 name = "notes-app"
 version = "0.1.0"
+
+[toolchain]
+up = "0.3.0"
 
 [dependencies]
 upkit = "../upkit"

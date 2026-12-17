@@ -8,6 +8,9 @@ on:
 permissions:
   contents: write
 
+env:
+  UP_VERSION: "0.3.0"
+
 jobs:
   release-native:
     runs-on: ubuntu-latest
@@ -15,35 +18,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Checkout up compiler core
-        uses: actions/checkout@v4
-        with:
-          repository: KennethanCeyer/up
-          path: _up_core
-
-      - name: Install Zig 0.13.0
-        run: |
-          mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
-          curl -fsSL https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz \
-            | tar -xJ -C "$HOME/.local/opt"
-          ln -sf "$HOME/.local/opt/zig-linux-x86_64-0.13.0/zig" "$HOME/.local/bin/zig"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Bootstrap up compiler
-        working-directory: _up_core
+      - name: Install standalone up v0.3.0
+        shell: bash
         run: |
           set -euo pipefail
-          sh ./install.sh
-          export UP_RUNTIME_DIR="$PWD/runtime"
-          up build -O2 --no-cache -o "${RUNNER_TEMP:-/tmp}/up-stage1" src/main.up
-          "${RUNNER_TEMP:-/tmp}/up-stage1" build -O2 --no-cache -o "${RUNNER_TEMP:-/tmp}/up-stage2" src/main.up
-          mv -f "${RUNNER_TEMP:-/tmp}/up-stage2" "$HOME/.local/bin/up"
-          chmod +x "$HOME/.local/bin/up"
-          rm -rf "$HOME/.local/share/up/runtime" "$HOME/.local/share/up/docs"
-          mkdir -p "$HOME/.local/share/up"
-          cp -R runtime "$HOME/.local/share/up/runtime"
-          cp -R docs "$HOME/.local/share/up/docs"
-          up version
+          curl -fsSL "https://raw.githubusercontent.com/KennethanCeyer/up/v${UP_VERSION}/install.sh" | UP_VERSION="${UP_VERSION}" sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/up" version --verbose
+          "$HOME/.local/bin/up" env
 
       - name: Build pure-up Linux, macOS arm64, and Windows showcase archives
         run: |

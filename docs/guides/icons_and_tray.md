@@ -85,6 +85,7 @@ How `upkit` handles the tray across operating systems:
 For icons inside buttons, tabs, and empty-state screens, `upkit` uses [Remix Icons](https://github.com/Remix-Design/RemixIcon) names (`ri-*`) rather than emojis so icons render at uniform stroke weights across Light and Dark themes.
 
 ```up
+import UiNode from upkit.core.node
 import TabSpec, uiRow, uiIcon, uiIconButton, uiTabBar, uiEmptyState from upkit.widgets.widgets
 
 func buildToolbar() -> UiNode {

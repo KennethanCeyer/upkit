@@ -75,6 +75,7 @@ func generateUpCode(preset, sidebarWidth, density, previewTheme, showTray, showS
 
     if preset === "palette" {
         return [
+            "import UiNode from upkit.core.node",
             "import NativeHost from upkit.platform.native_host",
             "import PaletteItem, uiColumn, uiHeading, uiTextInput, uiSplitView, uiCommandPalette from upkit.widgets.widgets",
             "",

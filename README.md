@@ -25,6 +25,12 @@
 
 ## Install
 
+Requires standalone [`up` v0.3.0](https://github.com/KennethanCeyer/up/releases/tag/v0.3.0) (with embedded LLVM 18 + LLD backend — no external Zig or C compiler required):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.3.0/install.sh | UP_VERSION=0.3.0 sh
+```
+
 Add `upkit` to your `up` project with [upkg](https://upkg.uplang.dev):
 
 ```bash
@@ -34,6 +40,9 @@ up pkg add upkit
 Or declare it in `upkg.toml` and run `up pkg install`:
 
 ```toml
+[toolchain]
+up = "0.3.0"
+
 [dependencies]
 upkit = "^0.1.0"
 ```

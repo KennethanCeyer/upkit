@@ -56,30 +56,20 @@ test "toolbar interaction and design compliance" {
 }
 ```
 
-Run the repository test suite and static linter:
+Run the repository test suite (including the `>=95%` coverage gate), `-O3` strict IEEE-754 release build, and static linter under standalone `up` v0.3.0:
 
 ```bash
-up test --no-cache tests/
+up test --coverage --min-coverage 95 --cov-exclude _gui.up --cov-exclude macos_api.up --cov-exclude win32_api.up --cov-exclude desktop_native.up --cov-exclude pty_native.up --no-cache tests/
 up lint src/ tests/ examples/
+up build -O3 --no-cache -o dist/upkit-showcase examples/showcase_app.up
 ```
 
-Expected output (every `test` block in [`up test`](https://github.com/KennethanCeyer/up) verifies `memLive() == 0` on exit, confirming zero memory leaks):
+Every `test` block in [`up test`](https://github.com/KennethanCeyer/up) runs with deterministic lexical-scope cleanup (verified at 0 leaked bytes across `-O0`, `-O2`, and `-O3` with strict IEEE-754 floating-point parity):
 
 ```text
-PASS  ui node tree, queries, JSON, and structural diffing (0ms, tests/core_test.up)
-PASS  reactive StateStore batching, subscriptions, snapshots, and HistoryStack (1ms, tests/core_test.up)
-PASS  flexbox, grid, recursive split-view, hit-testing, and virtual window layout (0ms, tests/core_test.up)
-PASS  shortcuts, router, focus manager, i18n, and animation curves (0ms, tests/core_test.up)
-PASS  platform OS, config dir, MIME detection, and clipboard media payloads (6ms, tests/platform_native_test.up)
-PASS  native FFI host: real POSIX PTY spawn, interactive I/O, resize, and clean exit (157ms, tests/platform_native_test.up)
-PASS  native fastest JS runtime (JavaScriptCore FTL JIT) eval, JSON, and error isolation (56ms, tests/platform_native_test.up)
-PASS  headless E2E driver, HTML/CSS rendering, media lightbox, and design compliance (2ms, tests/platform_native_test.up)
-PASS  native window icon, system tray lifecycle, and desktop workspace queue (231ms, tests/platform_native_test.up)
-PASS  theme registry, JSON import, and design-style static compliance audit (1ms, tests/widgets_theme_test.up)
-PASS  declarative widgets, form validation, fuzzy palette, media, and Canvas2D (0ms, tests/widgets_theme_test.up)
-
-up test: 11 passed, 0 failed
-up lint: 18 file(s) checked, 0 issues
+up test: PASS coverage 95.0% >= 95.0%
+up test: 41 passed, 0 failed
+up lint: 37 file(s) checked, 0 issues
 ```
 
 ## 3. Optional Module: Interactive OS Shells (PTY)

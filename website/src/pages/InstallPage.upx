@@ -29,6 +29,9 @@ up pkg add upkit`}
 name = "my-desktop-app"
 version = "0.1.0"
 
+[toolchain]
+up = "0.3.0"
+
 [dependencies]
 upkit = "^0.1.0"`}
             />
