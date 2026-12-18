@@ -295,26 +295,33 @@ test "3-OS parity: VT100 key encoding, titlebar/settings/agent clicks, staged pa
     assertFalse(p.hasStagedPaste())
 
     # Inline image chip click -> lightbox -> click dismiss, plus OSC 8 Cmd+Click
-    tmpPng = path.join(file.tempDir(), "upkit_parity_" + str(os.pid()) + ".png")
+    # Switch to tab 0 (single full-width pane) so long macOS/Windows tempDir paths stay on a single terminal row
+    win.activeTab = 0
+    win.winW = 1400
+    _ = guiApplyWindowLayout(app, win, 9, 18, 10, true)
+    pImg = expect(win.activePaneObj(), "pImg")
+    tmpPng = path.join(file.tempDir(), "upkit_p_" + str(os.pid()) + ".png")
     px = c.alloc(16)
     assertTrue(gridWriteRgbaPng(tmpPng, px.ptr(), 2, 2))
-    p.vt.feed("\x1b[2J\x1b[H")
-    p.vt.feed("Image " + tmpPng + "\r\n")
-    p.vt.feed("\x1b]8;;https://upkit.uplang.dev\x07clickme\x1b]8;;\x07\r\n")
+    pImg.vt.feed("\x1b[2J\x1b[H")
+    pImg.vt.feed("Img " + tmpPng + "\r\n")
+    pImg.vt.feed("\x1b]8;;https://upkit.uplang.dev\x07clickme\x1b]8;;\x07\r\n")
     scImg = guiBuildWindowScene(app, win, 9, 18, 10, false, 46, false, 1000)
     assertGe(countOp(scImg, SC_IMAGE), 1)
-    if len(p.thumbHits) > 0 {
-        th0 = p.thumbHits[0]
+    if len(pImg.thumbHits) > 0 {
+        th0 = pImg.thumbHits[0]
         _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", th0.x + 2, th0.y + 2, 0, false, 46), 9, 18, 10)
         assertEq(win.lightboxPath, tmpPng)
         _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", 10, 10, 0, false, 46), 9, 18, 10)
         assertEq(win.lightboxPath, "")
     }
-    mLink = GuiMouseInput("down", p.rectX + 14, p.rectY + 8 + 18 + 4, 0, true, 40)
+    mLink = GuiMouseInput("down", pImg.rectX + 14, pImg.rectY + 8 + 18 + 4, 0, true, 40)
     mLink.meta = true
     rLink = guiDispatchMouseDown(app, win, mLink, 9, 18, 10)
     assertTrue(rLink.openUrl == "https://upkit.uplang.dev" || rLink.handled)
     file.remove(tmpPng)
+    win.winW = 1024
+    _ = guiApplyWindowLayout(app, win, 9, 18, 10, true)
 
     # Win32/Linux window controls + hover + caption drag + double click maximize
     rMin = guiDispatchMouseDown(app, win, GuiMouseInput("down", 1024 - 46 * 3 + 10, 16, 0, false, 46), 9, 18, 10)

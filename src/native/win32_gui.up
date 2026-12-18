@@ -411,6 +411,9 @@ func winLayoutWindow(ctx: WinGuiCtx, win: TermWindow) -> nil {
 
 func winSyncDwm(ctx: WinGuiCtx, hwnd: Ptr) -> nil {
     if hwnd.isNull() { return }
+    m = WinMargins()
+    m.cyTopHeight = 1
+    wDwmExtendFrame(hwnd, m.cPtr())
     val = c.alloc(4)
     dk = 0
     if ctx.app.curTheme().isDark { dk = 1 }
@@ -765,6 +768,20 @@ func winHandleNcHitTest(win: TermWindow, hwnd: Ptr, lp: int64) -> int64 {
     if pt.x > 32767 { pt.x -= 65536 }
     if pt.y > 32767 { pt.y -= 65536 }
     wScreenToClient(hwnd, pt.cPtr())
+    if wIsZoomed(hwnd) == 0 {
+        onL = pt.x < 6
+        onR = pt.x >= win.winW - 6
+        onT = pt.y < 6
+        onB = pt.y >= win.winH - 6
+        if onT && onL { return 13 }
+        if onT && onR { return 14 }
+        if onB && onL { return 16 }
+        if onB && onR { return 17 }
+        if onL { return 10 }
+        if onR { return 11 }
+        if onT { return 12 }
+        if onB { return 15 }
+    }
     if pt.y >= 0 && pt.y < 40 {
         z = guiHitTitlebarZone(win, pt.x, pt.y, false, 46)
         if z == 0 { return 2 }
@@ -774,6 +791,7 @@ func winHandleNcHitTest(win: TermWindow, hwnd: Ptr, lp: int64) -> int64 {
 
 @c.callback
 func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
+    if msg == 131 { return 0 }
     gPtr = c.getGlobal(1)
     if gPtr.isNull() { return wDefWindowProcW(hwnd, msg, wp, lp) }
     ctx = c.fromHandle<WinGuiCtx>(gPtr)
@@ -783,7 +801,6 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         return wDefWindowProcW(hwnd, msg, wp, lp)
     }
     win = expect(wOpt, "win")
-    if msg == 131 && wp != 0 { return 0 }
     if msg == 132 { return winHandleNcHitTest(win, hwnd, lp) }
     if msg == 5 {
         if wIsIconic(hwnd) != 0 { return 0 }
