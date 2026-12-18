@@ -7,7 +7,7 @@ export const BENCH_ENV = {
     methodology: "OS page caches dropped, 1 warmup run per framework, median of 5 cold starts (1 frame), median of 5 sustained runs (60 frames)",
     rules: [
         "Collected on an isolated ephemeral GCP n2-standard-8 (Intel Ice Lake) VM under headless Xvfb (1280x800x24) with OS page caches dropped before timing and automatic VM deletion upon completion.",
-        "Every framework opens a real 800x520 native desktop window with a 220px sidebar (12 rows) and right editor pane, renders N full frames, prints a verified completion token, and exits cleanly.",
+        "Every framework opens a real 800x520 desktop window with a 220px sidebar (12 rows) and right editor pane, renders N full frames, prints a verified completion token, and exits cleanly.",
         "Single-process toolkits (upkit, GTK3 C, Tkinter, PyQt6, Avalonia) use kernel wait4 ru_maxrss; multi-process browser/WebView frameworks (WebKit2GTK, Electron) poll /proc every 5 ms across the full process tree so renderer and helper processes are counted honestly.",
         "App + Runtime Size measures the stripped compiled binary plus required non-OS runtime libraries (single 0.08 MB executable for upkit vs 12.14 MB Tkinter, 23.73 MB PyQt6, and 265.04 MB electron/dist)."
     ]
@@ -17,7 +17,7 @@ export const BENCH_FRAMEWORKS = [
     {
         id: "upkit",
         name: "upkit",
-        arch: "up (-O3) single native binary (X11/Cairo, GTK3 fallback)",
+        arch: "up (-O3) single binary (X11/Cairo, GTK3 fallback)",
         coldStart: 29.8,
         render60: 43.5,
         rss: 7.2,
@@ -97,8 +97,8 @@ export const BENCH_METRICS = [
     },
     {
         id: "render60",
-        label: "60-Frame Render",
-        title: "Sustained 60-Frame Desktop Redraw",
+        label: "60 Frame Render",
+        title: "Sustained 60 Frame Desktop Redraw",
         unit: "ms",
         decimals: 1,
         note: "upkit completes 60 full double-buffered split-pane redraws in 43.5 ms using cached scaled fonts and its pure-up layout solver, running 1.8x faster than Tkinter (79.8 ms), 2.3x faster than PyQt6 (98.8 ms), 3.0x faster than GTK3 C (130.5 ms), and 30.5x faster than Electron (1,325.3 ms)."
@@ -117,6 +117,6 @@ export const BENCH_METRICS = [
         title: "Distributable Binary + Non-OS Runtime Size",
         unit: "MB",
         decimals: 2,
-        note: "upkit compiles to a 0.08 MB (82 KB) stripped self-contained native executable with zero C wrapper shared libraries, compared to 12.14 MB for Tkinter, 23.73 MB for PyQt6, 90.52 MB for WebKit2GTK, 105.06 MB for Avalonia, and 265.04 MB for Electron."
+        note: "upkit compiles to a 0.08 MB (82 KB) stripped self-contained executable with zero C wrapper shared libraries, compared to 12.14 MB for Tkinter, 23.73 MB for PyQt6, 90.52 MB for WebKit2GTK, 105.06 MB for Avalonia, and 265.04 MB for Electron."
     }
 ]

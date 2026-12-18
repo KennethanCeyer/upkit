@@ -23,7 +23,7 @@ export func getRouteMeta(route) {
     if p === "/install" {
         return {
             title: "Install | upkit",
-            description: "Install upkit with up pkg add, run examples/notes_app.up directly, and package a ~405 KB single native binary."
+            description: "Install upkit with up pkg add, run examples/notes_app.up directly, and package a ~405 KB single binary."
         }
     }
     if p === "/benchmarks" {
@@ -50,12 +50,12 @@ export func getRouteMeta(route) {
         }
         return {
             title: "Documentation | upkit",
-            description: "Reference documentation for upkit native windows, layout solvers, system tray icons, 88 themes, PTY, FastJsRuntime, and headless testing."
+            description: "Reference documentation for upkit desktop windows, layout solvers, system tray icons, 88 themes, PTY, FastJsRuntime, and headless testing."
         }
     }
     return {
-        title: "upkit | Native Cross-Platform GUI Toolkit",
-        description: "Build GTK3, Win32, and AppKit native desktop apps in up with zero browser engine, 88 themes, and ~405 KB single binaries."
+        title: "upkit | Cross-Platform Desktop GUI Toolkit",
+        description: "Build GTK3, Win32, and AppKit desktop apps in up with zero browser engine, 88 themes, and ~405 KB single binaries."
     }
 }
 

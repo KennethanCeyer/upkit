@@ -71,9 +71,9 @@ const CHAPTERS = [
 ]
 
 const CHROME_PLATFORMS = [
-    { id: "gtk3", label: "GTK3", subtitle: "HeaderBar · Cairo" },
-    { id: "win32", label: "Win32", subtitle: "DWM · Direct2D" },
-    { id: "appkit", label: "AppKit", subtitle: "NSWindow · Metal" }
+    { id: "gtk3", label: "GTK3", subtitle: "HeaderBar, Cairo" },
+    { id: "win32", label: "Win32", subtitle: "DWM, Direct2D" },
+    { id: "appkit", label: "AppKit", subtitle: "NSWindow, Metal" }
 ]
 
 const TREE_FILES = [
@@ -242,12 +242,12 @@ func drawLayoutSolverCanvas(ctx, w, h, t, isDark, chromeOs, reducedMotion) {
     ctx.fillStyle = pal.muted
     ctx.textBaseline = "middle"
     ctx.textAlign = "left"
-    ctx.fillText("PURE-UP CONSTRAINT SOLVER · FLEXBOX / GRID / SPLITVIEW", padX, 16)
+    ctx.fillText("PURE-UP CONSTRAINT SOLVER, FLEXBOX / GRID / SPLITVIEW", padX, 16)
 
     ctx.textAlign = "right"
     ctx.fillStyle = pal.ink
     const osTag = chromeOs === "win32" ? "WIN32 DWM" : (chromeOs === "appkit" ? "APPKIT" : "GTK3 CAIRO")
-    ctx.fillText(osTag + " · 0.08ms", w - padX, 16)
+    ctx.fillText(osTag + ", 0.08ms", w - padX, 16)
 
     // Animated bounding viewport
     const availW = Math.max(220, w - padX * 2)
@@ -332,7 +332,7 @@ func drawLayoutSolverCanvas(ctx, w, h, t, isDark, chromeOs, reducedMotion) {
 
     ctx.font = "600 9.5px 'Roboto Mono', monospace"
     ctx.fillStyle = pal.ink
-    ctx.fillText("FLEX 1 · EDITOR", rightX + 8, iy + 14)
+    ctx.fillText("FLEX 1, EDITOR", rightX + 8, iy + 14)
     ctx.font = "500 9px 'Roboto Mono', monospace"
     ctx.fillStyle = pal.dim
     ctx.fillText(editorW + "x" + topH, rightX + 8, iy + 27)
@@ -382,7 +382,7 @@ func drawLayoutSolverCanvas(ctx, w, h, t, isDark, chromeOs, reducedMotion) {
 
     ctx.font = "600 9.5px 'Roboto Mono', monospace"
     ctx.fillStyle = pal.ink
-    ctx.fillText("SPLIT.BOTTOM · CONSTRAINTS", rightX + 8, botY + 14)
+    ctx.fillText("SPLIT.BOTTOM, CONSTRAINTS", rightX + 8, botY + 14)
     ctx.font = "500 9px 'Roboto Mono', monospace"
     ctx.fillStyle = pal.muted
     ctx.fillText("nodes: 9  dirty: 0  passes: 1  heap: 0 B", rightX + 8, botY + Math.min(botH - 11, 30))
@@ -428,7 +428,7 @@ func drawReactiveDiffCanvas(ctx, w, h, t, isDark, selectedFileIdx, diffPulseStar
     ctx.textBaseline = "middle"
     ctx.textAlign = "left"
     ctx.fillStyle = pal.muted
-    ctx.fillText("UINODE DIFF · " + file.name, padX, 16)
+    ctx.fillText("UINODE DIFF, " + file.name, padX, 16)
 
     ctx.textAlign = "right"
     ctx.fillStyle = pal.ink
@@ -614,7 +614,7 @@ func drawNotesSurfaceCanvas(ctx, w, h, t, isDark, selectedFileIdx, reducedMotion
 
     ctx.textAlign = "right"
     ctx.fillStyle = pal.dim
-    ctx.fillText(file.lines + " · " + file.size, w - padX, 18)
+    ctx.fillText(file.lines + ", " + file.size, w - padX, 18)
 
     ctx.beginPath()
     ctx.moveTo(0, px(32))
@@ -742,7 +742,7 @@ func drawHeadlessCiCanvas(ctx, w, h, t, isDark, reducedMotion) {
 
         ctx.font = "600 9.5px 'Roboto Mono', monospace"
         ctx.fillStyle = pal.ink
-        ctx.fillText("14/14 PASS · 0 B LEAKS", rx, h - 13)
+        ctx.fillText("14/14 PASS, 0 B LEAKS", rx, h - 13)
     }
 }
 
@@ -1218,24 +1218,24 @@ export func ScrollShowcase({ theme, navigate }) {
     const showMedia = activeIdx === 4
     const activeFile = TREE_FILES[selectedFileIdx] || TREE_FILES[0]
 
-    let statusLeft = "GTK3 · Cairo · pure-up solver"
-    let statusRight = "0.40 MB bin · 42.0 MB RSS"
+    let statusLeft = "GTK3, Cairo, pure-up solver"
+    let statusRight = "0.40 MB bin, 42.0 MB RSS"
     if activeIdx === 0 {
         const plat = CHROME_PLATFORMS.find((p) => p.id === chromeOs) || CHROME_PLATFORMS[0]
-        statusLeft = plat.label + " · " + plat.subtitle
-        statusRight = "solve: 0.08 ms · 0 GC"
+        statusLeft = plat.label + ", " + plat.subtitle
+        statusRight = "solve: 0.08 ms, 0 GC"
     } else if activeIdx === 1 {
-        statusLeft = "StateStore · " + activeFile.dir + activeFile.name
+        statusLeft = "StateStore, " + activeFile.dir + activeFile.name
         statusRight = "uiDiffTrees: 3/10 patched"
     } else if activeIdx === 2 {
-        statusLeft = "Workspace Overview · 3 surfaces"
-        statusRight = "scale(0.48) · HeadlessDriver"
+        statusLeft = "Workspace Overview, 3 surfaces"
+        statusRight = "scale(0.48), HeadlessDriver"
     } else if activeIdx === 3 {
-        statusLeft = "uiCommandPalette · query \"" + activeScenario.query + "\""
+        statusLeft = "uiCommandPalette, query \"" + activeScenario.query + "\""
         statusRight = "validators: ok=true"
     } else if activeIdx === 4 {
-        statusLeft = "ThemeRegistry · 88 built-in"
-        statusRight = "Lightbox " + zoomPct + "% · Audio"
+        statusLeft = "ThemeRegistry, 88 built-in"
+        statusRight = "Lightbox " + zoomPct + "%, Audio"
     }
 
     return <section
@@ -1368,7 +1368,7 @@ export func ScrollShowcase({ theme, navigate }) {
                                             <div className="uk-ws-topbar tnum">
                                                 <span className="uk-ws-label">
                                                     <i className="ri-apps-2-line" aria-hidden="true" />
-                                                    <span>MULTI-WINDOW SPACE · SCALE 0.48x</span>
+                                                    <span>MULTI-WINDOW SPACE, SCALE 0.48x</span>
                                                 </span>
                                                 <span className="uk-ws-meta">3 CONCURRENT NATIVE SURFACES</span>
                                             </div>
@@ -1378,7 +1378,7 @@ export func ScrollShowcase({ theme, navigate }) {
                                                 <div className="uk-ws-card-bar">
                                                     <span className="uk-ws-card-title">
                                                         <i className="ri-equalizer-line" aria-hidden="true" />
-                                                        <span>Settings Form · Window #2</span>
+                                                        <span>Settings Form, Window #2</span>
                                                     </span>
                                                     <span className="uk-ws-pill tnum">ok=true</span>
                                                 </div>
@@ -1417,9 +1417,9 @@ export func ScrollShowcase({ theme, navigate }) {
                                                 <div className="uk-ws-card-bar">
                                                     <span className="uk-ws-card-title">
                                                         <i className="ri-test-tube-line" aria-hidden="true" />
-                                                        <span>HeadlessDriver CI · Window #3</span>
+                                                        <span>HeadlessDriver CI, Window #3</span>
                                                     </span>
-                                                    <span className="uk-ws-pill tnum">up test --no-cache · 0 leaks</span>
+                                                    <span className="uk-ws-pill tnum">up test --no-cache, 0 leaks</span>
                                                 </div>
                                                 <div className="uk-ws-ci-body">
                                                     <canvas
@@ -1625,7 +1625,7 @@ export func ScrollShowcase({ theme, navigate }) {
                                                             {/* Theme Token Sweep over real 2x guide_themes captures */}
                                                             <div className="uk-theme-pane">
                                                                 <div className="uk-pane-head tnum">
-                                                                    <span>THEME TOKENS · 88 PALETTES</span>
+                                                                    <span>THEME TOKENS, 88 PALETTES</span>
                                                                     <span>.colortheme</span>
                                                                 </div>
                                                                 <div className="uk-theme-sweep-frame">

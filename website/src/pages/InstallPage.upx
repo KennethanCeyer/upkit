@@ -11,7 +11,7 @@ export func InstallPage({ navigate }) {
             <p className="section-eyebrow">Install</p>
             <h1 className="section-title">Install upkit</h1>
             <p className="section-lead">
-                upkit is written in pure up with zero C wrapper build steps. Add it to your project via upkg, run native desktop apps immediately, and compile standalone ~405 KB executables.
+                upkit is written in pure up with zero C wrapper build steps. Add it to your project via upkg, run desktop apps immediately, and compile standalone ~405 KB executables.
             </p>
 
             <h2 style={{ fontSize: "20px", marginTop: "32px" }}>1. Add upkit to Your Project</h2>
@@ -36,14 +36,14 @@ up = "0.3.0"
 upkit = "^0.1.0"`}
             />
 
-            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>2. Run Your Native Desktop App</h2>
+            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>2. Run Your Desktop App</h2>
             <CodeBlock
                 title="shell"
                 lang="bash"
                 code={`# Run directly during development
 up run main.up
 
-# Build a standalone native executable (~405 KB on Linux)
+# Build a standalone executable (~405 KB on Linux)
 up build -O3 -o dist/notes-app main.up`}
             />
 

@@ -10,12 +10,12 @@ export const DOC_CHAPTERS = [
         slug: "getting-started",
         group: "Getting Started",
         title: "Sample App & Quick Start",
-        subtitle: "Build, run, and package a 405 KB native desktop app",
-        description: "Open a real native desktop window with a sidebar, monospace editor, window icon, and system tray in under 20 lines of pure up.",
+        subtitle: "Build, run, and package a desktop app",
+        description: "Open a desktop window with a sidebar, monospace editor, window icon, and system tray in under 20 lines of pure up.",
         sections: [
             {
                 id: "first-window",
-                heading: "Your First Native Desktop App",
+                heading: "Your First Desktop App",
                 body: "`upkit` compiles desktop applications straight to GTK3 + Cairo on Linux, Win32 + DWM on Windows, and AppKit on macOS through `up`'s built-in `import c` ABI. No browser engine and no C wrapper files are required.",
                 demo: {
                     dark: "/images/sample_app_dark.png",
@@ -44,13 +44,13 @@ func main() {
             {
                 id: "single-binary",
                 heading: "Run Directly or Build a Single Binary",
-                body: "Iterate with `up run` during development, or compile a single self-contained native executable (`~405 KB` stripped on Linux x86_64) with no runtime bundle.",
+                body: "Iterate with `up run` during development, or compile a single self-contained executable (`~405 KB` stripped on Linux x86_64) with no runtime bundle.",
                 codeTitle: "shell",
                 codeLang: "bash",
                 code: `# Run directly during development
 up run examples/notes_app.up
 
-# Build a single standalone native binary (~405 KB)
+# Build a single standalone binary (~405 KB)
 ./scripts/build_single.sh examples/notes_app.up dist/notes-app -O3`
             }
         ]
@@ -78,7 +78,7 @@ up run examples/notes_app.up
             {
                 id: "desktop-capture",
                 heading: "Deterministic Window Captures",
-                body: "Use `host.desktopCapture` to open a native window with a chosen active item and theme mode, capture a pixel-accurate PNG, and close cleanly for automated visual regression checks.",
+                body: "Use `host.desktopCapture` to open a desktop window with a chosen active item and theme mode, capture a pixel-accurate PNG, and close cleanly for automated visual regression checks.",
                 demo: {
                     dark: "/images/guide_sample_selected_dark.png",
                     light: "/images/guide_sample_selected_light.png",
@@ -273,7 +273,7 @@ func wireNavigation() {
         group: "Styling & Platform",
         title: "App Icons & System Tray",
         subtitle: "Window icons, OS tray lifecycle & Remix Icons",
-        description: "Set native window and taskbar icons, manage background system tray indicators with live tooltips, and enforce Remix Icon hygiene.",
+        description: "Set window and taskbar icons, manage background system tray indicators with live tooltips, and enforce Remix Icon hygiene.",
         sections: [
             {
                 id: "window-icons",
@@ -473,12 +473,12 @@ test "toolbar interaction and design compliance" {
             {
                 id: "measured-benchmarks",
                 heading: "Measured Desktop GUI Benchmarks",
-                body: "Measured across 7 peer desktop frameworks opening an identical `800x520` split-pane window on native Linux ext4 (`DISPLAY=:0`): `upkit` ships a `0.40 MB` single binary with `42.0 MB` peak tree RSS and `310.0 ms` 60-frame redraw, matching hand-written C GTK3.",
+                body: "Measured across 7 peer desktop frameworks opening an identical `800x520` split-pane window on native Linux ext4 (`DISPLAY=:0`): `upkit` ships a `0.40 MB` single binary with `42.0 MB` peak tree RSS and `310.0 ms` 60 frame redraw, matching hand-written C GTK3.",
                 demo: {
                     dark: "/images/bench_gui_dark.svg",
                     light: "/images/bench_gui_light.svg",
                     alt: "Measured GUI toolkit benchmark chart comparing upkit against GTK3, PyQt6, WebKit2GTK, Avalonia, and Electron",
-                    caption: "Measured cold start, 60-frame redraw, peak process-tree RSS, and binary size across 7 desktop GUI frameworks."
+                    caption: "Measured cold start, 60 frame redraw, peak process-tree RSS, and binary size across 7 desktop GUI frameworks."
                 },
                 codeTitle: "shell",
                 codeLang: "bash",

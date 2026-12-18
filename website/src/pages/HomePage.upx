@@ -7,8 +7,8 @@ import { BenchmarkChart } from '../components/BenchmarkChart.upx'
 const FEATURES = [
     {
         icon: "ri-window-line",
-        title: "True Native Windows",
-        text: "Binds directly to GTK3/Cairo, Win32/DWM, and AppKit with zero C wrapper files or browser bloat."
+        title: "Direct OS Windows",
+        text: "Binds directly to GTK3/Cairo, Win32/DWM, and AppKit with no C wrapper files or browser runtime."
     },
     {
         icon: "ri-palette-line",
@@ -17,18 +17,18 @@ const FEATURES = [
     },
     {
         icon: "ri-notification-badge-line",
-        title: "Icons & System Tray",
+        title: "Icons and System Tray",
         text: "Set taskbar and titlebar icons plus background system tray indicators across Linux, Windows, and macOS."
     },
     {
         icon: "ri-layout-masonry-line",
-        title: "Pure-up Layouts & Widgets",
+        title: "Layouts and Widgets",
         text: "Flexbox, Grid, recursive SplitView, VirtualWindow, batched StateStore, Undo/Redo, and Ctrl+K palettes."
     },
     {
         icon: "ri-terminal-box-line",
-        title: "Optional PTY & JS Runtime",
-        text: "Add native forkpty/ConPTY shells or JavaScriptCore FTL JIT plugins only when your app needs them."
+        title: "Optional PTY and JS Runtime",
+        text: "Add forkpty/ConPTY shells or JavaScriptCore JIT plugins only when your app needs them."
     },
     {
         icon: "ri-test-tube-line",
@@ -68,10 +68,10 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
             <div className="container">
                 <div className="hero-grid">
                     <div>
-                        <p className="section-eyebrow">Native Desktop GUI Toolkit</p>
-                        <h1 className="hero-title">Native desktop UI.<br />Zero browser engine.</h1>
+                        <p className="section-eyebrow">Desktop GUI Toolkit</p>
+                        <h1 className="hero-title">Desktop UI in up.<br />No browser engine.</h1>
                         <p className="hero-desc">
-                            Build GTK3, Win32, and AppKit desktop apps in up. No Electron, no GC pauses, 405 KB binaries.
+                            Build GTK3, Win32, and AppKit desktop apps in up without Electron or GC pauses.
                         </p>
                         <div className="btn-row">
                             <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>
@@ -106,7 +106,7 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
             <div className="metric-strip">
                 <div className="metric-item">
                     <span className="metric-value tnum">0.40 MB</span>
-                    <span className="metric-label">Single native binary (vs 265 MB Electron)</span>
+                    <span className="metric-label">Single binary (vs 265 MB Electron)</span>
                 </div>
                 <div className="metric-item">
                     <span className="metric-value tnum">42.0 MB</span>
@@ -114,7 +114,7 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
                 </div>
                 <div className="metric-item">
                     <span className="metric-value tnum">310 ms</span>
-                    <span className="metric-label">60-frame redraw (matches C GTK3)</span>
+                    <span className="metric-label">60 frame redraw (matches C GTK3)</span>
                 </div>
                 <div className="metric-item">
                     <span className="metric-value tnum">88</span>
@@ -128,7 +128,7 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
         <section className="section">
             <div className="container">
                 <p className="section-eyebrow">Architecture</p>
-                <h2 className="section-title">Direct OS bindings, zero wrapper bloat.</h2>
+                <h2 className="section-title">Direct OS bindings without wrapper overhead.</h2>
                 <div className="feature-grid">
                     {FEATURES.map((f) => <div key={f.title} className="feature-item">
                         <i className={f.icon + " feature-icon"} aria-hidden="true" />
@@ -162,11 +162,11 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
                         <ul className="showcase-list">
                             <li>
                                 <i className="ri-layout-column-line" aria-hidden="true" />
-                                <span>Native CSD titlebar, tabs, and recursive split panes with zero browser engine.</span>
+                                <span>OS window titlebar, tabs, and recursive split panes with no browser engine.</span>
                             </li>
                             <li>
                                 <i className="ri-terminal-line" aria-hidden="true" />
-                                <span>Native forkpty and Windows ConPTY sessions for zsh, bash, PowerShell, and WSL.</span>
+                                <span>forkpty and Windows ConPTY sessions for zsh, bash, PowerShell, and WSL.</span>
                             </li>
                             <li>
                                 <i className="ri-contrast-2-line" aria-hidden="true" />
@@ -226,12 +226,12 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
         <section className="section section-muted">
             <div className="container">
                 <p className="section-eyebrow">Documentation</p>
-                <h2 className="section-title">Start building native apps.</h2>
+                <h2 className="section-title">Start building desktop apps.</h2>
                 <div className="feature-grid">
                     <a href="/docs/getting-started" className="feature-item" onClick={(e) => go(e, "/docs/getting-started")}>
                         <i className="ri-window-2-line feature-icon" aria-hidden="true" />
-                        <h3 className="feature-title">Sample App & Native Host</h3>
-                        <p className="feature-text">Build, run, and package a 405 KB native desktop app with window and tray icons.</p>
+                        <h3 className="feature-title">Sample App and Host</h3>
+                        <p className="feature-text">Build, run, and package a desktop app with window and tray icons.</p>
                     </a>
                     <a href="/docs/widgets-and-forms" className="feature-item" onClick={(e) => go(e, "/docs/widgets-and-forms")}>
                         <i className="ri-layout-grid-line feature-icon" aria-hidden="true" />

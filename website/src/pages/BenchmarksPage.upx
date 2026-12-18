@@ -21,7 +21,7 @@ export func BenchmarksPage() {
                             <th>Framework</th>
                             <th>Architecture</th>
                             <th>Cold Start (1f)</th>
-                            <th>60-Frame Render</th>
+                            <th>60 Frame Render</th>
                             <th>Peak Tree RSS</th>
                             <th>App + Runtime Size</th>
                         </tr>

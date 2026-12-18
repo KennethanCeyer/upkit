@@ -6,7 +6,7 @@
 <h1 align="center">upkit</h1>
 
 <p align="center">
-  A cross-platform native desktop GUI toolkit for <a href="https://uplang.dev">up</a> on Linux, macOS, and Windows.
+  A cross-platform desktop GUI toolkit for <a href="https://uplang.dev">up</a> on Linux, macOS, and Windows.
 </p>
 
 <p align="center">
@@ -21,11 +21,11 @@
   <img src="./docs/assets/sample_app_light.png#gh-light-mode-only" width="800" alt="Native GTK3 window capture of examples/notes_app.up in light mode" />
 </p>
 
-`upkit` renders directly through native OS desktop frameworks (X11/Cairo with GTK3 fallback on Linux, Win32 + DWM on Windows, AppKit on macOS) through `up` C bindings, with no C wrapper build step, no bundled browser engine, and no garbage-collection pauses. Apps compile into a single native binary (from `82 KB` stripped for desktop apps up to `~405 KB` with full optional modules) with window and tray icons, declarative widgets, 88 Light/Dark themes, and optional PTY and embedded JS modules.
+`upkit` renders directly through OS desktop frameworks (X11/Cairo with GTK3 fallback on Linux, Win32 + DWM on Windows, AppKit on macOS) via `up` C bindings, with no C wrapper build step, no bundled browser engine, and no garbage-collection pauses. Apps compile into a single executable (from `82 KB` stripped up to `~405 KB` with all optional modules) with window and tray icons, declarative widgets, 88 Light/Dark themes, and optional PTY and embedded JS modules.
 
 ## Install
 
-Requires standalone [`up` v0.3.0](https://github.com/KennethanCeyer/up/releases/tag/v0.3.0) (with embedded LLVM 18 + LLD backend — no external Zig or C compiler required):
+Requires [`up` v0.3.0](https://github.com/KennethanCeyer/up/releases/tag/v0.3.0) or newer:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.3.0/install.sh | UP_VERSION=0.3.0 sh
@@ -60,7 +60,7 @@ up run examples/notes_app.up
 
 ## Quick Start
 
-Open a native window with a custom app icon, system tray icon, split sidebar, and monospace editor:
+Open a desktop window with a custom app icon, system tray icon, split sidebar, and monospace editor:
 
 ```up
 import NativeHost from upkit.platform.native_host
@@ -79,7 +79,7 @@ func main() {
 }
 ```
 
-Run directly or compile into a single native executable:
+Run directly or compile into a single executable:
 
 ```bash
 up run main.up
@@ -88,7 +88,7 @@ up build -O3 -o dist/notes-app main.up
 
 ## Benchmarks
 
-Measured on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04.5 LTS under Xvfb, OS page caches dropped; [run 50098335964](https://github.com/KennethanCeyer/up/actions/runs/50098335964))** across 7 desktop GUI frameworks opening an identical `800x520` split-pane window (1 warmup + median of 5 cold starts, median of 5 x 60-frame redraws, and full process-tree Peak RSS; sources and methodology in [benchmarks/](./benchmarks/README.md)):
+Measured on an isolated **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04.5 LTS under Xvfb, OS page caches dropped; [run 50098335964](https://github.com/KennethanCeyer/up/actions/runs/50098335964))** across 7 desktop GUI frameworks opening an identical `800x520` split-pane window (1 warmup + median of 5 cold starts, median of 5 x 60 frame redraws, and full process-tree Peak RSS; sources and methodology in [benchmarks/](./benchmarks/README.md)):
 
 ![GUI Toolkit Benchmarks](./docs/assets/bench_gui_dark.svg#gh-dark-mode-only)
 ![GUI Toolkit Benchmarks](./docs/assets/bench_gui_light.svg#gh-light-mode-only)
@@ -96,7 +96,7 @@ Measured on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2
 <details>
 <summary>Full measured results table on GCP n2-standard-8 (lower is better)</summary>
 
-| Framework | Cold Start (1f) | 60-Frame Render | Peak Tree RSS | App + Runtime Size |
+| Framework | Cold Start (1f) | 60 Frame Render | Peak Tree RSS | App + Runtime Size |
 | --- | ---: | ---: | ---: | ---: |
 | **`upkit` (`-O3`)** | **29.8 ms** | **43.5 ms** | **7.2 MB** | **0.08 MB** |
 | Tkinter (Python 3) | 75.5 ms | 79.8 ms | 22.2 MB | 12.14 MB |
@@ -110,11 +110,11 @@ Measured on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2
 
 ## Showcase (`upterm`)
 
-[`upterm`](https://upterm.uplang.dev) is a cross-platform native terminal built on `upkit` with nested splits, 88 live themes, inline media, and native IME support:
+[`upterm`](https://upterm.uplang.dev) is a cross-platform terminal built on `upkit` with nested splits, 88 themes, inline media, and IME support:
 
 <p align="center">
-  <img src="./docs/assets/usecase_upterm_dark.png#gh-dark-mode-only" width="800" alt="Native window capture of upterm in dark mode" />
-  <img src="./docs/assets/usecase_upterm_light.png#gh-light-mode-only" width="800" alt="Native window capture of upterm in light mode" />
+  <img src="./docs/assets/usecase_upterm_dark.png#gh-dark-mode-only" width="800" alt="Desktop window capture of upterm in dark mode" />
+  <img src="./docs/assets/usecase_upterm_light.png#gh-light-mode-only" width="800" alt="Desktop window capture of upterm in light mode" />
 </p>
 
 ## Documentation

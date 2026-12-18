@@ -5,7 +5,7 @@ const INITIAL_NOTES = [
     {
         id: "release-notes.md",
         meta: "docs/   1.4 KB",
-        content: "# upkit 0.1 Release Notes\n\n- Native GTK3/Cairo, Win32/DWM, and AppKit windows\n- Single ~405 KB self-contained native executable\n- 88 built-in Light and Dark themes plus .colortheme\n- Zero browser engine and zero GC pauses\n"
+        content: "# upkit 0.1 Release Notes\n\n- GTK3/Cairo, Win32/DWM, and AppKit windows\n- Single ~405 KB self-contained executable\n- 88 built-in Light and Dark themes plus .colortheme\n- Zero browser engine and zero GC pauses\n"
     },
     {
         id: "upkg.toml",
@@ -36,7 +36,7 @@ const PALETTE_ITEMS = [
 const DASHBOARD_CARDS = [
     { id: "c1", label: "Binary Size", value: "0.40 MB", sub: "stripped -O3" },
     { id: "c2", label: "Peak Tree RSS", value: "42.0 MB", sub: "GTK3 / Cairo" },
-    { id: "c3", label: "60-Frame Redraw", value: "310.0 ms", sub: "5.2 ms / frame" },
+    { id: "c3", label: "60 Frame Redraw", value: "310.0 ms", sub: "5.2 ms / frame" },
     { id: "c4", label: "Theme Registry", value: "88", sub: ".colortheme ready" }
 ]
 
@@ -337,7 +337,7 @@ export func PlaygroundPage({ initialPreset, appTheme }) {
             </div>
 
             <div className="studio-split">
-                <div className="native-win" data-preview-theme={previewTheme} aria-label="Interactive native window preview">
+                <div className="native-win" data-preview-theme={previewTheme} aria-label="Interactive desktop window preview">
                     <div className="native-headerbar">
                         <div className="native-header-left">
                             <span className="native-app-icon">uk</span>
