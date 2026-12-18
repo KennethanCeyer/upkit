@@ -382,10 +382,10 @@ func macPaintNotesWindow(
     macFillRectTd(cg, fh, 0.0, headerH, sideW, contentH)
     ctx.drawLine(fh, sideW - 0.5, headerH, sideW - 0.5, fh - statusH, border, 1.0)
 
-    ctx.drawText(fh, ctx.fontUiXs, "WORKSPACE FILES", 14.0, headerH + 14.0, 9.5, fgMuted)
+    ctx.drawText(fh, ctx.fontUiXs, "WORKSPACE FILES", 14.0, headerH + 15.0, 9.5, fgMuted)
 
-    # Search input box
-    sY = headerH + 34.0
+    # Search input box (starts cleanly below the 42pt editor toolbar line)
+    sY = headerH + 44.0
     macSetHexFill(cg, bgInput, 1.0)
     macFillRoundRectTd(cg, fh, 12.0, sY, sideW - 24.0, 30.0, 6.0)
     macSetHexStroke(cg, borderStrong, 1.0)
@@ -479,8 +479,8 @@ func macPaintNotesWindow(
             ctx.drawText(fh, ctx.fontMono, ln, edX + 46.0, ly, 12.0, fgCode)
         }
     }
-    # Crisp 1px caret at start of line 1
-    ctx.drawLine(fh, edX + 46.0, bodyTop - 1.0, edX + 46.0, bodyTop + 15.0, fgPrimary, 1.0)
+    # Crisp 1px caret cleanly to the left of line 1
+    ctx.drawLine(fh, edX + 43.0, bodyTop - 1.0, edX + 43.0, bodyTop + 15.0, fgPrimary, 1.0)
     macCgRestore(cg)
 
     # Bottom status bar (28px)
@@ -643,8 +643,8 @@ func macDesktopRunOrCapture(
                         } else {
                             macMsgVoid1(nsWin, macSel("performWindowDragWithEvent:"), ev)
                         }
-                    } else if mx < 248 && my >= 120 {
-                        row = (my - 120) / 54
+                    } else if mx < 248 && my >= 130 {
+                        row = (my - 130) / 54
                         if row >= 0 && row < len(items) {
                             selIdx = row
                             dirty = true
@@ -656,8 +656,8 @@ func macDesktopRunOrCapture(
                     mx = int(ptBuf.readF64(0) + 0.5)
                     my = winH - int(ptBuf.readF64(8) + 0.5)
                     nhov = -1
-                    if mx >= 10 && mx < 238 && my >= 120 {
-                        cand = (my - 120) / 54
+                    if mx >= 10 && mx < 238 && my >= 130 {
+                        cand = (my - 130) / 54
                         if cand >= 0 && cand < len(items) { nhov = cand }
                     }
                     if nhov != hoverRow {
