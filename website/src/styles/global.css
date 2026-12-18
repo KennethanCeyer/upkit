@@ -4130,3 +4130,52 @@ pre {
     order: 3;
   }
 }
+
+@media (max-width: 540px) {
+  .hero-app-bar {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .hero-app-bar-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 6px;
+  }
+  .hero-app-title {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .hero-app-bar-actions {
+    gap: 4px;
+  }
+  .hero-app-chip[title*="Tray"],
+  .hero-app-chrome-btns {
+    display: none;
+  }
+  .native-headerbar {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .native-header-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 6px;
+  }
+  .native-app-icon {
+    width: 20px;
+    height: 20px;
+  }
+  .native-title {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .native-path,
+  .native-win-btns {
+    display: none;
+  }
+  .native-tray-pill {
+    padding: 2px 6px;
+    font-size: 10px;
+    gap: 4px;
+  }
+}
