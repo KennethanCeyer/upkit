@@ -482,6 +482,22 @@ func macClipboardSet(text: str) -> nil {
     macMsgBool2(pb, macSel("setString:forType:"), macNsStr(text), nsType)
 }
 
+func macOpenUrl(url: str) -> bool {
+    u = url.trim()
+    lo = u.toLower()
+    if !(lo.startsWith("https://") || lo.startsWith("http://") || lo.startsWith("mailto:") || lo.startsWith("file://")) {
+        return false
+    }
+    nsUrlCls = macCls("NSURL")
+    wsCls = macCls("NSWorkspace")
+    if nsUrlCls.isNull() || wsCls.isNull() { return false }
+    nsUrl = macMsgPtr1(nsUrlCls, macSel("URLWithString:"), macNsStr(u))
+    if nsUrl.isNull() { return false }
+    ws = macMsgPtr0(wsCls, macSel("sharedWorkspace"))
+    if ws.isNull() { return false }
+    return macMsgBool1(ws, macSel("openURL:"), nsUrl) != 0
+}
+
 class MacBitmapImage {
     width: int
     height: int

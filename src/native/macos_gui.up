@@ -10,7 +10,7 @@ import decodeRemixIcon from native.remix_icons
 import ideGenerateSamplePng from native.ide_viewers
 import IdeDockState, IdeDockScene, ideHandleClick, ideHandleKey, ideHandleScroll, ideCreateDemoWorkspace, ideAuditDesignCompliance from native.ide_dock
 import buildIdeDockScene from native.ide_scene_render
-import macLoadFrameworks, macCls, macSel, macNsStr, macStrFromNs, macCfStr, macResolveCtAttrKey, macResolveCfCallbacks, macInvokeWindowInit, macInvokeGetRect, macInvokeGetPoint, macInvokeGetF64, macMsgPtr0, macMsgPtr1, macMsgPtr2, macMsgPtrNextEvent, macMsgVoid0, macMsgVoid1, macMsgVoidBool, macMsgVoidI64, macMsgVoidU64, macMsgVoidF64, macMsgBool0, macMsgU64, macMsgU16, macCfRelease, macCfDictCreateMutable, macCfDictSetValue, macCfAttrStrCreate, macCgColorSpaceRgb, macCgColorSpaceRelease, macCgColorCreate, macCgColorRelease, macCgBitmapCreate, macCgBitmapCreateImage, macCgImageRelease, macCgContextRelease, macCgSave, macCgRestore, macCgScale, macCgSetLineWidth, macCgBeginPath, macCgMoveTo, macCgLineTo, macCgAddArc, macCgClosePath, macCgFillPath, macCgEoFillPath, macCgFlush, macCgStrokePath, macCgClip, macCgSetTextPos, macCgSetAntialias, macCgSetAllowsFontSmooth, macCgSetShouldSmoothFonts, macCtFontCreate, macCtFontCreateForStr, macCtTryFontExact, macCtFontHasCodepoint, macCtLineCreate, macCtLineDraw, macCtLineBounds, macSetHexFill, macSetHexStroke, macPathRectTopDown, macFillRectTd, macStrokeRectTd, macFillRoundRectTd, macStrokeRoundRectTd, macClipboardGet, macClipboardGetFileUrl, macClipboardSet, MacBitmapImage, macLoadBitmapImage, MacImeHost, MacImeResult, macSampleCpuTicks, macSampleMemPct from native.macos_api
+import macLoadFrameworks, macCls, macSel, macNsStr, macStrFromNs, macCfStr, macResolveCtAttrKey, macResolveCfCallbacks, macInvokeWindowInit, macInvokeGetRect, macInvokeGetPoint, macInvokeGetF64, macMsgPtr0, macMsgPtr1, macMsgPtr2, macMsgPtrNextEvent, macMsgVoid0, macMsgVoid1, macMsgVoidBool, macMsgVoidI64, macMsgVoidU64, macMsgVoidF64, macMsgBool0, macMsgI64, macMsgU64, macMsgU16, macCfRelease, macCfDictCreateMutable, macCfDictSetValue, macCfAttrStrCreate, macCgColorSpaceRgb, macCgColorSpaceRelease, macCgColorCreate, macCgColorRelease, macCgBitmapCreate, macCgBitmapCreateImage, macCgImageRelease, macCgContextRelease, macCgSave, macCgRestore, macCgScale, macCgSetLineWidth, macCgBeginPath, macCgMoveTo, macCgLineTo, macCgAddArc, macCgClosePath, macCgFillPath, macCgEoFillPath, macCgFlush, macCgStrokePath, macCgClip, macCgSetTextPos, macCgSetAntialias, macCgSetAllowsFontSmooth, macCgSetShouldSmoothFonts, macCtFontCreate, macCtFontCreateForStr, macCtTryFontExact, macCtFontHasCodepoint, macCtLineCreate, macCtLineDraw, macCtLineBounds, macSetHexFill, macSetHexStroke, macPathRectTopDown, macFillRectTd, macStrokeRectTd, macPathRoundRectTopDown, macFillRoundRectTd, macStrokeRoundRectTd, macClipboardGet, macClipboardGetFileUrl, macClipboardSet, macOpenUrl, MacBitmapImage, macLoadBitmapImage, MacImeHost, MacImeResult, macSampleCpuTicks, macSampleMemPct from native.macos_api
 
 class MacGuiCtx {
     app: TermAppState
@@ -1632,6 +1632,38 @@ func macLayoutWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
     }
 }
 
+func macTabBounds(win: TermWindow, idx: int) -> List<int> {
+    visTabs = len(win.tabs)
+    tw = 168
+    avail = win.winW - 200
+    if visTabs > 0 && visTabs * tw > avail {
+        tw = avail / visTabs
+        if tw < 96 { tw = 96 }
+    }
+    tx = 76 + idx * (tw + 4)
+    return [tx, tw]
+}
+
+func macTruncateUtf8(s: str, maxBytes: int) -> str {
+    if len(s) <= maxBytes { return s }
+    cut = maxBytes
+    while cut > 0 && (s.byteAt(cut) & 192) == 128 {
+        cut -= 1
+    }
+    if cut <= 0 { return "…" }
+    return s.readN(0, cut).toStr() + "…"
+}
+
+func macCommitTabRename(win: TermWindow) -> nil {
+    if win.renameTabIdx >= 0 && win.renameTabIdx < len(win.tabs) {
+        nm = win.renameInput.buf.trim()
+        if nm != "" {
+            win.tabs[win.renameTabIdx].title = nm
+        }
+    }
+    win.renameTabIdx = -1
+}
+
 func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
     cg = ctx.cgCtx
     if cg.isNull() { return }
@@ -1691,21 +1723,71 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
                 macStrokeRoundRectTd(cg, fh, float(tx) + 0.5, 6.5, float(tw) - 1.0, 32.5, 6.0)
             }
         }
-        lblCol = t.textSecondary
-        if isAct { lblCol = t.textPrimary }
-        ttl = tbItem.title
-        if len(ttl) > 16 { ttl = ttl.readN(0, 15).toStr() + "…" }
-        macDrawTextTd(ctx, cg, fh, ctx.fontUi, ttl, float(tx + 12), 16.0, ctx.uiAscent, lblCol)
-        # Remix Icon close button optically centered in a 20x20 hover pill (vertical center y=23.0)
-        clsCx = float(tx + tw - 15)
-        clsCy = 23.0
-        clsCol = t.textSecondary
-        if win.hoverZone == 2000 + i {
-            macSetHexFill(cg, t.bgActive, 1.0)
-            macFillRoundRectTd(cg, fh, clsCx - 10.0, clsCy - 10.0, 20.0, 20.0, 5.0)
-            clsCol = t.textPrimary
+        if win.renameTabIdx == i {
+            macSetHexFill(cg, t.bgElevated, 1.0)
+            macFillRoundRectTd(cg, fh, float(tx + 4), 8.0, float(tw - 8), 26.0, 5.0)
+            macSetHexStroke(cg, t.textPrimary, 1.0)
+            macCgSetLineWidth(cg, 1.0)
+            macStrokeRoundRectTd(cg, fh, float(tx + 4), 8.0, float(tw - 8), 26.0, 5.0)
+            renBuf = win.renameInput.buf
+            renPre = ctx.app.imePreeditFor(win, "rename")
+            inRenX = float(tx + 10)
+            inRenW = float(max(24, tw - 20))
+            macCgSave(cg)
+            macPathRectTopDown(cg, fh, inRenX - 1.0, 9.0, inRenW, 24.0)
+            macCgClip(cg)
+            curPosR = clamp(win.renameInput.cursor, 0, len(renBuf))
+            rPre = renBuf.readN(0, curPosR).toStr()
+            rPost = renBuf.readN(curPosR, len(renBuf) - curPosR).toStr()
+            wRPre = macMeasureTextWidth(ctx, ctx.fontUi, rPre)
+            wRIme = macMeasureTextWidth(ctx, ctx.fontUi, renPre)
+            rScroll = 0.0
+            if wRPre + wRIme > inRenW - 6.0 {
+                rScroll = (wRPre + wRIme) - (inRenW - 6.0)
+            }
+            rBaseX = inRenX - rScroll
+            if win.renameInput.hasSelection() && renPre == "" {
+                rs0 = min(win.renameInput.cursor, win.renameInput.selAnchor)
+                rs1 = max(win.renameInput.cursor, win.renameInput.selAnchor)
+                rSelPre = renBuf.readN(0, rs0).toStr()
+                rSelTxt = renBuf.readN(rs0, rs1 - rs0).toStr()
+                rsx = rBaseX + macMeasureTextWidth(ctx, ctx.fontUi, rSelPre)
+                rsw = max(4.0, macMeasureTextWidth(ctx, ctx.fontUi, rSelTxt))
+                macSetHexFill(cg, t.bgActive, 0.85)
+                macFillRoundRectTd(cg, fh, rsx, 11.0, rsw, 20.0, 3.0)
+            }
+            if rPre != "" {
+                macDrawTextTd(ctx, cg, fh, ctx.fontUi, rPre, rBaseX, 15.0, ctx.uiAscent, t.textPrimary)
+            }
+            if renPre != "" {
+                rImeX = rBaseX + wRPre
+                macSetHexFill(cg, t.bgActive, 0.9)
+                macFillRoundRectTd(cg, fh, rImeX - 1.0, 11.0, wRIme + 2.0, 20.0, 3.0)
+                macDrawTextTd(ctx, cg, fh, ctx.fontUi, renPre, rImeX, 15.0, ctx.uiAscent, t.textPrimary)
+                macDrawLineTd(cg, fh, rImeX, 29.0, rImeX + wRIme, 29.0, t.textPrimary, 1.0)
+            }
+            if rPost != "" {
+                macDrawTextTd(ctx, cg, fh, ctx.fontUi, rPost, rBaseX + wRPre + wRIme, 15.0, ctx.uiAscent, t.textPrimary)
+            }
+            rCurX = rBaseX + wRPre + wRIme
+            macDrawLineTd(cg, fh, rCurX, 12.0, rCurX, 29.0, t.textPrimary, 1.0)
+            macCgRestore(cg)
+        } else {
+            lblCol = t.textSecondary
+            if isAct { lblCol = t.textPrimary }
+            ttl = macTruncateUtf8(tbItem.title, 20)
+            macDrawTextTd(ctx, cg, fh, ctx.fontUi, ttl, float(tx + 12), 16.0, ctx.uiAscent, lblCol)
+            # Remix Icon close button optically centered in a 20x20 hover pill (vertical center y=23.0)
+            clsCx = float(tx + tw - 15)
+            clsCy = 23.0
+            clsCol = t.textSecondary
+            if win.hoverZone == 2000 + i {
+                macSetHexFill(cg, t.bgActive, 1.0)
+                macFillRoundRectTd(cg, fh, clsCx - 10.0, clsCy - 10.0, 20.0, 20.0, 5.0)
+                clsCol = t.textPrimary
+            }
+            macDrawRemixIconCentered(cg, fh, "close", clsCx, clsCy, 15.0, clsCol)
         }
-        macDrawRemixIconCentered(cg, fh, "close", clsCx, clsCy, 15.0, clsCol)
         tx += tw + 4
     }
 
@@ -1986,7 +2068,7 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
                 macSetHexFill(cg, pillBg, 1.0)
                 macFillRoundRectTd(cg, fh, float(hintX), float(hintY), float(hintW), float(hintH), 6.0)
                 macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, hintTxt, float(hintX + 10), float(hintY + 5), ctx.uiSmAscent, pillMuted)
-            } else if isActivePane && !win.agentFocused && !win.searchOpen && !win.settingsOpen && p.vt.scrollOffset == 0 {
+            } else if isActivePane && !win.agentFocused && !win.searchOpen && !win.settingsOpen && win.renameTabIdx < 0 && p.vt.scrollOffset == 0 {
                 curR = clamp(p.vt.curRow, 0, p.vt.rows - 1)
                 curC = clamp(p.vt.curCol, 0, p.vt.cols - 1)
                 curX = ox + curC * cw
@@ -2116,6 +2198,16 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
 
 func macActiveImeCaretRect(ctx: MacGuiCtx, win: TermWindow) -> List<float> {
     kind = ctx.app.imeTargetKind(win)
+    if kind == "rename" {
+        tb = macTabBounds(win, win.renameTabIdx)
+        tx = tb[0]
+        tw = tb[1]
+        rBuf = win.renameInput.buf
+        curPos = clamp(win.renameInput.cursor, 0, len(rBuf))
+        pre = rBuf.readN(0, curPos).toStr()
+        cx = float(tx + 10) + macMeasureTextWidth(ctx, ctx.fontUi, pre) + macMeasureTextWidth(ctx, ctx.fontUi, win.imePreedit)
+        return [min(cx, float(tx + tw - 12)), 10.0, 22.0]
+    }
     if kind == "search" {
         sw = min(384, max(260, win.winW - 32))
         sx = max(12, win.winW - sw - 16)
@@ -2304,6 +2396,11 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr, allowRawChars: 
         }
         if lo == "a" || keyCode == 0 {
             if !isShift {
+                if win.renameTabIdx >= 0 && win.renameTabIdx < len(win.tabs) {
+                    win.renameInput.selectAll()
+                    win.paintPending = true
+                    return false
+                }
                 if (win.agentSplitOpen || ctx.app.agentHudOpen) && win.agentFocused {
                     win.agentInput.selectAll()
                     win.paintPending = true
@@ -2317,6 +2414,23 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr, allowRawChars: 
             }
         }
         if lo == "x" || keyCode == 7 {
+            if win.renameTabIdx >= 0 && win.renameTabIdx < len(win.tabs) {
+                if win.renameInput.buf != "" {
+                    macClipboardSet(win.renameInput.buf)
+                    win.renameInput.clear()
+                    win.paintPending = true
+                }
+                return false
+            }
+            if win.searchOpen {
+                if win.searchInput.buf != "" {
+                    macClipboardSet(win.searchInput.buf)
+                    win.searchInput.clear()
+                    ctx.app.runSearch(win)
+                    win.paintPending = true
+                }
+                return false
+            }
             if (win.agentSplitOpen || ctx.app.agentHudOpen) && win.agentFocused {
                 if win.agentInput.buf != "" {
                     macClipboardSet(win.agentInput.buf)
@@ -2327,6 +2441,18 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr, allowRawChars: 
             }
         }
         if lo == "c" || keyCode == 8 {
+            if win.renameTabIdx >= 0 && win.renameTabIdx < len(win.tabs) {
+                if win.renameInput.buf != "" {
+                    macClipboardSet(win.renameInput.buf)
+                }
+                return false
+            }
+            if win.searchOpen {
+                if win.searchInput.buf != "" {
+                    macClipboardSet(win.searchInput.buf)
+                }
+                return false
+            }
             if (win.agentSplitOpen || ctx.app.agentHudOpen) && win.agentFocused {
                 if win.agentInput.buf != "" {
                     macClipboardSet(win.agentInput.buf)
@@ -2345,6 +2471,14 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr, allowRawChars: 
             return false
         }
         if lo == "v" || keyCode == 9 {
+            if win.renameTabIdx >= 0 && win.renameTabIdx < len(win.tabs) {
+                txt = macClipboardGet().replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+                if txt != "" {
+                    win.renameInput.insertText(txt)
+                    win.paintPending = true
+                }
+                return false
+            }
             if (win.agentSplitOpen || ctx.app.agentHudOpen) && win.agentFocused {
                 txt = macClipboardGet().replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
                 if txt != "" {
@@ -2392,6 +2526,66 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr, allowRawChars: 
                 }
                 return false
             }
+        }
+        return false
+    }
+
+    # Cross-platform Ctrl+Shift+F parity shortcut for Search Bar (preserves readline Ctrl+F)
+    if isCtrl && isShift && (charsNoMod.toLower() == "f" || keyCode == 3) {
+        win.searchOpen = !win.searchOpen
+        if win.searchOpen { win.searchInput.clear() }
+        win.paintPending = true
+        return false
+    }
+
+    # Inline Tab Rename keyboard handling (UTF-8 safe Backspace/Delete + IME commit/cancel)
+    if win.renameTabIdx >= 0 && win.renameTabIdx < len(win.tabs) {
+        if keyCode == 53 {
+            win.renameTabIdx = -1
+            win.paintPending = true
+            return false
+        }
+        if keyCode == 36 || keyCode == 76 {
+            macCommitTabRename(win)
+            win.paintPending = true
+            return false
+        }
+        if keyCode == 51 {
+            win.renameInput.backspace()
+            win.paintPending = true
+            return false
+        }
+        if keyCode == 117 {
+            win.renameInput.delForward()
+            win.paintPending = true
+            return false
+        }
+        if keyCode == 123 {
+            win.renameInput.moveLeft(isShift)
+            win.paintPending = true
+            return false
+        }
+        if keyCode == 124 {
+            win.renameInput.moveRight(isShift)
+            win.paintPending = true
+            return false
+        }
+        if keyCode == 115 {
+            win.renameInput.cursor = 0
+            if !isShift { win.renameInput.selAnchor = 0 }
+            win.paintPending = true
+            return false
+        }
+        if keyCode == 119 {
+            win.renameInput.cursor = len(win.renameInput.buf)
+            if !isShift { win.renameInput.selAnchor = win.renameInput.cursor }
+            win.paintPending = true
+            return false
+        }
+        if allowRawChars && chars != "" && chars.byteAt(0) >= 32 {
+            win.renameInput.insertText(chars)
+            win.paintPending = true
+            return false
         }
         return false
     }
@@ -2670,6 +2864,15 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr, allowRawChars: 
 
 func macHandleMouseDown(ctx: MacGuiCtx, win: TermWindow, nsWin: Ptr, ev: Ptr, mx: int, my: int) -> bool {
     # Returns true if app should quit
+    if win.renameTabIdx >= 0 && win.renameTabIdx < len(win.tabs) {
+        rb = macTabBounds(win, win.renameTabIdx)
+        if my >= 40 || mx < rb[0] || mx > rb[0] + rb[1] {
+            macCommitTabRename(win)
+            win.paintPending = true
+        } else {
+            return false
+        }
+    }
     if win.dropConfirmOpen {
         mw = min(560, win.winW - 40)
         mh = 196
@@ -2736,10 +2939,19 @@ func macHandleMouseDown(ctx: MacGuiCtx, win: TermWindow, nsWin: Ptr, ev: Ptr, mx
             idx = z - 1000
             if idx >= 0 && idx < len(win.tabs) {
                 win.activeTab = idx
-                win.dragTabIdx = idx
-                win.dragTabStartX = mx
-                win.dragTabCurX = mx
-                win.dragTabActive = false
+                clicks = macMsgI64(ev, macSel("clickCount"))
+                if clicks >= 2 {
+                    win.renameTabIdx = idx
+                    win.renameInput.setText(win.tabs[idx].title)
+                    win.renameInput.selectAll()
+                    win.dragTabIdx = -1
+                    win.dragTabActive = false
+                } else {
+                    win.dragTabIdx = idx
+                    win.dragTabStartX = mx
+                    win.dragTabCurX = mx
+                    win.dragTabActive = false
+                }
                 macLayoutWindow(ctx, win)
                 win.paintPending = true
             }
@@ -3050,7 +3262,9 @@ func macHandleMouseDown(ctx: MacGuiCtx, win: TermWindow, nsWin: Ptr, ev: Ptr, mx
     }
     win.agentFocused = false
 
-    # Focus clicked pane & start text selection
+    # Focus clicked pane & start text selection (or Cmd+Click OSC 8 hyperlink)
+    evMods = macMsgU64(ev, macSel("modifierFlags"))
+    isCmdClick = (evMods & 1048576) != 0
     tOpt = win.activeTabObj()
     if !isNil(tOpt) {
         tb = expect(tOpt, "tab")
@@ -3060,7 +3274,13 @@ func macHandleMouseDown(ctx: MacGuiCtx, win: TermWindow, nsWin: Ptr, ev: Ptr, mx
             if mx >= p.rectX && mx < p.rectX + p.rectW && my >= p.rectY && my < p.rectY + p.rectH {
                 tb.activePane = pi
                 rowIdx = clamp((my - (p.rectY + 8)) / ctx.cellH, 0, p.vt.rows - 1)
-                colIdx = colFromPixelX(p.vt.visibleRow(rowIdx), p.rectX + 10, ctx.cellW, ctx.cellH, mx)
+                row = p.vt.visibleRow(rowIdx)
+                colIdx = colFromPixelX(row, p.rectX + clamp(ctx.app.paddingPx, 4, 28), ctx.cellW, ctx.cellH, mx)
+                if isCmdClick && colIdx >= 0 && colIdx < len(row) && row[colIdx].linkUrl != "" {
+                    _ = macOpenUrl(row[colIdx].linkUrl)
+                    win.paintPending = true
+                    return false
+                }
                 p.selActive = false
                 p.selDragging = true
                 p.selR0 = rowIdx
@@ -3520,9 +3740,10 @@ func macSmokeTest(app: TermAppState) -> int {
         return -7
     }
 
-    # Verify headless CoreGraphics + CoreText rendering (including Powerlevel10k Unicode, Search Bar, Agent Split, Tabbed Settings)
+    # Verify headless CoreGraphics + CoreText rendering (Powerlevel10k Unicode, OSC 8 hyperlinks, IME across Terminal/Agent/Search/Rename, Tabbed Settings)
     p.vt.feed("╭─ \xee\x82\xb6\xef\x85\xb9 \xef\x81\xbc ~/upterm \xee\x82\xb0 \xee\x82\xa0 main ✔ \xee\x82\xb4\r\n")
     p.vt.feed("╰─ ❯ upterm color theme uplight-dark\r\n")
+    p.vt.feed("Link: \x1b]8;;https://upterm.uplang.dev\x07upterm-docs\x1b]8;;\x07 한글日本語\r\n")
     p.vt.feed("\x1b]7773;upterm;font;size;15\x07")
     ctls = p.vt.drainControlCmds()
     if len(ctls) == 0 || !app.applyControlCommand(win, ctls[0]) || app.fontSize != 15 {
@@ -3530,28 +3751,120 @@ func macSmokeTest(app: TermAppState) -> int {
         ctx.cleanup()
         return -9
     }
+    foundLink = false
+    for rLink in range(p.vt.rows) {
+        rowL = p.vt.visibleRow(rLink)
+        for cLink in range(len(rowL)) {
+            if rowL[cLink].linkUrl == "https://upterm.uplang.dev" {
+                foundLink = true
+                break
+            }
+        }
+        if foundLink { break }
+    }
+    if !foundLink {
+        app.shutdownAll()
+        ctx.cleanup()
+        return -11
+    }
     if !ctx.ensureSurface(1024, 640, 1.0) {
         app.shutdownAll()
         ctx.cleanup()
         return -8
     }
+
+    # Verify Hangul/CJK IME routing & UTF-8 Backspace across Terminal, Agent, Search, and Tab Rename
+    win.searchOpen = false
+    win.agentSplitOpen = false
+    win.agentFocused = false
+    win.renameTabIdx = -1
+    if app.imeTargetKind(win) != "terminal" {
+        app.shutdownAll()
+        ctx.cleanup()
+        return -12
+    }
+    win.imeComposing = true
+    win.imePreedit = "한"
+    if app.imePreeditFor(win, "terminal") != "한" {
+        app.shutdownAll()
+        ctx.cleanup()
+        return -12
+    }
+    macPaintWindow(ctx, win)
+    app.clearImeState(win)
+
     win.searchOpen = true
+    win.searchInput.clear()
+    if !app.routeImeCommit(win, "한글検索") || win.searchInput.buf != "한글検索" {
+        app.shutdownAll()
+        ctx.cleanup()
+        return -13
+    }
+    win.searchInput.backspace()
+    if win.searchInput.buf != "한글検" {
+        app.shutdownAll()
+        ctx.cleanup()
+        return -13
+    }
     win.searchInput.setText("upterm")
     app.runSearch(win)
+
+    win.searchOpen = false
     win.agentSplitOpen = true
+    win.agentFocused = true
+    win.agentInput.clear()
+    if !app.routeImeCommit(win, "에이전트日本語") || win.agentInput.buf != "에이전트日本語" {
+        app.shutdownAll()
+        ctx.cleanup()
+        return -14
+    }
+    win.agentInput.backspace()
+    if win.agentInput.buf != "에이전트日本" {
+        app.shutdownAll()
+        ctx.cleanup()
+        return -14
+    }
+    win.agentInput.clear()
     app.submitAgentPrompt(win, "inspect workspace")
-    _ = macSampleTelemetry(ctx, win)
-    app.telemetry.pushCpuSample(24)
-    app.telemetry.pushCpuSample(38)
-    app.telemetry.pushMemSample(58)
-    app.telemetry.setBattery(true, 88, true)
-    # Verify tab drag-to-reorder helper
+
+    # Verify tab drag-to-reorder + inline Korean tab rename + UTF-8 Backspace + IME preedit paint
     app.createTabInWindow(win, app.defaultShell, 100, 30, false)
     if len(win.tabs) < 2 || !app.moveTabInWindow(win, 0, 1) {
         app.shutdownAll()
         ctx.cleanup()
         return -10
     }
+    win.renameTabIdx = 0
+    win.renameInput.clear()
+    if app.imeTargetKind(win) != "rename" || !app.routeImeCommit(win, "작업터미널テスト") {
+        app.shutdownAll()
+        ctx.cleanup()
+        return -15
+    }
+    win.renameInput.backspace()
+    if win.renameInput.buf != "작업터미널テス" {
+        app.shutdownAll()
+        ctx.cleanup()
+        return -15
+    }
+    win.imeComposing = true
+    win.imePreedit = "트"
+    macLayoutWindow(ctx, win)
+    macPaintWindow(ctx, win)
+    app.clearImeState(win)
+    macCommitTabRename(win)
+    if win.renameTabIdx != -1 || win.tabs[0].title != "작업터미널テス" {
+        app.shutdownAll()
+        ctx.cleanup()
+        return -15
+    }
+
+    win.searchOpen = true
+    _ = macSampleTelemetry(ctx, win)
+    app.telemetry.pushCpuSample(24)
+    app.telemetry.pushCpuSample(38)
+    app.telemetry.pushMemSample(58)
+    app.telemetry.setBattery(true, 88, true)
     macLayoutWindow(ctx, win)
     macPaintWindow(ctx, win)
     win.settingsOpen = true
