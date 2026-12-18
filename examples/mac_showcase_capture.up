@@ -1,0 +1,32 @@
+# upkit/examples/mac_showcase_capture.up - Live macOS AppKit NSWindow launcher for guide screenshots
+
+import os
+import macShowcaseWindowRun from src.native.macos_desktop_gui
+
+func parseMs(s: str, fallback: int) -> int {
+    t = s.trim()
+    if len(t) == 0 { return fallback }
+    v = 0
+    for i in range(len(t)) {
+        b = t.byteAt(i)
+        if b < 48 || b > 57 { return fallback }
+        v = v * 10 + (b - 48)
+    }
+    if v <= 0 { return fallback }
+    return v
+}
+
+func main() {
+    args = os.args()
+    scene = "widgets"
+    mode = "dark"
+    autoMs = 3500
+    if len(args) >= 2 && args[1] != "" { scene = args[1] }
+    if len(args) >= 3 && args[2] != "" { mode = args[2] }
+    if len(args) >= 4 { autoMs = parseMs(args[3], 3500) }
+    rc = macShowcaseWindowRun(scene, mode, 920, 560, "docs/assets/app_icon.png", autoMs)
+    if rc != 0 {
+        print("mac_showcase_capture rc=", rc)
+        os.exit(1)
+    }
+}

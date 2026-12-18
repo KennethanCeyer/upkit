@@ -1,30 +1,48 @@
-# upkit/examples/notes_app.up - Real native desktop Notes application built with upkit
+# upkit/examples/notes_app.up - Cross-platform desktop Notes application built with upkit
 
 import os
 import NativeHost from src.platform.native_host
+
+func parseIdx(raw: str) -> int {
+    t = raw.trim()
+    if len(t) == 0 { return 0 }
+    v = 0
+    for i in range(len(t)) {
+        b = t.byteAt(i)
+        if b < 48 || b > 57 { return 0 }
+        v = v * 10 + (b - 48)
+    }
+    return v
+}
 
 func populateNotes(host: NativeHost) -> nil {
     host.desktopReset()
     host.desktopAddItem(
         "release-notes.md",
         "docs/   1.4 KB",
-        "# upkit 0.1 Release Notes\n\n## Highlights\n- Native GTK3 / AppKit / Win32 desktop UI with pure-up C interop\n- Deterministic scope-based memory with zero GC pauses\n- 88 built-in Light and Dark themes plus .colortheme import\n- POSIX forkpty and Windows ConPTY bindings via NativeHost\n\n## Build Commands\n    up test tests/\n    up run examples/notes_app.up\n"
+        "# upkit 0.1 Release Notes\n\n## Highlights\n- OS desktop windows via AppKit, GTK3/X11, and Win32\n- Deterministic scope-based memory with zero GC pauses\n- 88 built-in Light and Dark themes plus .colortheme import\n- POSIX forkpty and Windows ConPTY bindings via NativeHost\n\n## Build Commands\n    up test tests/\n    up run examples/notes_app.up\n"
     )
     host.desktopAddItem(
         "upkg.toml",
         "root/   112 B",
-        "[package]\nname = \"notes-app\"\nversion = \"0.1.0\"\n\n[dependencies]\nupkit = \"../upkit\"\n"
+        "[package]\nname = \"notes-app\"\nversion = \"0.1.0\"\n\n[toolchain]\nup = \"0.3.0\"\n\n[dependencies]\nupkit = \"^0.1.0\"\n"
     )
     host.desktopAddItem(
         "shortcuts.md",
         "docs/   640 B",
-        "# Keyboard Shortcuts\n\n- Mod+N      Create new note\n- Mod+P      Filter workspace files\n- Mod+S      Save current document\n- Mod+Shift+L Toggle Light and Dark theme\n"
+        "# Keyboard Shortcuts\n\n- Mod+N       Create new note\n- Mod+P       Filter workspace files\n- Mod+S       Save current document\n- Mod+Shift+L Toggle Light and Dark theme\n"
     )
     host.desktopAddItem(
         "tray-config.up",
         "src/    420 B",
         "import NativeHost from upkit.platform.native_host\n\nfunc initTray(host: NativeHost) -> int {\n    host.setWindowIcon(\"docs/assets/app_icon.png\")\n    return host.trayCreate(\"notes-app\", \"docs/assets/app_icon.png\", \"upkit Notes\")\n}\n"
     )
+}
+
+func backendLabel(plat: str) -> str {
+    if plat == "macos" { return "AppKit" }
+    if plat == "windows" { return "Win32" }
+    return "GTK3"
 }
 
 func main() {
@@ -35,18 +53,21 @@ func main() {
     }
 
     host.setWindowIcon("docs/assets/app_icon.png")
-    tray = host.trayCreate("upkit-notes", "docs/assets/app_icon.png", "upkit Notes — Active")
+    tray = host.trayCreate("upkit-notes", "docs/assets/app_icon.png", "upkit Notes")
     populateNotes(host)
+
+    activeIdx = parseIdx(os.env("UPKIT_ACTIVE_IDX"))
+    backend = backendLabel(host.nativePlatform())
 
     outDark = os.env("UPKIT_CAPTURE_DARK")
     outLight = os.env("UPKIT_CAPTURE_LIGHT")
     if outDark != "" || outLight != "" {
         if outDark != "" {
-            rcD = host.desktopCapture("Notes — upkit", "~/workspace/upkit", "dark", 920, 560, 0, "GTK3 Native   Mono Dark   Tray Ready", outDark)
+            rcD = host.desktopCapture("Notes - upkit", "~/workspace/upkit", "dark", 920, 560, activeIdx, backend + "   Mono Dark   Tray Ready", outDark)
             print("captured dark:", outDark, "rc=", rcD)
         }
         if outLight != "" {
-            rcL = host.desktopCapture("Notes — upkit", "~/workspace/upkit", "light", 920, 560, 0, "GTK3 Native   Mono Light   Tray Ready", outLight)
+            rcL = host.desktopCapture("Notes - upkit", "~/workspace/upkit", "light", 920, 560, activeIdx, backend + "   Mono Light   Tray Ready", outLight)
             print("captured light:", outLight, "rc=", rcL)
         }
         if tray > 0 { host.trayDestroy(tray) }
@@ -55,6 +76,8 @@ func main() {
 
     mode = os.env("UPKIT_THEME_MODE")
     if mode == "" { mode = "dark" }
-    host.desktopRun("Notes — upkit", "~/workspace/upkit", mode, 920, 560, 0, "GTK3 Native   Tray Ready")
+    modeLabel = "Mono Dark"
+    if mode == "light" { modeLabel = "Mono Light" }
+    host.desktopRun("Notes - upkit", "~/workspace/upkit", mode, 920, 560, activeIdx, backend + "   " + modeLabel + "   Tray Ready")
     if tray > 0 { host.trayDestroy(tray) }
 }

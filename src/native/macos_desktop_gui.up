@@ -1,0 +1,1215 @@
+# upkit/src/native/macos_desktop_gui.up - Native macOS Cocoa/AppKit + CoreGraphics/CoreText desktop window host
+
+import c
+import os
+import time
+import DeskItem from native.desktop_native
+import writeRgbaPng from native.term_state
+import decodeRemixIcon from native.remix_icons
+import ThemeRegistry, ThemeSpec from theme.tokens
+import PaletteItem, fuzzyScore, validateRequired, validateRange from widgets.widgets
+import macLoadFrameworks, macCls, macSel, macNsStr, macStrFromNs, macCfStr, macResolveCtAttrKey, macResolveCfCallbacks, macInvokeWindowInit, macInvokeGetRect, macInvokeGetPoint, macInvokeGetF64, macMsgPtr0, macMsgPtr1, macMsgPtrNextEvent, macMsgVoid0, macMsgVoid1, macMsgVoidBool, macMsgVoidI64, macMsgBool0, macMsgU64, macMsgU16, macCfRelease, macCfDictCreateMutable, macCfDictSetValue, macCfAttrStrCreate, macCgColorSpaceRgb, macCgColorSpaceRelease, macCgColorCreate, macCgColorRelease, macCgBitmapCreate, macCgBitmapCreateImage, macCgImageRelease, macCgContextRelease, macCgSave, macCgRestore, macCgScale, macCgSetLineWidth, macCgBeginPath, macCgMoveTo, macCgLineTo, macCgClosePath, macCgEoFillPath, macCgFlush, macCgStrokePath, macCgClip, macCgSetTextPos, macCgSetAntialias, macCgSetAllowsFontSmooth, macCgSetShouldSmoothFonts, macCtFontCreate, macCtLineCreate, macCtLineDraw, macCtLineBounds, macSetHexFill, macSetHexStroke, macPathRectTopDown, macFillRectTd, macStrokeRectTd, macFillRoundRectTd, macStrokeRoundRectTd, MacBitmapImage, macLoadBitmapImage from native.macos_api
+
+func macHexParse(s: str, fallback: int) -> int {
+    t = s.trim()
+    if t.startsWith("#") { t = t.slice(1, len(t)) }
+    if len(t) != 6 { return fallback }
+    val = 0
+    for i in range(6) {
+        b = t.byteAt(i)
+        d = 0
+        if b >= 48 && b <= 57 { d = b - 48 }
+        else if b >= 65 && b <= 70 { d = b - 55 }
+        else if b >= 97 && b <= 102 { d = b - 87 }
+        else { return fallback }
+        val = (val << 4) | d
+    }
+    return val
+}
+
+func macDeskParsePositiveInt(s: str) -> int {
+    t = s.trim()
+    if len(t) == 0 { return 0 }
+    v = 0
+    for i in range(len(t)) {
+        b = t.byteAt(i)
+        if b < 48 || b > 57 { return 0 }
+        v = v * 10 + (b - 48)
+    }
+    return v
+}
+
+class MacDeskCtx {
+    colorSpace: Ptr
+    ctFontKey: Ptr
+    ctColorKey: Ptr
+    cfKeyCbs: Ptr
+    cfValCbs: Ptr
+    fontUi: Ptr
+    fontUiMed: Ptr
+    fontUiBold: Ptr
+    fontUiSm: Ptr
+    fontUiXs: Ptr
+    fontMono: Ptr
+    fontMonoBold: Ptr
+    fontMonoSm: Ptr
+    fontHeading: Ptr
+    bufW: int
+    bufH: int
+    scale: float
+    pixBuf: CMem?
+    cgCtx: Ptr
+
+    func init() {
+        this.colorSpace = macCgColorSpaceRgb()
+        this.ctFontKey = macResolveCtAttrKey("kCTFontAttributeName", "NSFont")
+        this.ctColorKey = macResolveCtAttrKey("kCTForegroundColorAttributeName", "CTForegroundColor")
+        this.cfKeyCbs = macResolveCfCallbacks("kCFTypeDictionaryKeyCallBacks")
+        this.cfValCbs = macResolveCfCallbacks("kCFTypeDictionaryValueCallBacks")
+        this.fontUi = this.loadFont("Gilroy-Medium", "HelveticaNeue", 13.0)
+        this.fontUiMed = this.loadFont("Gilroy-SemiBold", "HelveticaNeue-Medium", 13.0)
+        this.fontUiBold = this.loadFont("Gilroy-Bold", "HelveticaNeue-Bold", 14.0)
+        this.fontUiSm = this.loadFont("Gilroy-Medium", "HelveticaNeue", 11.5)
+        this.fontUiXs = this.loadFont("Gilroy-SemiBold", "HelveticaNeue-Medium", 10.5)
+        this.fontMono = this.loadFont("RobotoMono-Regular", "Menlo-Regular", 12.5)
+        this.fontMonoBold = this.loadFont("RobotoMono-Bold", "Menlo-Bold", 12.5)
+        this.fontMonoSm = this.loadFont("RobotoMono-Regular", "Menlo-Regular", 11.0)
+        this.fontHeading = this.loadFont("Gilroy-Bold", "HelveticaNeue-Bold", 17.0)
+        this.bufW = 0
+        this.bufH = 0
+        this.scale = 1.0
+        this.pixBuf = nil
+        this.cgCtx = c.null()
+    }
+
+    func loadFont(primary: str, fallback: str, sz: float) -> Ptr {
+        cf1 = macCfStr(primary)
+        f1 = macCtFontCreate(cf1, sz, c.null())
+        macCfRelease(cf1)
+        if !f1.isNull() { return f1 }
+        cf2 = macCfStr(fallback)
+        f2 = macCtFontCreate(cf2, sz, c.null())
+        macCfRelease(cf2)
+        return f2
+    }
+
+    func ensureSurface(logW: int, logH: int, sc: float) -> bool {
+        s = sc
+        if s < 1.0 { s = 1.0 }
+        if s > 3.0 { s = 3.0 }
+        pw = max(16, int(float(logW) * s + 0.5))
+        ph = max(16, int(float(logH) * s + 0.5))
+        if pw == this.bufW && ph == this.bufH && !this.cgCtx.isNull() {
+            this.scale = s
+            return true
+        }
+        if !this.cgCtx.isNull() {
+            macCgContextRelease(this.cgCtx)
+            this.cgCtx = c.null()
+        }
+        this.pixBuf = nil
+        mem = c.alloc(pw * ph * 4)
+        cg = macCgBitmapCreate(mem.ptr(), pw, ph, 8, pw * 4, this.colorSpace, 1)
+        if cg.isNull() { return false }
+        this.pixBuf = mem
+        this.cgCtx = cg
+        this.bufW = pw
+        this.bufH = ph
+        this.scale = s
+        return true
+    }
+
+    func drawText(winH: float, font: Ptr, text: str, x: float, yTop: float, ascent: float, hex: int) -> nil {
+        if text == "" || font.isNull() || this.cgCtx.isNull() { return }
+        cfStr = macCfStr(text)
+        if cfStr.isNull() { return }
+        comps = c.alloc(32)
+        comps.writeF64(0, float((hex >> 16) & 255) / 255.0)
+        comps.writeF64(8, float((hex >> 8) & 255) / 255.0)
+        comps.writeF64(16, float(hex & 255) / 255.0)
+        comps.writeF64(24, 1.0)
+        col = macCgColorCreate(this.colorSpace, comps.ptr())
+        dict = macCfDictCreateMutable(c.null(), 4, this.cfKeyCbs, this.cfValCbs)
+        if !dict.isNull() {
+            macCfDictSetValue(dict, this.ctFontKey, font)
+            if !col.isNull() { macCfDictSetValue(dict, this.ctColorKey, col) }
+            astr = macCfAttrStrCreate(c.null(), cfStr, dict)
+            if !astr.isNull() {
+                line = macCtLineCreate(astr)
+                if !line.isNull() {
+                    macCgSetTextPos(this.cgCtx, x, winH - (yTop + ascent))
+                    macCtLineDraw(line, this.cgCtx)
+                    macCfRelease(line)
+                }
+                macCfRelease(astr)
+            }
+            macCfRelease(dict)
+        }
+        if !col.isNull() { macCgColorRelease(col) }
+        macCfRelease(cfStr)
+    }
+
+    func measureText(font: Ptr, text: str) -> float {
+        if text == "" || font.isNull() { return 0.0 }
+        cfStr = macCfStr(text)
+        if cfStr.isNull() { return 0.0 }
+        w = 0.0
+        dict = macCfDictCreateMutable(c.null(), 2, this.cfKeyCbs, this.cfValCbs)
+        if !dict.isNull() {
+            macCfDictSetValue(dict, this.ctFontKey, font)
+            astr = macCfAttrStrCreate(c.null(), cfStr, dict)
+            if !astr.isNull() {
+                line = macCtLineCreate(astr)
+                if !line.isNull() {
+                    a = c.alloc(8)
+                    d = c.alloc(8)
+                    l = c.alloc(8)
+                    w = macCtLineBounds(line, a.ptr(), d.ptr(), l.ptr())
+                    macCfRelease(line)
+                }
+                macCfRelease(astr)
+            }
+            macCfRelease(dict)
+        }
+        macCfRelease(cfStr)
+        return w
+    }
+
+    func drawLine(winH: float, x0: float, y0: float, x1: float, y1: float, hex: int, lw: float) -> nil {
+        macSetHexStroke(this.cgCtx, hex, 1.0)
+        macCgSetLineWidth(this.cgCtx, lw)
+        macCgBeginPath(this.cgCtx)
+        macCgMoveTo(this.cgCtx, x0, winH - y0)
+        macCgLineTo(this.cgCtx, x1, winH - y1)
+        macCgStrokePath(this.cgCtx)
+    }
+
+    func drawIcon(winH: float, name: str, cx: float, cy: float, sz: float, hex: int) -> nil {
+        subs = decodeRemixIcon(name)
+        if len(subs) == 0 { return }
+        x = cx - sz * 0.5
+        y = cy - sz * 0.5
+        sc = sz / 24.0
+        macSetHexFill(this.cgCtx, hex, 1.0)
+        macCgBeginPath(this.cgCtx)
+        for s in range(len(subs)) {
+            sp = subs[s]
+            n = len(sp.xs)
+            if n < 3 { continue }
+            macCgMoveTo(this.cgCtx, x + sp.xs[0] * sc, winH - (y + sp.ys[0] * sc))
+            for k in range(1, n) {
+                macCgLineTo(this.cgCtx, x + sp.xs[k] * sc, winH - (y + sp.ys[k] * sc))
+            }
+            macCgClosePath(this.cgCtx)
+        }
+        macCgEoFillPath(this.cgCtx)
+    }
+
+    func blitImage(imgOpt: MacBitmapImage?, rx: float, ry: float, rw: float, rh: float) -> nil {
+        if isNil(imgOpt) || isNil(this.pixBuf) { return }
+        img = expect(imgOpt, "mac_img")
+        macCgFlush(this.cgCtx)
+        dst = expect(this.pixBuf, "pixbuf")
+        bx = int(rx * this.scale + 0.5)
+        by = int(ry * this.scale + 0.5)
+        bw = max(1, int(rw * this.scale + 0.5))
+        bh = max(1, int(rh * this.scale + 0.5))
+        for dy in range(bh) {
+            py = by + dy
+            if py < 0 || py >= this.bufH { continue }
+            sy = min(img.height - 1, (dy * img.height) / bh)
+            for dx in range(bw) {
+                px = bx + dx
+                if px < 0 || px >= this.bufW { continue }
+                sx = min(img.width - 1, (dx * img.width) / bw)
+                srcOff = sy * img.bytesPerRow + sx * img.samplesPerPixel
+                sr = img.dataPtr.readU8(srcOff)
+                sg = img.dataPtr.readU8(srcOff + 1)
+                sb = img.dataPtr.readU8(srcOff + 2)
+                sa = 255
+                if img.samplesPerPixel >= 4 { sa = img.dataPtr.readU8(srcOff + 3) }
+                dstOff = (py * this.bufW + px) * 4
+                if sa >= 250 {
+                    dst.writeU8(dstOff, sr)
+                    dst.writeU8(dstOff + 1, sg)
+                    dst.writeU8(dstOff + 2, sb)
+                    dst.writeU8(dstOff + 3, 255)
+                } else if sa > 0 {
+                    inv = 255 - sa
+                    dr = (sr * sa + dst.readU8(dstOff) * inv) / 255
+                    dg = (sg * sa + dst.readU8(dstOff + 1) * inv) / 255
+                    db = (sb * sa + dst.readU8(dstOff + 2) * inv) / 255
+                    dst.writeU8(dstOff, dr)
+                    dst.writeU8(dstOff + 1, dg)
+                    dst.writeU8(dstOff + 2, db)
+                    dst.writeU8(dstOff + 3, 255)
+                }
+            }
+        }
+    }
+
+    func cleanup() -> nil {
+        if !this.cgCtx.isNull() { macCgContextRelease(this.cgCtx); this.cgCtx = c.null() }
+        this.pixBuf = nil
+        if !this.fontUi.isNull() { macCfRelease(this.fontUi); this.fontUi = c.null() }
+        if !this.fontUiMed.isNull() { macCfRelease(this.fontUiMed); this.fontUiMed = c.null() }
+        if !this.fontUiBold.isNull() { macCfRelease(this.fontUiBold); this.fontUiBold = c.null() }
+        if !this.fontUiSm.isNull() { macCfRelease(this.fontUiSm); this.fontUiSm = c.null() }
+        if !this.fontUiXs.isNull() { macCfRelease(this.fontUiXs); this.fontUiXs = c.null() }
+        if !this.fontMono.isNull() { macCfRelease(this.fontMono); this.fontMono = c.null() }
+        if !this.fontMonoBold.isNull() { macCfRelease(this.fontMonoBold); this.fontMonoBold = c.null() }
+        if !this.fontMonoSm.isNull() { macCfRelease(this.fontMonoSm); this.fontMonoSm = c.null() }
+        if !this.fontHeading.isNull() { macCfRelease(this.fontHeading); this.fontHeading = c.null() }
+        if !this.colorSpace.isNull() { macCgColorSpaceRelease(this.colorSpace); this.colorSpace = c.null() }
+    }
+}
+
+func macPaintNotesWindow(
+    ctx: MacDeskCtx,
+    items: List<DeskItem>,
+    iconImg: MacBitmapImage?,
+    title: str,
+    subtitle: str,
+    isDark: bool,
+    w: int,
+    h: int,
+    activeIdx: int,
+    statusRight: str,
+    hoverRow: int
+) -> nil {
+    cg = ctx.cgCtx
+    if cg.isNull() { return }
+    fw = float(w)
+    fh = float(h)
+
+    bgCanvas = 0x0E0E10
+    bgHeader = 0x161619
+    bgSidebar = 0x131316
+    bgEditorBar = 0x131316
+    bgInput = 0x1B1B1F
+    bgRowSel = 0x222227
+    bgRowHov = 0x1B1B20
+    bgBtn = 0x1D1D22
+    bgPrimary = 0xF4F4F5
+    fgPrimaryBtn = 0x09090B
+    fgPrimary = 0xF4F4F5
+    fgSecondary = 0xA1A1AA
+    fgMuted = 0x71717A
+    fgCode = 0xD4D4D8
+    fgAccentLine = 0xFFFFFF
+    border = 0x27272A
+    borderStrong = 0x3F3F46
+    if !isDark {
+        bgCanvas = 0xFFFFFF
+        bgHeader = 0xF6F6F7
+        bgSidebar = 0xFAFAFB
+        bgEditorBar = 0xFAFAFB
+        bgInput = 0xFFFFFF
+        bgRowSel = 0xEAEAEF
+        bgRowHov = 0xF2F2F5
+        bgBtn = 0xFFFFFF
+        bgPrimary = 0x111113
+        fgPrimaryBtn = 0xFFFFFF
+        fgPrimary = 0x111113
+        fgSecondary = 0x52525B
+        fgMuted = 0x71717A
+        fgCode = 0x27272A
+        fgAccentLine = 0x09090B
+        border = 0xE4E4E7
+        borderStrong = 0xD4D4D8
+    }
+
+    headerH = 44.0
+    statusH = 28.0
+    sideW = 248.0
+    edBarH = 42.0
+    contentH = fh - headerH - statusH
+
+    macCgSave(cg)
+    if ctx.scale != 1.0 {
+        macCgScale(cg, ctx.scale, ctx.scale)
+    }
+    macCgSetAntialias(cg, 1)
+    macCgSetAllowsFontSmooth(cg, 1)
+    macCgSetShouldSmoothFonts(cg, 1)
+
+    # Full background
+    macSetHexFill(cg, bgCanvas, 1.0)
+    macFillRectTd(cg, fh, 0.0, 0.0, fw, fh)
+
+    # Unified macOS titlebar (44px; left 76px reserved for native NSWindow traffic lights)
+    macSetHexFill(cg, bgHeader, 1.0)
+    macFillRectTd(cg, fh, 0.0, 0.0, fw, headerH)
+    ctx.drawLine(fh, 0.0, headerH - 0.5, fw, headerH - 0.5, border, 1.0)
+
+    # App icon slot + "+ New" button right of traffic lights
+    btnStartX = 82.0
+    if !isNil(iconImg) {
+        btnStartX = 110.0
+    }
+    macSetHexFill(cg, bgBtn, 1.0)
+    macFillRoundRectTd(cg, fh, btnStartX, 9.0, 62.0, 26.0, 6.0)
+    macSetHexStroke(cg, borderStrong, 1.0)
+    macCgSetLineWidth(cg, 1.0)
+    macStrokeRoundRectTd(cg, fh, btnStartX, 9.0, 62.0, 26.0, 6.0)
+    ctx.drawText(fh, ctx.fontUiSm, "+ New", btnStartX + 13.0, 15.0, 10.5, fgPrimary)
+
+    # Centered title + subtitle in macOS titlebar
+    tw = ctx.measureText(ctx.fontUiMed, title)
+    if subtitle != "" {
+        ctx.drawText(fh, ctx.fontUiMed, title, (fw - tw) * 0.5, 7.0, 11.5, fgPrimary)
+        sw = ctx.measureText(ctx.fontUiXs, subtitle)
+        ctx.drawText(fh, ctx.fontUiXs, subtitle, (fw - sw) * 0.5, 24.0, 9.5, fgSecondary)
+    } else {
+        ctx.drawText(fh, ctx.fontUiMed, title, (fw - tw) * 0.5, 15.0, 11.5, fgPrimary)
+    }
+
+    # Right titlebar mode pill
+    modeBadge = "Mono Dark"
+    if !isDark { modeBadge = "Mono Light" }
+    mbW = ctx.measureText(ctx.fontUiXs, modeBadge) + 20.0
+    mbX = fw - mbW - 14.0
+    macSetHexFill(cg, bgBtn, 1.0)
+    macFillRoundRectTd(cg, fh, mbX, 11.0, mbW, 22.0, 5.0)
+    macSetHexStroke(cg, border, 1.0)
+    macCgSetLineWidth(cg, 1.0)
+    macStrokeRoundRectTd(cg, fh, mbX, 11.0, mbW, 22.0, 5.0)
+    ctx.drawText(fh, ctx.fontUiXs, modeBadge, mbX + 10.0, 16.0, 9.5, fgSecondary)
+
+    # Left sidebar
+    macSetHexFill(cg, bgSidebar, 1.0)
+    macFillRectTd(cg, fh, 0.0, headerH, sideW, contentH)
+    ctx.drawLine(fh, sideW - 0.5, headerH, sideW - 0.5, fh - statusH, border, 1.0)
+
+    ctx.drawText(fh, ctx.fontUiXs, "WORKSPACE FILES", 14.0, headerH + 14.0, 9.5, fgMuted)
+
+    # Search input box
+    sY = headerH + 34.0
+    macSetHexFill(cg, bgInput, 1.0)
+    macFillRoundRectTd(cg, fh, 12.0, sY, sideW - 24.0, 30.0, 6.0)
+    macSetHexStroke(cg, borderStrong, 1.0)
+    macCgSetLineWidth(cg, 1.0)
+    macStrokeRoundRectTd(cg, fh, 12.0, sY, sideW - 24.0, 30.0, 6.0)
+    ctx.drawIcon(fh, "search", 26.0, sY + 15.0, 13.0, fgMuted)
+    ctx.drawText(fh, ctx.fontUiSm, "Filter files (Cmd+P)...", 38.0, sY + 8.5, 10.5, fgMuted)
+
+    # Sidebar file rows
+    sel = activeIdx
+    if sel < 0 || sel >= len(items) { sel = 0 }
+    rowTop = sY + 42.0
+    rowH = 50.0
+    for i in range(len(items)) {
+        ry = rowTop + float(i) * (rowH + 4.0)
+        if ry + rowH > fh - statusH - 8.0 { break }
+        isSel = i == sel
+        if isSel {
+            macSetHexFill(cg, bgRowSel, 1.0)
+            macFillRoundRectTd(cg, fh, 10.0, ry, sideW - 20.0, rowH, 6.0)
+            macSetHexStroke(cg, borderStrong, 1.0)
+            macCgSetLineWidth(cg, 1.0)
+            macStrokeRoundRectTd(cg, fh, 10.0, ry, sideW - 20.0, rowH, 6.0)
+        } else if i == hoverRow {
+            macSetHexFill(cg, bgRowHov, 1.0)
+            macFillRoundRectTd(cg, fh, 10.0, ry, sideW - 20.0, rowH, 6.0)
+        }
+        it = items[i]
+        tCol = fgSecondary
+        if isSel { tCol = fgPrimary }
+        ctx.drawText(fh, ctx.fontUiMed, it.title, 22.0, ry + 10.0, 11.5, tCol)
+        if it.meta != "" {
+            ctx.drawText(fh, ctx.fontMonoSm, it.meta, 22.0, ry + 28.0, 10.0, fgMuted)
+        }
+    }
+
+    # Right editor bar
+    edX = sideW
+    edW = fw - sideW
+    macSetHexFill(cg, bgEditorBar, 1.0)
+    macFillRectTd(cg, fh, edX, headerH, edW, edBarH)
+    ctx.drawLine(fh, edX, headerH + edBarH - 0.5, fw, headerH + edBarH - 0.5, border, 1.0)
+
+    activeTitle = "Untitled"
+    activeBody = ""
+    if sel >= 0 && sel < len(items) {
+        activeTitle = items[sel].title
+        activeBody = items[sel].body
+    }
+    ctx.drawText(fh, ctx.fontUiMed, activeTitle, edX + 18.0, headerH + 14.0, 11.5, fgPrimary)
+
+    # Save (primary) & Format (secondary) buttons
+    saveW = 58.0
+    fmtW = 68.0
+    saveX = fw - saveW - 14.0
+    fmtX = saveX - fmtW - 8.0
+    macSetHexFill(cg, bgBtn, 1.0)
+    macFillRoundRectTd(cg, fh, fmtX, headerH + 8.0, fmtW, 26.0, 6.0)
+    macSetHexStroke(cg, borderStrong, 1.0)
+    macCgSetLineWidth(cg, 1.0)
+    macStrokeRoundRectTd(cg, fh, fmtX, headerH + 8.0, fmtW, 26.0, 6.0)
+    ctx.drawText(fh, ctx.fontUiSm, "Format", fmtX + 14.0, headerH + 14.0, 10.5, fgPrimary)
+
+    macSetHexFill(cg, bgPrimary, 1.0)
+    macFillRoundRectTd(cg, fh, saveX, headerH + 8.0, saveW, 26.0, 6.0)
+    ctx.drawText(fh, ctx.fontUiSm, "Save", saveX + 15.0, headerH + 14.0, 10.5, fgPrimaryBtn)
+
+    # Monospace editor content (clipped cleanly above status bar)
+    bodyTop = headerH + edBarH + 16.0
+    bodyH = fh - statusH - bodyTop - 8.0
+    macCgSave(cg)
+    macPathRectTopDown(cg, fh, edX + 1.0, headerH + edBarH + 1.0, edW - 2.0, fh - statusH - headerH - edBarH - 2.0)
+    macCgClip(cg)
+    lines = activeBody.split("\n")
+    lineH = 21.0
+    for li in range(len(lines)) {
+        ly = bodyTop + float(li) * lineH
+        if ly > bodyTop + bodyH { break }
+        ln = lines[li]
+        # Subtle line number gutter
+        lnNum = str(li + 1)
+        if li + 1 < 10 { lnNum = " " + lnNum }
+        ctx.drawText(fh, ctx.fontMonoSm, lnNum, edX + 16.0, ly + 1.0, 11.0, fgMuted)
+        if ln.startsWith("#") {
+            ctx.drawText(fh, ctx.fontMonoBold, ln, edX + 46.0, ly, 12.0, fgAccentLine)
+        } else if ln.startsWith("    ") || ln.startsWith("[") || ln.startsWith("import ") || ln.startsWith("func ") {
+            ctx.drawText(fh, ctx.fontMono, ln, edX + 46.0, ly, 12.0, fgPrimary)
+        } else {
+            ctx.drawText(fh, ctx.fontMono, ln, edX + 46.0, ly, 12.0, fgCode)
+        }
+    }
+    # Crisp 1px caret at start of line 1
+    ctx.drawLine(fh, edX + 46.0, bodyTop - 1.0, edX + 46.0, bodyTop + 15.0, fgPrimary, 1.0)
+    macCgRestore(cg)
+
+    # Bottom status bar (28px)
+    stY = fh - statusH
+    macSetHexFill(cg, bgHeader, 1.0)
+    macFillRectTd(cg, fh, 0.0, stY, fw, statusH)
+    ctx.drawLine(fh, 0.0, stY + 0.5, fw, stY + 0.5, border, 1.0)
+    ctx.drawText(fh, ctx.fontMonoSm, activeTitle + "   UTF-8   LF", 14.0, stY + 8.0, 10.0, fgSecondary)
+    sr = statusRight
+    if sr == "" { sr = "AppKit Native   0 B leak" }
+    srW = ctx.measureText(ctx.fontMonoSm, sr)
+    ctx.drawText(fh, ctx.fontMonoSm, sr, fw - srW - 14.0, stY + 8.0, 10.0, fgSecondary)
+
+    macCgRestore(cg)
+
+    # Blit app icon cleanly into titlebar (after restoring transform so scale handles Retina 2x)
+    if !isNil(iconImg) {
+        ctx.blitImage(iconImg, 82.0, 12.0, 20.0, 20.0)
+    }
+}
+
+func macDesktopRunOrCapture(
+    items: List<DeskItem>,
+    winIconFile: str,
+    title: str,
+    subtitle: str,
+    mode: str,
+    width: int,
+    height: int,
+    activeIdx: int,
+    statusRight: str,
+    capturePng: str
+) -> int {
+    if !macLoadFrameworks() { return -1 }
+
+    w = width
+    if w <= 240 { w = 920 }
+    h = height
+    if h <= 200 { h = 560 }
+    isDark = mode != "light"
+    selIdx = activeIdx
+    if selIdx < 0 || selIdx >= len(items) { selIdx = 0 }
+
+    iconImg: MacBitmapImage? = nil
+    if winIconFile != "" {
+        iconImg = macLoadBitmapImage(winIconFile)
+    }
+
+    ctx = MacDeskCtx()
+    if capturePng != "" {
+        if !ctx.ensureSurface(w, h, 2.0) {
+            ctx.cleanup()
+            return -2
+        }
+        macPaintNotesWindow(ctx, items, iconImg, title, subtitle, isDark, w, h, selIdx, statusRight, -1)
+        ok = false
+        if !isNil(ctx.pixBuf) {
+            ok = writeRgbaPng(capturePng, expect(ctx.pixBuf, "pixbuf").ptr(), ctx.bufW, ctx.bufH)
+        }
+        ctx.cleanup()
+        if ok { return 0 }
+        return -3
+    }
+
+    nsApp = macMsgPtr0(macCls("NSApplication"), macSel("sharedApplication"))
+    if nsApp.isNull() {
+        ctx.cleanup()
+        return -2
+    }
+    macMsgVoidI64(nsApp, macSel("setActivationPolicy:"), 0)
+    macMsgVoid0(nsApp, macSel("finishLaunching"))
+
+    winAlloc = macMsgPtr0(macCls("NSWindow"), macSel("alloc"))
+    # StyleMask: Titled(1)|Closable(2)|Miniaturizable(4)|Resizable(8)|FullSizeContentView(32768) = 32783
+    nsWin = macInvokeWindowInit(winAlloc, 120.0, 120.0, float(w), float(h), 32783, 2, 0)
+    if nsWin.isNull() {
+        ctx.cleanup()
+        return -3
+    }
+
+    macMsgVoid1(nsWin, macSel("setTitle:"), macNsStr(title))
+    macMsgVoidBool(nsWin, macSel("setTitlebarAppearsTransparent:"), 1)
+    macMsgVoidI64(nsWin, macSel("setTitleVisibility:"), 1)
+    macMsgVoidBool(nsWin, macSel("setAcceptsMouseMovedEvents:"), 1)
+    macMsgVoid0(nsWin, macSel("center"))
+    macMsgVoid1(nsWin, macSel("makeKeyAndOrderFront:"), c.null())
+    macMsgVoidBool(nsApp, macSel("activateIgnoringOtherApps:"), 1)
+
+    contentView = macMsgPtr0(nsWin, macSel("contentView"))
+    macMsgVoidBool(contentView, macSel("setWantsLayer:"), 1)
+    layer = macMsgPtr0(contentView, macSel("layer"))
+
+    nsDefaultMode = macNsStr("kCFRunLoopDefaultMode")
+    distantPast = macMsgPtr0(macCls("NSDate"), macSel("distantPast"))
+    boundsBuf = c.alloc(32)
+    ptBuf = c.alloc(16)
+
+    autoCloseMs = macDeskParsePositiveInt(os.env("UPKIT_AUTO_CLOSE_MS"))
+    startMs = time.nowMs()
+    winW = w
+    winH = h
+    hoverRow = -1
+    dirty = true
+    running = true
+
+    while running {
+        pool = macMsgPtr0(macMsgPtr0(macCls("NSAutoreleasePool"), macSel("alloc")), macSel("init"))
+        if autoCloseMs > 0 && time.nowMs() - startMs >= autoCloseMs {
+            running = false
+        }
+
+        if macInvokeGetRect(contentView, "bounds", boundsBuf.ptr()) {
+            nw = max(320, int(boundsBuf.readF64(16) + 0.5))
+            nh = max(240, int(boundsBuf.readF64(24) + 0.5))
+            if nw != winW || nh != winH {
+                winW = nw
+                winH = nh
+                dirty = true
+            }
+        }
+        sc = macInvokeGetF64(nsWin, "backingScaleFactor", 2.0)
+        if sc < 1.0 || sc > 3.0 { sc = 2.0 }
+
+        hadEv = false
+        for _ in range(32) {
+            ev = macMsgPtrNextEvent(nsApp, macSel("nextEventMatchingMask:untilDate:inMode:dequeue:"), 0xFFFFFFFFFFFFFFFF, distantPast, nsDefaultMode, 1)
+            if ev.isNull() { break }
+            hadEv = true
+            evType = macMsgU64(ev, macSel("type"))
+            if evType == 10 {
+                mods = macMsgU64(ev, macSel("modifierFlags"))
+                kc = int(macMsgU16(ev, macSel("keyCode")))
+                isCmd = (mods & 1048576) != 0
+                isShift = (mods & 131072) != 0
+                if kc == 53 || (isCmd && (kc == 12 || kc == 13)) {
+                    running = false
+                    break
+                }
+                if isCmd && isShift && kc == 37 {
+                    isDark = !isDark
+                    dirty = true
+                } else if kc == 126 && selIdx > 0 {
+                    selIdx -= 1
+                    dirty = true
+                } else if kc == 125 && selIdx + 1 < len(items) {
+                    selIdx += 1
+                    dirty = true
+                }
+            } else if evType == 1 {
+                if macInvokeGetPoint(ev, "locationInWindow", ptBuf.ptr()) {
+                    mx = int(ptBuf.readF64(0) + 0.5)
+                    my = winH - int(ptBuf.readF64(8) + 0.5)
+                    inNativeChrome = (my < 44 && mx < 76) || mx <= 5 || mx >= winW - 5 || my >= winH - 5
+                    if inNativeChrome {
+                        macMsgVoid1(nsApp, macSel("sendEvent:"), ev)
+                    } else if my < 44 {
+                        if mx >= winW - 110 {
+                            isDark = !isDark
+                            dirty = true
+                        } else {
+                            macMsgVoid1(nsWin, macSel("performWindowDragWithEvent:"), ev)
+                        }
+                    } else if mx < 248 && my >= 120 {
+                        row = (my - 120) / 54
+                        if row >= 0 && row < len(items) {
+                            selIdx = row
+                            dirty = true
+                        }
+                    }
+                }
+            } else if evType == 5 {
+                if macInvokeGetPoint(ev, "locationInWindow", ptBuf.ptr()) {
+                    mx = int(ptBuf.readF64(0) + 0.5)
+                    my = winH - int(ptBuf.readF64(8) + 0.5)
+                    nhov = -1
+                    if mx >= 10 && mx < 238 && my >= 120 {
+                        cand = (my - 120) / 54
+                        if cand >= 0 && cand < len(items) { nhov = cand }
+                    }
+                    if nhov != hoverRow {
+                        hoverRow = nhov
+                        dirty = true
+                    }
+                }
+            } else {
+                macMsgVoid1(nsApp, macSel("sendEvent:"), ev)
+            }
+        }
+        macMsgVoid0(nsApp, macSel("updateWindows"))
+        if macMsgBool0(nsWin, macSel("isVisible")) == 0 { running = false }
+
+        if running && dirty {
+            dirty = false
+            if ctx.ensureSurface(winW, winH, sc) {
+                macPaintNotesWindow(ctx, items, iconImg, title, subtitle, isDark, winW, winH, selIdx, statusRight, hoverRow)
+                cgImg = macCgBitmapCreateImage(ctx.cgCtx)
+                if !cgImg.isNull() {
+                    if !layer.isNull() { macMsgVoid1(layer, macSel("setContents:"), cgImg) }
+                    macCgImageRelease(cgImg)
+                }
+            }
+        }
+
+        if !pool.isNull() { macMsgVoid0(pool, macSel("drain")) }
+        if !hadEv { time.sleepMs(10) }
+    }
+
+    ctx.cleanup()
+    return 0
+}
+
+func macPaintShowcaseHeader(ctx: MacDeskCtx, title: str, subtitle: str, badge: str, isDark: bool, w: int, h: int) -> nil {
+    cg = ctx.cgCtx
+    fw = float(w)
+    fh = float(h)
+    bgHeader = 0x161619
+    bgBadge = 0x1D1D22
+    fgPrimary = 0xF4F4F5
+    fgSecondary = 0xA1A1AA
+    border = 0x27272A
+    if !isDark {
+        bgHeader = 0xF6F6F7
+        bgBadge = 0xFFFFFF
+        fgPrimary = 0x111113
+        fgSecondary = 0x52525B
+        border = 0xE4E4E7
+    }
+    macSetHexFill(cg, bgHeader, 1.0)
+    macFillRectTd(cg, fh, 0.0, 0.0, fw, 44.0)
+    ctx.drawLine(fh, 0.0, 43.5, fw, 43.5, border, 1.0)
+
+    tw = ctx.measureText(ctx.fontUiMed, title)
+    ctx.drawText(fh, ctx.fontUiMed, title, (fw - tw) * 0.5, 7.0, 11.5, fgPrimary)
+    sw = ctx.measureText(ctx.fontUiXs, subtitle)
+    ctx.drawText(fh, ctx.fontUiXs, subtitle, (fw - sw) * 0.5, 24.0, 9.5, fgSecondary)
+
+    bw = ctx.measureText(ctx.fontUiXs, badge) + 20.0
+    bx = fw - bw - 14.0
+    macSetHexFill(cg, bgBadge, 1.0)
+    macFillRoundRectTd(cg, fh, bx, 11.0, bw, 22.0, 5.0)
+    macSetHexStroke(cg, border, 1.0)
+    macCgSetLineWidth(cg, 1.0)
+    macStrokeRoundRectTd(cg, fh, bx, 11.0, bw, 22.0, 5.0)
+    ctx.drawText(fh, ctx.fontUiXs, badge, bx + 10.0, 16.0, 9.5, fgSecondary)
+}
+
+func macPaintWidgetsScene(ctx: MacDeskCtx, isDark: bool, w: int, h: int) -> nil {
+    cg = ctx.cgCtx
+    fw = float(w)
+    fh = float(h)
+    bgCanvas = 0x0E0E10
+    bgPanel = 0x141417
+    bgElevated = 0x1D1D22
+    bgActive = 0x26262C
+    bgPrimary = 0xF4F4F5
+    fgPrimaryBtn = 0x09090B
+    fgPrimary = 0xF4F4F5
+    fgSecondary = 0xA1A1AA
+    fgMuted = 0x71717A
+    border = 0x27272A
+    borderStrong = 0x3F3F46
+    if !isDark {
+        bgCanvas = 0xFFFFFF
+        bgPanel = 0xFAFAFB
+        bgElevated = 0xFFFFFF
+        bgActive = 0xEAEAEF
+        bgPrimary = 0x111113
+        fgPrimaryBtn = 0xFFFFFF
+        fgPrimary = 0x111113
+        fgSecondary = 0x52525B
+        fgMuted = 0x71717A
+        border = 0xE4E4E7
+        borderStrong = 0xD4D4D8
+    }
+
+    macCgSave(cg)
+    if ctx.scale != 1.0 { macCgScale(cg, ctx.scale, ctx.scale) }
+    macCgSetAntialias(cg, 1)
+    macCgSetAllowsFontSmooth(cg, 1)
+    macCgSetShouldSmoothFonts(cg, 1)
+
+    macSetHexFill(cg, bgCanvas, 1.0)
+    macFillRectTd(cg, fh, 0.0, 0.0, fw, fh)
+    badge = "Dark"
+    if !isDark { badge = "Light" }
+    macPaintShowcaseHeader(ctx, "Widgets & Command Palette - upkit", "uiSplitView(horizontal, 0.5)   validateRequired / fuzzyScore", badge, isDark, w, h)
+
+    # Split divider
+    midX = fw * 0.5
+    ctx.drawLine(fh, midX, 44.0, midX, fh, border, 1.0)
+
+    # Left pane: Editor Settings form (computed from real validateRequired & validateRange)
+    rName = validateRequired("workspace-notes", "Project Name")
+    rFont = validateRange(14, 10, 24, "Font Size")
+    lx = 28.0
+    lw = midX - 56.0
+    ly = 68.0
+    ctx.drawText(fh, ctx.fontHeading, "Editor Settings", lx, ly, 15.0, fgPrimary)
+    ctx.drawText(fh, ctx.fontUiSm, "Validated reactive form controls", lx, ly + 24.0, 10.5, fgSecondary)
+
+    # Project Name input
+    fy = ly + 56.0
+    ctx.drawText(fh, ctx.fontUiXs, "PROJECT NAME", lx, fy, 9.5, fgMuted)
+    macSetHexFill(cg, bgElevated, 1.0)
+    macFillRoundRectTd(cg, fh, lx, fy + 18.0, lw, 36.0, 6.0)
+    macSetHexStroke(cg, borderStrong, 1.0)
+    macCgSetLineWidth(cg, 1.0)
+    macStrokeRoundRectTd(cg, fh, lx, fy + 18.0, lw, 36.0, 6.0)
+    ctx.drawText(fh, ctx.fontMono, "workspace-notes", lx + 12.0, fy + 29.0, 11.5, fgPrimary)
+    if rName.ok {
+        ctx.drawText(fh, ctx.fontMonoSm, "valid", lx + lw - 44.0, fy + 30.0, 10.0, fgSecondary)
+    }
+
+    # Font Size slider
+    sy = fy + 76.0
+    ctx.drawText(fh, ctx.fontUiXs, "FONT SIZE (10 - 24 PX)", lx, sy, 9.5, fgMuted)
+    ctx.drawText(fh, ctx.fontMonoSm, "14px", lx + lw - 34.0, sy, 10.0, fgPrimary)
+    trY = sy + 28.0
+    ctx.drawLine(fh, lx, trY, lx + lw, trY, borderStrong, 2.0)
+    fillW = lw * (4.0 / 14.0)
+    ctx.drawLine(fh, lx, trY, lx + fillW, trY, fgPrimary, 2.0)
+    macSetHexFill(cg, bgElevated, 1.0)
+    macFillRoundRectTd(cg, fh, lx + fillW - 7.0, trY - 7.0, 14.0, 14.0, 7.0)
+    macSetHexStroke(cg, fgPrimary, 1.5)
+    macCgSetLineWidth(cg, 1.5)
+    macStrokeRoundRectTd(cg, fh, lx + fillW - 7.0, trY - 7.0, 14.0, 14.0, 7.0)
+    if rFont.ok {
+        ctx.drawText(fh, ctx.fontMonoSm, "validateRange(14, 10, 24) -> ok", lx, sy + 44.0, 10.0, fgMuted)
+    }
+
+    # Word Wrap toggle row
+    ty = sy + 76.0
+    macSetHexFill(cg, bgPanel, 1.0)
+    macFillRoundRectTd(cg, fh, lx, ty, lw, 44.0, 6.0)
+    macSetHexStroke(cg, border, 1.0)
+    macCgSetLineWidth(cg, 1.0)
+    macStrokeRoundRectTd(cg, fh, lx, ty, lw, 44.0, 6.0)
+    ctx.drawText(fh, ctx.fontUiMed, "Word Wrap", lx + 14.0, ty + 14.0, 11.5, fgPrimary)
+    swX = lx + lw - 52.0
+    macSetHexFill(cg, bgPrimary, 1.0)
+    macFillRoundRectTd(cg, fh, swX, ty + 12.0, 38.0, 20.0, 10.0)
+    macSetHexFill(cg, fgPrimaryBtn, 1.0)
+    macFillRoundRectTd(cg, fh, swX + 21.0, ty + 15.0, 14.0, 14.0, 7.0)
+
+    # Action buttons
+    by = ty + 64.0
+    macSetHexFill(cg, bgPrimary, 1.0)
+    macFillRoundRectTd(cg, fh, lx, by, 128.0, 34.0, 6.0)
+    ctx.drawText(fh, ctx.fontUiMed, "Save Settings", lx + 20.0, by + 10.0, 11.5, fgPrimaryBtn)
+    macSetHexFill(cg, bgElevated, 1.0)
+    macFillRoundRectTd(cg, fh, lx + 138.0, by, 84.0, 34.0, 6.0)
+    macSetHexStroke(cg, borderStrong, 1.0)
+    macCgSetLineWidth(cg, 1.0)
+    macStrokeRoundRectTd(cg, fh, lx + 138.0, by, 84.0, 34.0, 6.0)
+    ctx.drawText(fh, ctx.fontUiMed, "Reset", lx + 162.0, by + 10.0, 11.5, fgPrimary)
+
+    # Right pane: Cmd+K Quick Actions Popup filtered by real fuzzyScore("split", ...)
+    rx = midX + 28.0
+    rw = midX - 56.0
+    ctx.drawText(fh, ctx.fontHeading, "Quick Actions Popup", rx, ly, 15.0, fgPrimary)
+    ctx.drawText(fh, ctx.fontUiSm, "uiCommandPalette filtered live by fuzzyScore(\"split\")", rx, ly + 24.0, 10.5, fgSecondary)
+
+    palY = ly + 56.0
+    palH = 264.0
+    macSetHexFill(cg, bgPanel, 1.0)
+    macFillRoundRectTd(cg, fh, rx, palY, rw, palH, 8.0)
+    macSetHexStroke(cg, borderStrong, 1.0)
+    macCgSetLineWidth(cg, 1.0)
+    macStrokeRoundRectTd(cg, fh, rx, palY, rw, palH, 8.0)
+
+    # Search input header inside palette
+    ctx.drawIcon(fh, "search", rx + 22.0, palY + 23.0, 14.0, fgSecondary)
+    ctx.drawText(fh, ctx.fontMono, "split", rx + 38.0, palY + 15.0, 12.0, fgPrimary)
+    qW = ctx.measureText(ctx.fontMono, "split")
+    ctx.drawLine(fh, rx + 39.0 + qW, palY + 13.0, rx + 39.0 + qW, palY + 31.0, fgPrimary, 1.0)
+    ctx.drawText(fh, ctx.fontMonoSm, "ESC", rx + rw - 38.0, palY + 17.0, 10.0, fgMuted)
+    ctx.drawLine(fh, rx + 1.0, palY + 46.0, rx + rw - 1.0, palY + 46.0, border, 1.0)
+
+    allItems = [
+        PaletteItem("split-h", "Split Pane Horizontally", "Cmd+D", "ri-layout-column-line", "Workspace"),
+        PaletteItem("split-v", "Split Pane Vertically", "Cmd+Shift+D", "ri-layout-row-line", "Workspace"),
+        PaletteItem("theme", "Toggle Light and Dark Theme", "Cmd+Shift+L", "ri-contrast-2-line", "Theme")
+    ]
+    rowIdx = 0
+    for i in range(len(allItems)) {
+        it = allItems[i]
+        sc = fuzzyScore("split", it.title + " " + it.category)
+        if sc <= 0 { continue }
+        iy = palY + 56.0 + float(rowIdx) * 56.0
+        if rowIdx == 0 {
+            macSetHexFill(cg, bgActive, 1.0)
+            macFillRoundRectTd(cg, fh, rx + 10.0, iy, rw - 20.0, 48.0, 6.0)
+            macSetHexStroke(cg, borderStrong, 1.0)
+            macCgSetLineWidth(cg, 1.0)
+            macStrokeRoundRectTd(cg, fh, rx + 10.0, iy, rw - 20.0, 48.0, 6.0)
+        }
+        ctx.drawIcon(fh, "split", rx + 28.0, iy + 24.0, 14.0, fgPrimary)
+        ctx.drawText(fh, ctx.fontUiMed, it.title, rx + 44.0, iy + 9.0, 11.5, fgPrimary)
+        ctx.drawText(fh, ctx.fontUiXs, it.category + "   score " + str(sc), rx + 44.0, iy + 27.0, 9.5, fgMuted)
+        kw = ctx.measureText(ctx.fontMonoSm, it.shortcut) + 14.0
+        kx = rx + rw - kw - 18.0
+        macSetHexFill(cg, bgElevated, 1.0)
+        macFillRoundRectTd(cg, fh, kx, iy + 13.0, kw, 22.0, 4.0)
+        macSetHexStroke(cg, border, 1.0)
+        macCgSetLineWidth(cg, 1.0)
+        macStrokeRoundRectTd(cg, fh, kx, iy + 13.0, kw, 22.0, 4.0)
+        ctx.drawText(fh, ctx.fontMonoSm, it.shortcut, kx + 7.0, iy + 18.0, 10.0, fgSecondary)
+        rowIdx += 1
+    }
+
+    # Footer note inside palette showing filtered out count
+    ctx.drawLine(fh, rx + 1.0, palY + palH - 36.0, rx + rw - 1.0, palY + palH - 36.0, border, 1.0)
+    ctx.drawText(fh, ctx.fontMonoSm, str(rowIdx) + " matched   1 filtered out   fuzzyScore(\"split\")", rx + 14.0, palY + palH - 23.0, 10.0, fgMuted)
+
+    macCgRestore(cg)
+}
+
+func macPaintThemesScene(ctx: MacDeskCtx, isDark: bool, w: int, h: int) -> nil {
+    cg = ctx.cgCtx
+    fw = float(w)
+    fh = float(h)
+    bgCanvas = 0x0E0E10
+    fgPrimary = 0xF4F4F5
+    fgSecondary = 0xA1A1AA
+    border = 0x27272A
+    if !isDark {
+        bgCanvas = 0xFFFFFF
+        fgPrimary = 0x111113
+        fgSecondary = 0x52525B
+        border = 0xE4E4E7
+    }
+
+    macCgSave(cg)
+    if ctx.scale != 1.0 { macCgScale(cg, ctx.scale, ctx.scale) }
+    macCgSetAntialias(cg, 1)
+    macCgSetAllowsFontSmooth(cg, 1)
+    macCgSetShouldSmoothFonts(cg, 1)
+
+    macSetHexFill(cg, bgCanvas, 1.0)
+    macFillRectTd(cg, fh, 0.0, 0.0, fw, fh)
+    badge = "88 Built-In"
+    macPaintShowcaseHeader(ctx, "ThemeRegistry Palettes - upkit", "Live token rendering from upkit.theme.tokens", badge, isDark, w, h)
+
+    reg = ThemeRegistry()
+    ids = ["mono-dark", "mono-light", "tokyo-night", "dracula", "catppuccin-mocha", "nord"]
+    padX = 24.0
+    padY = 64.0
+    gap = 16.0
+    cols = 3
+    cardW = (fw - padX * 2.0 - gap * 2.0) / 3.0
+    cardH = (fh - padY - 24.0 - gap) / 2.0
+
+    for i in range(len(ids)) {
+        spec = reg.get(ids[i])
+        col = i % cols
+        row = i / cols
+        cx = padX + float(col) * (cardW + gap)
+        cy = padY + float(row) * (cardH + gap)
+
+        tBg = macHexParse(spec.bgCanvas, 0x0B0B0C)
+        tSub = macHexParse(spec.bgSubtle, 0x141416)
+        tElev = macHexParse(spec.bgElevated, 0x1D1D20)
+        tFg1 = macHexParse(spec.textPrimary, 0xF4F4F5)
+        tFg2 = macHexParse(spec.textSecondary, 0xA1A1AA)
+        tTermBg = macHexParse(spec.termBg, tBg)
+        tTermFg = macHexParse(spec.termFg, tFg1)
+        cardBorder = border
+        if spec.mode == "light" { cardBorder = 0xD4D4D8 }
+
+        # Card container
+        macSetHexFill(cg, tBg, 1.0)
+        macFillRoundRectTd(cg, fh, cx, cy, cardW, cardH, 8.0)
+        macSetHexStroke(cg, cardBorder, 1.0)
+        macCgSetLineWidth(cg, 1.0)
+        macStrokeRoundRectTd(cg, fh, cx, cy, cardW, cardH, 8.0)
+
+        # Mini header bar inside theme card
+        macSetHexFill(cg, tSub, 1.0)
+        macFillRoundRectTd(cg, fh, cx + 1.0, cy + 1.0, cardW - 2.0, 34.0, 7.0)
+        ctx.drawLine(fh, cx + 1.0, cy + 35.0, cx + cardW - 1.0, cy + 35.0, cardBorder, 1.0)
+        ctx.drawText(fh, ctx.fontUiMed, spec.name, cx + 12.0, cy + 11.0, 11.5, tFg1)
+        mW = ctx.measureText(ctx.fontMonoSm, spec.mode)
+        ctx.drawText(fh, ctx.fontMonoSm, spec.mode, cx + cardW - mW - 12.0, cy + 12.0, 10.0, tFg2)
+
+        # Mini code/terminal preview inside card
+        macSetHexFill(cg, tTermBg, 1.0)
+        macFillRoundRectTd(cg, fh, cx + 12.0, cy + 46.0, cardW - 24.0, 74.0, 6.0)
+        macSetHexStroke(cg, tElev, 1.0)
+        macCgSetLineWidth(cg, 1.0)
+        macStrokeRoundRectTd(cg, fh, cx + 12.0, cy + 46.0, cardW - 24.0, 74.0, 6.0)
+        ctx.drawText(fh, ctx.fontMonoSm, "id: " + spec.id, cx + 22.0, cy + 58.0, 10.5, tFg2)
+        ctx.drawText(fh, ctx.fontMonoSm, "bg: " + spec.bgCanvas, cx + 22.0, cy + 77.0, 10.5, tTermFg)
+        ctx.drawText(fh, ctx.fontMonoSm, "fg: " + spec.textPrimary, cx + 22.0, cy + 96.0, 10.5, tTermFg)
+
+        # 8 ANSI palette swatch chips
+        swY = cy + cardH - 38.0
+        nSw = min(8, len(spec.ansiPalette))
+        swW = (cardW - 24.0 - float(nSw - 1) * 5.0) / float(nSw)
+        for si in range(nSw) {
+            swCol = macHexParse(spec.ansiPalette[si], tFg1)
+            sx = cx + 12.0 + float(si) * (swW + 5.0)
+            macSetHexFill(cg, swCol, 1.0)
+            macFillRoundRectTd(cg, fh, sx, swY, swW, 20.0, 4.0)
+            macSetHexStroke(cg, cardBorder, 1.0)
+            macCgSetLineWidth(cg, 1.0)
+            macStrokeRoundRectTd(cg, fh, sx, swY, swW, 20.0, 4.0)
+        }
+    }
+
+    macCgRestore(cg)
+}
+
+func macPaintMediaScene(ctx: MacDeskCtx, iconImg: MacBitmapImage?, isDark: bool, w: int, h: int) -> nil {
+    cg = ctx.cgCtx
+    fw = float(w)
+    fh = float(h)
+    bgCanvas = 0x0E0E10
+    bgPanel = 0x141417
+    bgElevated = 0x1D1D22
+    bgPrimary = 0xF4F4F5
+    fgPrimaryBtn = 0x09090B
+    fgPrimary = 0xF4F4F5
+    fgSecondary = 0xA1A1AA
+    fgMuted = 0x71717A
+    border = 0x27272A
+    borderStrong = 0x3F3F46
+    if !isDark {
+        bgCanvas = 0xFFFFFF
+        bgPanel = 0xFAFAFB
+        bgElevated = 0xFFFFFF
+        bgPrimary = 0x111113
+        fgPrimaryBtn = 0xFFFFFF
+        fgPrimary = 0x111113
+        fgSecondary = 0x52525B
+        fgMuted = 0x71717A
+        border = 0xE4E4E7
+        borderStrong = 0xD4D4D8
+    }
+
+    macCgSave(cg)
+    if ctx.scale != 1.0 { macCgScale(cg, ctx.scale, ctx.scale) }
+    macCgSetAntialias(cg, 1)
+    macCgSetAllowsFontSmooth(cg, 1)
+    macCgSetShouldSmoothFonts(cg, 1)
+
+    macSetHexFill(cg, bgCanvas, 1.0)
+    macFillRectTd(cg, fh, 0.0, 0.0, fw, fh)
+    badge = "Inline Media"
+    macPaintShowcaseHeader(ctx, "Inline Media & Lightbox - upkit", "uiImageView   uiMediaLightbox (25%-400%)   uiAudioPlayer", badge, isDark, w, h)
+
+    pad = 24.0
+    gap = 18.0
+    cardW = (fw - pad * 2.0 - gap) * 0.5
+    cardY = 66.0
+    cardH = fh - cardY - 24.0
+
+    # Left card: uiImageView + Lightbox zoom preview
+    lx = pad
+    macSetHexFill(cg, bgPanel, 1.0)
+    macFillRoundRectTd(cg, fh, lx, cardY, cardW, cardH, 8.0)
+    macSetHexStroke(cg, borderStrong, 1.0)
+    macCgSetLineWidth(cg, 1.0)
+    macStrokeRoundRectTd(cg, fh, lx, cardY, cardW, cardH, 8.0)
+
+    ctx.drawText(fh, ctx.fontUiMed, "layout_preview.svg", lx + 16.0, cardY + 14.0, 11.5, fgPrimary)
+    ctx.drawText(fh, ctx.fontMonoSm, "150%   Lightbox", lx + cardW - 108.0, cardY + 15.0, 10.0, fgSecondary)
+    ctx.drawLine(fh, lx + 1.0, cardY + 40.0, lx + cardW - 1.0, cardY + 40.0, border, 1.0)
+
+    # Preview frame inside image card (flat monochrome architectural diagram)
+    px = lx + 16.0
+    py = cardY + 56.0
+    pw = cardW - 32.0
+    ph = cardH - 122.0
+    macSetHexFill(cg, bgCanvas, 1.0)
+    macFillRoundRectTd(cg, fh, px, py, pw, ph, 6.0)
+    macSetHexStroke(cg, border, 1.0)
+    macCgSetLineWidth(cg, 1.0)
+    macStrokeRoundRectTd(cg, fh, px, py, pw, ph, 6.0)
+
+    # Crisp split layout schematic drawn inside preview frame
+    macSetHexFill(cg, bgElevated, 1.0)
+    macFillRoundRectTd(cg, fh, px + 18.0, py + 18.0, pw - 36.0, 28.0, 4.0)
+    macFillRoundRectTd(cg, fh, px + 18.0, py + 56.0, 96.0, ph - 74.0, 4.0)
+    macFillRoundRectTd(cg, fh, px + 124.0, py + 56.0, pw - 142.0, (ph - 84.0) * 0.52, 4.0)
+    macFillRoundRectTd(cg, fh, px + 124.0, py + 66.0 + (ph - 84.0) * 0.52, pw - 142.0, (ph - 84.0) * 0.48, 4.0)
+    ctx.drawText(fh, ctx.fontMonoSm, "HeaderBar   44px", px + 28.0, py + 26.0, 10.0, fgSecondary)
+    ctx.drawText(fh, ctx.fontMonoSm, "Sidebar", px + 28.0, py + 72.0, 10.0, fgSecondary)
+    ctx.drawText(fh, ctx.fontMonoSm, "SplitView  0.55", px + 136.0, py + 72.0, 10.0, fgPrimary)
+    ctx.drawText(fh, ctx.fontMonoSm, "Console  0.45", px + 136.0, py + 82.0 + (ph - 84.0) * 0.52, 10.0, fgSecondary)
+
+    # Zoom toolbar at bottom of image card
+    zy = cardY + cardH - 48.0
+    ctx.drawLine(fh, lx + 1.0, zy - 6.0, lx + cardW - 1.0, zy - 6.0, border, 1.0)
+    ctx.drawText(fh, ctx.fontMonoSm, "25%   100%   150%   400%", lx + 16.0, zy + 10.0, 10.0, fgSecondary)
+    macSetHexFill(cg, bgPrimary, 1.0)
+    macFillRoundRectTd(cg, fh, lx + cardW - 102.0, zy + 2.0, 86.0, 26.0, 5.0)
+    ctx.drawText(fh, ctx.fontUiXs, "Zoom 150%", lx + cardW - 88.0, zy + 10.0, 9.5, fgPrimaryBtn)
+
+    # Right card: uiAudioPlayer
+    rx = pad + cardW + gap
+    macSetHexFill(cg, bgPanel, 1.0)
+    macFillRoundRectTd(cg, fh, rx, cardY, cardW, cardH, 8.0)
+    macSetHexStroke(cg, borderStrong, 1.0)
+    macCgSetLineWidth(cg, 1.0)
+    macStrokeRoundRectTd(cg, fh, rx, cardY, cardW, cardH, 8.0)
+
+    ctx.drawText(fh, ctx.fontUiMed, "voice_note.wav", rx + 16.0, cardY + 14.0, 11.5, fgPrimary)
+    ctx.drawText(fh, ctx.fontMonoSm, "audio/wav   0:04", rx + cardW - 114.0, cardY + 15.0, 10.0, fgSecondary)
+    ctx.drawLine(fh, rx + 1.0, cardY + 40.0, rx + cardW - 1.0, cardY + 40.0, border, 1.0)
+
+    # Waveform frame
+    wx = rx + 16.0
+    wy = cardY + 56.0
+    ww = cardW - 32.0
+    wh = cardH - 122.0
+    macSetHexFill(cg, bgCanvas, 1.0)
+    macFillRoundRectTd(cg, fh, wx, wy, ww, wh, 6.0)
+    macSetHexStroke(cg, border, 1.0)
+    macCgSetLineWidth(cg, 1.0)
+    macStrokeRoundRectTd(cg, fh, wx, wy, ww, wh, 6.0)
+
+    bars = [18, 34, 52, 28, 68, 86, 48, 74, 92, 62, 44, 80, 96, 70, 54, 88, 64, 42, 76, 58, 38, 66, 82, 50, 32, 46, 26, 16]
+    nBars = len(bars)
+    barGap = 4.0
+    barW = (ww - 36.0 - float(nBars - 1) * barGap) / float(nBars)
+    midY = wy + wh * 0.5
+    maxBarH = wh * 0.62
+    for bi in range(nBars) {
+        bh = max(6.0, maxBarH * (float(bars[bi]) / 100.0))
+        bx = wx + 18.0 + float(bi) * (barW + barGap)
+        bCol = fgPrimary
+        if bi >= 16 { bCol = fgMuted }
+        macSetHexFill(cg, bCol, 1.0)
+        macFillRoundRectTd(cg, fh, bx, midY - bh * 0.5, barW, bh, 2.0)
+    }
+
+    # Playback controls footer
+    ctx.drawLine(fh, rx + 1.0, zy - 6.0, rx + cardW - 1.0, zy - 6.0, border, 1.0)
+    macSetHexFill(cg, bgPrimary, 1.0)
+    macFillRoundRectTd(cg, fh, rx + 16.0, zy + 2.0, 62.0, 26.0, 5.0)
+    ctx.drawText(fh, ctx.fontUiXs, "Play", rx + 35.0, zy + 10.0, 9.5, fgPrimaryBtn)
+    ctx.drawText(fh, ctx.fontMonoSm, "0:02.3 / 0:04.0   48 kHz PCM", rx + 92.0, zy + 10.0, 10.0, fgSecondary)
+
+    macCgRestore(cg)
+    if !isNil(iconImg) {
+        ctx.blitImage(iconImg, px + pw - 42.0, py + 22.0, 20.0, 20.0)
+    }
+}
+
+func macShowcaseWindowRun(scene: str, mode: str, width: int, height: int, iconPath: str, autoCloseMs: int) -> int {
+    if !macLoadFrameworks() { return -1 }
+    w = width
+    if w <= 240 { w = 920 }
+    h = height
+    if h <= 200 { h = 560 }
+    isDark = mode != "light"
+
+    iconImg: MacBitmapImage? = nil
+    if iconPath != "" { iconImg = macLoadBitmapImage(iconPath) }
+
+    nsApp = macMsgPtr0(macCls("NSApplication"), macSel("sharedApplication"))
+    if nsApp.isNull() { return -2 }
+    macMsgVoidI64(nsApp, macSel("setActivationPolicy:"), 0)
+    macMsgVoid0(nsApp, macSel("finishLaunching"))
+
+    winAlloc = macMsgPtr0(macCls("NSWindow"), macSel("alloc"))
+    nsWin = macInvokeWindowInit(winAlloc, 120.0, 120.0, float(w), float(h), 32783, 2, 0)
+    if nsWin.isNull() { return -3 }
+
+    macMsgVoid1(nsWin, macSel("setTitle:"), macNsStr("upkit - " + scene))
+    macMsgVoidBool(nsWin, macSel("setTitlebarAppearsTransparent:"), 1)
+    macMsgVoidI64(nsWin, macSel("setTitleVisibility:"), 1)
+    macMsgVoid0(nsWin, macSel("center"))
+    macMsgVoid1(nsWin, macSel("makeKeyAndOrderFront:"), c.null())
+    macMsgVoidBool(nsApp, macSel("activateIgnoringOtherApps:"), 1)
+
+    contentView = macMsgPtr0(nsWin, macSel("contentView"))
+    macMsgVoidBool(contentView, macSel("setWantsLayer:"), 1)
+    layer = macMsgPtr0(contentView, macSel("layer"))
+
+    ctx = MacDeskCtx()
+    nsDefaultMode = macNsStr("kCFRunLoopDefaultMode")
+    distantPast = macMsgPtr0(macCls("NSDate"), macSel("distantPast"))
+    startMs = time.nowMs()
+    dirty = true
+    running = true
+
+    while running {
+        pool = macMsgPtr0(macMsgPtr0(macCls("NSAutoreleasePool"), macSel("alloc")), macSel("init"))
+        if autoCloseMs > 0 && time.nowMs() - startMs >= autoCloseMs {
+            running = false
+        }
+        sc = macInvokeGetF64(nsWin, "backingScaleFactor", 2.0)
+        if sc < 1.0 || sc > 3.0 { sc = 2.0 }
+
+        hadEv = false
+        for _ in range(16) {
+            ev = macMsgPtrNextEvent(nsApp, macSel("nextEventMatchingMask:untilDate:inMode:dequeue:"), 0xFFFFFFFFFFFFFFFF, distantPast, nsDefaultMode, 1)
+            if ev.isNull() { break }
+            hadEv = true
+            evType = macMsgU64(ev, macSel("type"))
+            if evType == 10 {
+                kc = int(macMsgU16(ev, macSel("keyCode")))
+                if kc == 53 || kc == 12 { running = false; break }
+            } else {
+                macMsgVoid1(nsApp, macSel("sendEvent:"), ev)
+            }
+        }
+        macMsgVoid0(nsApp, macSel("updateWindows"))
+        if macMsgBool0(nsWin, macSel("isVisible")) == 0 { running = false }
+
+        if running && dirty {
+            dirty = false
+            if ctx.ensureSurface(w, h, sc) {
+                if scene == "themes" {
+                    macPaintThemesScene(ctx, isDark, w, h)
+                } else if scene == "media" {
+                    macPaintMediaScene(ctx, iconImg, isDark, w, h)
+                } else {
+                    macPaintWidgetsScene(ctx, isDark, w, h)
+                }
+                cgImg = macCgBitmapCreateImage(ctx.cgCtx)
+                if !cgImg.isNull() {
+                    if !layer.isNull() { macMsgVoid1(layer, macSel("setContents:"), cgImg) }
+                    macCgImageRelease(cgImg)
+                }
+            }
+        }
+        if !pool.isNull() { macMsgVoid0(pool, macSel("drain")) }
+        if !hadEv { time.sleepMs(10) }
+    }
+
+    ctx.cleanup()
+    return 0
+}

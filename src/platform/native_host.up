@@ -15,6 +15,7 @@ import IdeDockState, ideCreateDemoWorkspace from native.ide_dock
 import win32RunApp, win32SmokeTest, win32CaptureE2e, win32RunIdeApp, win32IdeSmokeTest, win32IdeCaptureE2e from native.win32_gui
 import linuxWindowAvailable, linuxRunApp, linuxSmokeTest, linuxCaptureE2e, linuxRunIdeApp, linuxIdeSmokeTest, linuxIdeCaptureE2e from native.linux_gui
 import macWindowAvailable, macRunApp, macSmokeTest, macCaptureE2e, macRunIdeApp, macIdeSmokeTest, macIdeCaptureE2e from native.macos_gui
+import macDesktopRunOrCapture from native.macos_desktop_gui
 
 class NativeHost {
     libPath: str
@@ -278,10 +279,16 @@ class NativeHost {
     }
 
     func desktopRun(title: str, subtitle: str, mode: str, width: int, height: int, activeIdx: int, statusRight: str) -> int {
+        if platformCurrentOs() == "macos" {
+            return macDesktopRunOrCapture(this.desk.items, this.desk.winIconFile, title, subtitle, mode, width, height, activeIdx, statusRight, "")
+        }
         return this.desk.desktopRunOrCapture(title, subtitle, mode, width, height, activeIdx, statusRight, "")
     }
 
     func desktopCapture(title: str, subtitle: str, mode: str, width: int, height: int, activeIdx: int, statusRight: str, outPng: str) -> int {
+        if platformCurrentOs() == "macos" {
+            return macDesktopRunOrCapture(this.desk.items, this.desk.winIconFile, title, subtitle, mode, width, height, activeIdx, statusRight, outPng)
+        }
         return this.desk.desktopRunOrCapture(title, subtitle, mode, width, height, activeIdx, statusRight, outPng)
     }
 
