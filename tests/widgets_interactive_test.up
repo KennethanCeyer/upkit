@@ -1,0 +1,298 @@
+# upkit/tests/widgets_interactive_test.up - Comprehensive tests for TextInput/TextArea (UTF-8/Hangul IME/Undo/Selection),
+# TreeView, SplitPane, ContextMenu, ModalDialog, ComboBox, Slider/Toggle/Checkbox/Radio, Tooltip, and DragDropController
+
+import Rect, SplitAxis from src.core.layout
+import UiEvent, EventKind, makeKeyEvent from src.core.events
+import TextInputModel, tiDisplayCols from src.widgets.text_input
+import TreeItem, TreeViewModel, SplitPaneModel, MenuItem, ContextMenuModel, ModalDialogModel, ComboBoxModel, SliderModel, ToggleModel, CheckboxModel, RadioGroupModel, TooltipModel, DragDropController from src.widgets.controls
+
+test "TextInputModel / TextArea: UTF-8 Hangul/CJK selection, word nav, clipboard, Undo/Redo, and IME preedit" {
+    ti = TextInputModel("hello world", true)
+    assertEq(ti.text, "hello world")
+    assertEq(ti.cursor, 11)
+    assertFalse(ti.hasSelection())
+
+    # Word navigation & selection
+    ti.moveWordLeft(true)
+    assertTrue(ti.hasSelection())
+    assertEq(ti.selectedText(), "world")
+    assertEq(ti.copy(), "world")
+    assertEq(ti.cut(), "world")
+    assertEq(ti.text, "hello ")
+    assertTrue(ti.paste(""))
+    assertEq(ti.text, "hello world")
+
+    # Undo / Redo stack
+    assertTrue(ti.canUndo())
+    assertTrue(ti.undo())
+    assertEq(ti.text, "hello ")
+    assertTrue(ti.undo())
+    assertEq(ti.text, "hello world")
+    assertTrue(ti.canRedo())
+    assertTrue(ti.redo())
+    assertEq(ti.text, "hello ")
+    assertTrue(ti.redo())
+    assertEq(ti.text, "hello world")
+
+    # Multiline editing & vertical cursor movement with wide Hangul glyphs
+    assertTrue(ti.insertNewline())
+    assertTrue(ti.insertText("한글 테스트"))
+    assertEq(ti.lineCount(), 2)
+    lc = ti.cursorLineCol()
+    assertEq(lc[0], 1)
+    assertEq(lc[1], tiDisplayCols("한글 테스트"))
+    assertEq(lc[1], 11)
+
+    # Move up keeps display column alignment, move down returns to line 1
+    ti.moveUp(false)
+    assertEq(ti.cursorLineCol()[0], 0)
+    ti.moveDown(false)
+    assertEq(ti.cursorLineCol()[0], 1)
+
+    # Backspace removes full 3-byte Hangul syllable without corrupting UTF-8
+    ti.moveLineEnd(false)
+    assertTrue(ti.backspace())
+    assertEq(ti.text, "hello world\n한글 테스")
+    assertTrue(ti.deleteWordLeft())
+    assertEq(ti.text, "hello world\n한글 ")
+
+    # IME composition lifecycle: start -> update -> caret cols -> cancel -> update -> commit
+    ti.imeStart()
+    assertTrue(ti.imeComposing)
+    ti.imeUpdate("입력", -1)
+    assertEq(ti.displayTextWithIme(), "hello world\n한글 입력")
+    assertEq(ti.imeCaretCols(), tiDisplayCols("한글 입력"))
+    ti.imeCancel()
+    assertFalse(ti.imeComposing)
+    assertEq(ti.displayTextWithIme(), "hello world\n한글 ")
+
+    ti.imeUpdate("완성", 3)
+    assertEq(ti.imeCaretCols(), tiDisplayCols("한글 완"))
+    assertTrue(ti.imeCommit(""))
+    assertFalse(ti.imeComposing)
+    assertEq(ti.text, "hello world\n한글 완성")
+
+    # Keyboard shortcuts via UiEvent
+    assertEq(ti.handleKey(makeKeyEvent("ti", "a", true, false, false, false)), "select-all")
+    assertEq(ti.selectedText(), "hello world\n한글 완성")
+    assertEq(ti.handleKey(makeKeyEvent("ti", "z", true, false, false, false)), "undo")
+    assertEq(ti.text, "hello world\n한글 ")
+
+    # Single-line sanitization & maxLength UTF-8 safety
+    sl = TextInputModel("", false)
+    sl.maxLength = 7
+    assertTrue(sl.insertText("a\nb한글"))
+    assertFalse(sl.text.contains("\n"))
+    assertTrue(len(sl.text) <= 7)
+    nd = sl.toNode("inp-1", "Search...", "search:input")
+    assertEq(nd.aria["role"], "textbox")
+
+    # Additional TextInputModel edge cases: deleteForward, deleteWordRight, doc start/end, readOnly, keys
+    t2 = TextInputModel("alpha beta gamma", true)
+    t2.moveDocStart(false)
+    assertEq(t2.cursor, 0)
+    t2.moveRight(false)
+    t2.moveLeft(false)
+    t2.moveWordRight(false)
+    assertTrue(t2.deleteWordRight())
+    assertTrue(t2.deleteForward())
+    t2.selectRange(0, 5)
+    assertEq(t2.selectedText(), "alpha")
+    t2.clearSelection()
+    assertFalse(t2.hasSelection())
+    t2.moveDocEnd(false)
+    assertEq(t2.cursor, len(t2.text))
+    assertEq(t2.handleKey(makeKeyEvent("t2", "ArrowLeft", false, false, false, false)), "move")
+    assertEq(t2.handleKey(makeKeyEvent("t2", "ArrowRight", false, false, false, false)), "move")
+    assertEq(t2.handleKey(makeKeyEvent("t2", "ArrowUp", false, false, false, false)), "move")
+    assertEq(t2.handleKey(makeKeyEvent("t2", "ArrowDown", false, false, false, false)), "move")
+    assertEq(t2.handleKey(makeKeyEvent("t2", "Home", false, false, false, false)), "move")
+    assertEq(t2.handleKey(makeKeyEvent("t2", "End", false, false, false, false)), "move")
+    assertEq(t2.handleKey(makeKeyEvent("t2", "Home", true, false, false, false)), "move")
+    assertEq(t2.handleKey(makeKeyEvent("t2", "End", true, false, false, false)), "move")
+    assertEq(t2.handleKey(makeKeyEvent("t2", "Backspace", false, false, false, false)), "edit")
+    assertEq(t2.handleKey(makeKeyEvent("t2", "Delete", false, false, false, false)), "edit")
+    assertEq(t2.handleKey(makeKeyEvent("t2", "Enter", false, false, false, false)), "edit")
+    assertEq(t2.handleKey(makeKeyEvent("t2", "c", true, false, false, false)), "copy")
+    assertEq(t2.handleKey(makeKeyEvent("t2", "x", true, false, false, false)), "cut")
+    assertEq(t2.handleKey(makeKeyEvent("t2", "v", true, false, false, false)), "paste")
+    assertEq(t2.handleKey(makeKeyEvent("t2", "y", true, false, false, false)), "noop")
+    assertEq(t2.handleKey(makeKeyEvent("t2", "z", true, false, false, true)), "noop")
+    t2.imeUpdate("가", 3)
+    taNode = t2.toNode("ta-1", "Bio", "bio:edit")
+    assertEq(taNode.aria["aria-multiline"], "true")
+    t2.readOnly = true
+    assertFalse(t2.insertText("x"))
+    assertFalse(t2.backspace())
+    assertFalse(t2.deleteForward())
+    assertFalse(t2.undo())
+    assertFalse(t2.redo())
+    assertEq(sl.handleKey(makeKeyEvent("sl", "Enter", false, false, false, false)), "submit")
+}
+
+test "TreeViewModel, SplitPaneModel, ContextMenuModel, ModalDialogModel, and ComboBoxModel" {
+    # 1. TreeView expand/collapse & keyboard navigation
+    tv = TreeViewModel()
+    tv.addItem(TreeItem("src", "src", "ri-folder-line", "", true))
+    tv.addItem(TreeItem("main", "main.up", "ri-file-code-line", "src", false))
+    tv.addItem(TreeItem("ui", "ui.up", "ri-file-code-line", "src", false))
+    tv.addItem(TreeItem("readme", "README.md", "ri-file-text-line", "", false))
+
+    assertTrue(tv.setExpanded("src", true))
+    assertTrue(tv.toggleExpanded("src"))
+    assertFalse(tv.setExpanded("missing", true))
+    assertFalse(tv.toggleExpanded("readme"))
+    assertEq(len(tv.visibleRows()), 2)
+    assertEq(tv.handleKey(makeKeyEvent("tv", "ArrowRight", false, false, false, false)), "expand:src")
+    assertEq(len(tv.visibleRows()), 4)
+    assertEq(tv.handleKey(makeKeyEvent("tv", "ArrowRight", false, false, false, false)), "focus:main")
+    assertEq(tv.handleKey(makeKeyEvent("tv", "ArrowDown", false, false, false, false)), "focus:ui")
+    assertEq(tv.handleKey(makeKeyEvent("tv", "ArrowUp", false, false, false, false)), "focus:main")
+    assertEq(tv.handleKey(makeKeyEvent("tv", "ArrowLeft", false, false, false, false)), "focus:src")
+    assertEq(tv.handleKey(makeKeyEvent("tv", "Enter", false, false, false, false)), "activate:src")
+    assertEq(tv.handleKey(makeKeyEvent("tv", "ArrowRight", false, false, false, false)), "expand:src")
+    assertEq(tv.handleKey(makeKeyEvent("tv", "ArrowLeft", false, false, false, false)), "collapse:src")
+    assertEq(len(tv.visibleRows()), 2)
+    assertEq(tv.handleKey(makeKeyEvent("tv", "End", false, false, false, false)), "focus:readme")
+    assertEq(tv.handleKey(makeKeyEvent("tv", "Home", false, false, false, false)), "focus:src")
+    tvNode = tv.toNode("proj-tree", "tree:sel")
+    assertEq(tvNode.aria["role"], "tree")
+    assertEq(tvNode.childCount(), 2)
+
+    # Vertical SplitPaneModel coverage
+    spV = SplitPaneModel("v-split", SplitAxis.Vertical, 0.4, 80.0, 4.0)
+    vb = Rect(0.0, 0.0, 600.0, 504.0)
+    vp = spV.computeBounds(vb)
+    assertTrue(vp[0].height > 150.0)
+    assertTrue(spV.startDrag(vb, 100.0, vp[1].y + 1.0, 4.0))
+    _ = spV.dragTo(vb, 100.0, 250.0)
+    spV.endDrag()
+
+    # 2. SplitPaneModel drag resize + min/max boundary clamping + cancel/reset
+    sp = SplitPaneModel("main-split", SplitAxis.Horizontal, 0.5, 120.0, 4.0)
+    bounds = Rect(0.0, 0.0, 1004.0, 600.0)
+    p0 = sp.computeBounds(bounds)
+    assertTrue(abs(p0[0].width - 500.0) < 0.5)
+    assertTrue(sp.hitSash(bounds, 502.0, 200.0, 4.0))
+    assertFalse(sp.hitSash(bounds, 100.0, 200.0, 4.0))
+    assertTrue(sp.startDrag(bounds, 502.0, 200.0, 4.0))
+    _ = sp.dragTo(bounds, 20.0, 200.0)
+    # Clamped by minPanePx=120 / 1000 = 0.12
+    assertTrue(sp.ratio >= 0.119)
+    _ = sp.dragTo(bounds, 995.0, 200.0)
+    assertTrue(sp.ratio <= 0.881)
+    sp.cancelDrag()
+    assertTrue(abs(sp.ratio - 0.5) < 0.01)
+    assertTrue(sp.startDrag(bounds, 502.0, 200.0, 4.0))
+    _ = sp.dragTo(bounds, 300.0, 200.0)
+    sp.endDrag()
+    assertTrue(abs(sp.ratio - 0.3) < 0.01)
+    assertTrue(abs(sp.resetRatio() - 0.5) < 0.01)
+
+    # 3. ContextMenu viewport clamping & disabled/separator skipping
+    cm = ContextMenuModel()
+    items = [
+        MenuItem("copy", "Copy", "Mod+C", "ri-file-copy-line", false, false),
+        MenuItem("sep1", "", "", "", false, true),
+        MenuItem("paste", "Paste", "Mod+V", "ri-clipboard-line", true, false),
+        MenuItem("split", "Split Right", "Mod+D", "ri-layout-column-line", false, false)
+    ]
+    cm.openAt(950.0, 780.0, 1000.0, 800.0, items)
+    assertTrue(cm.open)
+    assertTrue(cm.x + cm.width <= 996.5)
+    assertTrue(cm.y + cm.menuHeight() <= 796.5)
+    assertEq(cm.activeIdx, 0)
+    assertEq(cm.handleKey(makeKeyEvent("cm", "ArrowDown", false, false, false, false)), "nav")
+    assertEq(cm.activeIdx, 3)
+    cmNode = cm.toNode("ctx-menu", "menu")
+    assertEq(cmNode.aria["role"], "menu")
+    assertEq(cm.handleKey(makeKeyEvent("cm", "Enter", false, false, false, false)), "select:split")
+    assertFalse(cm.open)
+
+    # 4. ModalDialogModel open/tab/confirm/escape/backdrop
+    md = ModalDialogModel("del-dlg", "Delete Workspace", "Are you sure?")
+    md.show()
+    assertTrue(md.open)
+    assertEq(md.focusedBtn, 0)
+    assertEq(md.handleKey(makeKeyEvent("md", "Tab", false, false, false, false)), "focus")
+    assertEq(md.focusedBtn, 1)
+    assertEq(md.handleKey(makeKeyEvent("md", "Enter", false, false, false, false)), "cancel")
+    assertFalse(md.open)
+    md.show()
+    assertEq(md.handleBackdropClick(), "dismiss")
+    assertFalse(md.open)
+    assertEq(md.toNode().aria["aria-modal"], "true")
+
+    # 5. ComboBox / Autocomplete fuzzy search & selection
+    cb = ComboBoxModel("font-cb", ["JetBrains Mono", "Fira Code", "Cascadia Code", "IBM Plex Mono"])
+    f1 = cb.setQuery("mono")
+    assertEq(len(f1), 2)
+    assertEq(cb.handleKey(makeKeyEvent("cb", "ArrowDown", false, false, false, false)), "nav")
+    assertEq(cb.handleKey(makeKeyEvent("cb", "Enter", false, false, false, false)), "select:IBM Plex Mono")
+    assertEq(cb.selected, "IBM Plex Mono")
+    assertFalse(cb.open)
+    assertEq(cb.toNode("font:change").aria["role"], "combobox")
+}
+
+test "Slider, Toggle, Checkbox, RadioGroup, Tooltip, and DragDropController (file drop + tab reorder)" {
+    # Slider step snapping & keyboard control
+    sl = SliderModel("opacity", 40.0, 100.0, 5.0, 92.0)
+    assertTrue(abs(sl.value - 92.0) < 0.01)
+    _ = sl.setFromTrackRatio(0.5)
+    assertTrue(abs(sl.value - 70.0) < 0.01)
+    _ = sl.handleKey(makeKeyEvent("sl", "ArrowRight", false, false, false, false))
+    assertTrue(abs(sl.value - 75.0) < 0.01)
+    _ = sl.handleKey(makeKeyEvent("sl", "End", false, false, false, false))
+    assertTrue(abs(sl.value - 100.0) < 0.01)
+    _ = sl.handleKey(makeKeyEvent("sl", "Home", false, false, false, false))
+    assertTrue(abs(sl.value - 40.0) < 0.01)
+
+    # Toggle, Checkbox, RadioGroup
+    tg = ToggleModel("hc", "High Contrast", false)
+    assertTrue(tg.toggle())
+    tg.disabled = true
+    assertTrue(tg.toggle())
+
+    chk = CheckboxModel("agree", "Enable telemetry", false)
+    chk.indeterminate = true
+    assertTrue(chk.toggle())
+    assertFalse(chk.indeterminate)
+
+    rg = RadioGroupModel("cursor", ["bar", "block", "underline"], ["Bar", "Block", "Underline"], 0)
+    assertEq(rg.selectedValue(), "bar")
+    assertEq(rg.handleKey(makeKeyEvent("rg", "ArrowDown", false, false, false, false)), "block")
+    assertEq(rg.handleKey(makeKeyEvent("rg", "ArrowUp", false, false, false, false)), "bar")
+    assertEq(rg.toNode("cursor:set").aria["role"], "radiogroup")
+
+    # Tooltip hover delay + viewport flip above bottom edge
+    tt = TooltipModel(300)
+    tt.beginHover("btn-save", "Save workspace (Cmd+S)", Rect(100.0, 780.0, 80.0, 28.0), 1000.0, 800.0)
+    assertFalse(tt.visible)
+    assertFalse(tt.tick(150))
+    assertTrue(tt.tick(200))
+    assertTrue(tt.y < 780.0)
+    assertEq(tt.toNode("tt-1").aria["role"], "tooltip")
+    tt.dismiss()
+    assertFalse(tt.visible)
+
+    # DragDropController: Tab reordering with pointer threshold
+    dd = DragDropController()
+    tabs = ["tab-a", "tab-b", "tab-c", "tab-d"]
+    dd.beginReorder("tab", 0, 50.0, 20.0)
+    _ = dd.updateReorder(52.0, 20.0, 4, 0.0, 100.0, true)
+    assertFalse(dd.active)
+    tIdx = dd.updateReorder(260.0, 20.0, 4, 0.0, 100.0, true)
+    assertTrue(dd.active)
+    assertEq(tIdx, 3)
+    reordered = dd.commitReorder(tabs)
+    assertEq(reordered.join(","), "tab-b,tab-c,tab-d,tab-a")
+
+    # DragDropController: External file drop with extension filtering
+    dd.acceptedExts = [".png", ".jpg"]
+    stagedCount = dd.stageFileDrop(["/tmp/a.png", "/tmp/notes.txt", "/tmp/b.JPG"])
+    assertEq(stagedCount, 2)
+    accepted = dd.acceptFileDrop()
+    assertEq(len(accepted), 2)
+    assertEq(accepted[0], "/tmp/a.png")
+    assertEq(accepted[1], "/tmp/b.JPG")
+}

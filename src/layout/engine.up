@@ -1,0 +1,783 @@
+# upkit/src/layout/engine.up - 2-pass (measure -> arrange) declarative Flexbox/Grid/Stack layout solver & O(1) VirtualList
+
+import Rect from core.layout
+
+enum LayoutKind {
+    Leaf = "leaf"
+    Row = "row"
+    Column = "column"
+    Stack = "stack"
+    Grid = "grid"
+}
+
+enum FlexWrap {
+    NoWrap = "nowrap"
+    Wrap = "wrap"
+}
+
+enum LayoutJustify {
+    Start = "start"
+    Center = "center"
+    End = "end"
+    SpaceBetween = "space-between"
+    SpaceAround = "space-around"
+    SpaceEvenly = "space-evenly"
+}
+
+enum LayoutAlign {
+    Start = "start"
+    Center = "center"
+    End = "end"
+    Stretch = "stretch"
+}
+
+class EdgeInsets {
+    top: float
+    rightVal: float
+    bottomVal: float
+    left: float
+
+    func init(top: float, rightVal: float, bottomVal: float, left: float) {
+        this.top = max(0.0, top)
+        this.rightVal = max(0.0, rightVal)
+        this.bottomVal = max(0.0, bottomVal)
+        this.left = max(0.0, left)
+    }
+
+    func horiz() -> float { return this.left + this.rightVal }
+    func vert() -> float { return this.top + this.bottomVal }
+}
+
+func insetsAll(v: float) -> EdgeInsets {
+    return EdgeInsets(v, v, v, v)
+}
+
+func insetsSym(vert: float, horiz: float) -> EdgeInsets {
+    return EdgeInsets(vert, horiz, vert, horiz)
+}
+
+class LayoutStyle {
+    width: float
+    height: float
+    minW: float
+    maxW: float
+    minH: float
+    maxH: float
+    flexGrow: float
+    flexShrink: float
+    flexBasis: float
+    gap: float
+    rowGap: float
+    colGap: float
+    padding: EdgeInsets
+    alignItems: str
+    alignSelf: str
+    justifyContent: str
+    wrap: str
+    gridCols: int
+    gridRowHeight: float
+    zIndex: int
+
+    func init() {
+        this.width = -1.0
+        this.height = -1.0
+        this.minW = 0.0
+        this.maxW = -1.0
+        this.minH = 0.0
+        this.maxH = -1.0
+        this.flexGrow = 0.0
+        this.flexShrink = 1.0
+        this.flexBasis = -1.0
+        this.gap = 0.0
+        this.rowGap = -1.0
+        this.colGap = -1.0
+        this.padding = EdgeInsets(0.0, 0.0, 0.0, 0.0)
+        this.alignItems = LayoutAlign.Stretch
+        this.alignSelf = ""
+        this.justifyContent = LayoutJustify.Start
+        this.wrap = FlexWrap.NoWrap
+        this.gridCols = 1
+        this.gridRowHeight = -1.0
+        this.zIndex = 0
+    }
+}
+
+class LayoutNode {
+    id: str
+    kind: str
+    style: LayoutStyle
+    intrinsicW: float
+    intrinsicH: float
+    measuredW: float
+    measuredH: float
+    rect: Rect
+    children: List<LayoutNode>
+
+    func init(id: str, kind: str) {
+        this.id = id
+        this.kind = kind
+        this.style = LayoutStyle()
+        this.intrinsicW = 0.0
+        this.intrinsicH = 0.0
+        this.measuredW = 0.0
+        this.measuredH = 0.0
+        this.rect = Rect(0.0, 0.0, 0.0, 0.0)
+        this.children = List<LayoutNode>()
+    }
+
+    func add(child: LayoutNode) -> LayoutNode {
+        this.children.push(child)
+        return this
+    }
+
+    func withSize(w: float, h: float) -> LayoutNode {
+        this.style.width = w
+        this.style.height = h
+        return this
+    }
+
+    func withIntrinsic(w: float, h: float) -> LayoutNode {
+        this.intrinsicW = max(0.0, w)
+        this.intrinsicH = max(0.0, h)
+        return this
+    }
+
+    func withMinMax(minW: float, maxW: float, minH: float, maxH: float) -> LayoutNode {
+        this.style.minW = max(0.0, minW)
+        this.style.maxW = maxW
+        this.style.minH = max(0.0, minH)
+        this.style.maxH = maxH
+        return this
+    }
+
+    func withFlex(grow: float, shrink: float, basis: float) -> LayoutNode {
+        this.style.flexGrow = max(0.0, grow)
+        this.style.flexShrink = max(0.0, shrink)
+        this.style.flexBasis = basis
+        return this
+    }
+
+    func withGap(gap: float) -> LayoutNode {
+        this.style.gap = max(0.0, gap)
+        return this
+    }
+
+    func withPadding(pad: EdgeInsets) -> LayoutNode {
+        this.style.padding = pad
+        return this
+    }
+
+    func withAlign(justify: str, align: str) -> LayoutNode {
+        this.style.justifyContent = justify
+        this.style.alignItems = align
+        return this
+    }
+
+    func withWrap(wrapMode: str) -> LayoutNode {
+        this.style.wrap = wrapMode
+        return this
+    }
+
+    func withGrid(cols: int, rowHeight: float, colGap: float, rowGap: float) -> LayoutNode {
+        this.style.gridCols = max(1, cols)
+        this.style.gridRowHeight = rowHeight
+        this.style.colGap = max(0.0, colGap)
+        this.style.rowGap = max(0.0, rowGap)
+        return this
+    }
+}
+
+func clampAxis(val: float, minV: float, maxV: float) -> float {
+    res = max(minV, val)
+    if maxV >= 0.0 && res > maxV { res = maxV }
+    return max(0.0, res)
+}
+
+func resolveMainGap(st: LayoutStyle, isRow: bool) -> float {
+    cg = st.colGap
+    rg = st.rowGap
+    g = st.gap
+    if isRow && cg >= 0.0 { return cg }
+    if !isRow && rg >= 0.0 { return rg }
+    return g
+}
+
+func resolveCrossGap(st: LayoutStyle, isRow: bool) -> float {
+    rg = st.rowGap
+    cg = st.colGap
+    g = st.gap
+    if isRow && rg >= 0.0 { return rg }
+    if !isRow && cg >= 0.0 { return cg }
+    return g
+}
+
+func childBaseMain(ch: LayoutNode, isRow: bool) -> float {
+    st = ch.style
+    fb = st.flexBasis
+    minW = st.minW
+    maxW = st.maxW
+    minH = st.minH
+    maxH = st.maxH
+    mw = ch.measuredW
+    mh = ch.measuredH
+    if fb >= 0.0 {
+        if isRow { return clampAxis(fb, minW, maxW) }
+        return clampAxis(fb, minH, maxH)
+    }
+    if isRow { return clampAxis(mw, minW, maxW) }
+    return clampAxis(mh, minH, maxH)
+}
+
+func childBaseCross(ch: LayoutNode, isRow: bool) -> float {
+    st = ch.style
+    minW = st.minW
+    maxW = st.maxW
+    minH = st.minH
+    maxH = st.maxH
+    mw = ch.measuredW
+    mh = ch.measuredH
+    if isRow { return clampAxis(mh, minH, maxH) }
+    return clampAxis(mw, minW, maxW)
+}
+
+class FlexLine {
+    startIdx: int
+    endIdx: int
+    mainTotal: float
+    crossSize: float
+
+    func init(startIdx: int, endIdx: int, mainTotal: float, crossSize: float) {
+        this.startIdx = startIdx
+        this.endIdx = endIdx
+        this.mainTotal = mainTotal
+        this.crossSize = crossSize
+    }
+}
+
+func splitFlexLines(node: LayoutNode, isRow: bool, availMain: float, mainGap: float) -> List<FlexLine> {
+    lines = List<FlexLine>()
+    n = len(node.children)
+    if n == 0 { return lines }
+    doWrap = node.style.wrap == FlexWrap.Wrap && availMain > 0.0
+    start = 0
+    curMain = 0.0
+    curCross = 0.0
+    for i in range(n) {
+        ch = node.children[i]
+        m = childBaseMain(ch, isRow)
+        c = childBaseCross(ch, isRow)
+        addGap = 0.0
+        if i > start { addGap = mainGap }
+        if doWrap && i > start && curMain + addGap + m > availMain + 0.001 {
+            lines.push(FlexLine(start, i, curMain, curCross))
+            start = i
+            curMain = m
+            curCross = c
+        } else {
+            curMain += addGap + m
+            if c > curCross { curCross = c }
+        }
+    }
+    lines.push(FlexLine(start, n, curMain, curCross))
+    return lines
+}
+
+# --- Pass 1: Recursive Measure ---
+
+func measureFlex(node: LayoutNode, innerW: float, innerH: float) -> List<float> {
+    isRow = node.kind == LayoutKind.Row
+    n = len(node.children)
+    for i in range(n) {
+        measureNode(node.children[i], innerW, innerH)
+    }
+    availMain = innerH
+    if isRow { availMain = innerW }
+    mainGap = resolveMainGap(node.style, isRow)
+    crossGap = resolveCrossGap(node.style, isRow)
+    lines = splitFlexLines(node, isRow, availMain, mainGap)
+    maxMain = 0.0
+    totalCross = 0.0
+    for li in range(len(lines)) {
+        ln = lines[li]
+        if ln.mainTotal > maxMain { maxMain = ln.mainTotal }
+        if li > 0 { totalCross += crossGap }
+        totalCross += ln.crossSize
+    }
+    if isRow { return [maxMain, totalCross] }
+    return [totalCross, maxMain]
+}
+
+func measureGrid(node: LayoutNode, innerW: float, innerH: float) -> List<float> {
+    st = node.style
+    cols = max(1, st.gridCols)
+    cGap = st.gap
+    if st.colGap >= 0.0 { cGap = st.colGap }
+    rGap = st.gap
+    if st.rowGap >= 0.0 { rGap = st.rowGap }
+    cellW = 0.0
+    if innerW > 0.0 {
+        cellW = max(0.0, (innerW - cGap * float(cols - 1)) / float(cols))
+    }
+    n = len(node.children)
+    rows = 0
+    if n > 0 { rows = (n + cols - 1) // cols }
+    maxColW = cellW
+    totalH = 0.0
+    for r in range(rows) {
+        rowH = 0.0
+        if st.gridRowHeight >= 0.0 { rowH = st.gridRowHeight }
+        for c in range(cols) {
+            idx = r * cols + c
+            if idx >= n { break }
+            ch = node.children[idx]
+            measureNode(ch, cellW, innerH)
+            if ch.measuredW > maxColW { maxColW = ch.measuredW }
+            if st.gridRowHeight < 0.0 && ch.measuredH > rowH { rowH = ch.measuredH }
+        }
+        if r > 0 { totalH += rGap }
+        totalH += rowH
+    }
+    gridW = innerW
+    if gridW <= 0.0 {
+        gridW = float(cols) * maxColW + cGap * float(cols - 1)
+    }
+    return [gridW, totalH]
+}
+
+func measureStack(node: LayoutNode, innerW: float, innerH: float) -> List<float> {
+    maxW = 0.0
+    maxH = 0.0
+    for i in range(len(node.children)) {
+        ch = node.children[i]
+        measureNode(ch, innerW, innerH)
+        if ch.measuredW > maxW { maxW = ch.measuredW }
+        if ch.measuredH > maxH { maxH = ch.measuredH }
+    }
+    return [maxW, maxH]
+}
+
+func measureNode(node: LayoutNode, availW: float, availH: float) -> nil {
+    st = node.style
+    padH = st.padding.horiz()
+    padV = st.padding.vert()
+    effW = availW
+    if st.width >= 0.0 { effW = st.width }
+    if st.maxW >= 0.0 && (effW < 0.0 || effW > st.maxW) { effW = st.maxW }
+    effH = availH
+    if st.height >= 0.0 { effH = st.height }
+    if st.maxH >= 0.0 && (effH < 0.0 || effH > st.maxH) { effH = st.maxH }
+    innerW = max(0.0, effW - padH)
+    innerH = max(0.0, effH - padV)
+
+    contentW = node.intrinsicW
+    contentH = node.intrinsicH
+    if node.kind == LayoutKind.Row || node.kind == LayoutKind.Column {
+        sz = measureFlex(node, innerW, innerH)
+        contentW = max(contentW, sz[0])
+        contentH = max(contentH, sz[1])
+    } else if node.kind == LayoutKind.Grid {
+        sz = measureGrid(node, innerW, innerH)
+        contentW = max(contentW, sz[0])
+        contentH = max(contentH, sz[1])
+    } else if node.kind == LayoutKind.Stack {
+        sz = measureStack(node, innerW, innerH)
+        contentW = max(contentW, sz[0])
+        contentH = max(contentH, sz[1])
+    }
+
+    w = contentW + padH
+    h = contentH + padV
+    if st.width >= 0.0 { w = st.width }
+    if st.height >= 0.0 { h = st.height }
+    node.measuredW = clampAxis(w, st.minW, st.maxW)
+    node.measuredH = clampAxis(h, st.minH, st.maxH)
+}
+
+# --- Pass 2: Recursive Arrange ---
+
+func resolveLineMainSizes(node: LayoutNode, ln: FlexLine, isRow: bool, availMain: float, mainGap: float) -> List<float> {
+    count = ln.endIdx - ln.startIdx
+    sizes = List<float>()
+    frozen = List<bool>()
+    used = 0.0
+    for k in range(count) {
+        ch = node.children[ln.startIdx + k]
+        sz = childBaseMain(ch, isRow)
+        sizes.push(sz)
+        frozen.push(false)
+        used += sz
+    }
+    gapTotal = mainGap * float(max(0, count - 1))
+    rem = availMain - gapTotal - used
+
+    if rem > 0.001 {
+        for iter in range(count + 1) {
+            totalGrow = 0.0
+            for k in range(count) {
+                if !frozen[k] {
+                    g = node.children[ln.startIdx + k].style.flexGrow
+                    if g > 0.0 { totalGrow += g }
+                }
+            }
+            if totalGrow <= 0.0 || rem <= 0.001 { break }
+            anyClamped = false
+            usedNow = 0.0
+            for k in range(count) {
+                ch = node.children[ln.startIdx + k]
+                st = ch.style
+                if !frozen[k] && st.flexGrow > 0.0 {
+                    cand = sizes[k] + rem * (st.flexGrow / totalGrow)
+                    maxLim = st.maxH
+                    if isRow { maxLim = st.maxW }
+                    if maxLim >= 0.0 && cand > maxLim {
+                        sizes[k] = maxLim
+                        frozen[k] = true
+                        anyClamped = true
+                    } else {
+                        sizes[k] = cand
+                    }
+                }
+                usedNow += sizes[k]
+            }
+            rem = availMain - gapTotal - usedNow
+            if !anyClamped { break }
+        }
+    } else if rem < -0.001 {
+        overflow = -rem
+        for iter in range(count + 1) {
+            totalWeight = 0.0
+            for k in range(count) {
+                if !frozen[k] {
+                    sh = node.children[ln.startIdx + k].style.flexShrink
+                    if sh > 0.0 { totalWeight += sh * max(1.0, sizes[k]) }
+                }
+            }
+            if totalWeight <= 0.0 || overflow <= 0.001 { break }
+            anyClamped = false
+            usedNow = 0.0
+            for k in range(count) {
+                ch = node.children[ln.startIdx + k]
+                st = ch.style
+                if !frozen[k] && st.flexShrink > 0.0 {
+                    weight = st.flexShrink * max(1.0, sizes[k])
+                    cand = sizes[k] - overflow * (weight / totalWeight)
+                    minLim = st.minH
+                    if isRow { minLim = st.minW }
+                    if cand < minLim {
+                        sizes[k] = minLim
+                        frozen[k] = true
+                        anyClamped = true
+                    } else {
+                        sizes[k] = cand
+                    }
+                }
+                usedNow += sizes[k]
+            }
+            overflow = (usedNow + gapTotal) - availMain
+            if !anyClamped { break }
+        }
+    }
+    return sizes
+}
+
+func computeJustifyOffsets(justify: str, freeSpace: float, baseGap: float, count: int) -> List<float> {
+    startOff = 0.0
+    stepGap = baseGap
+    if freeSpace <= 0.0 || count <= 0 { return [0.0, baseGap] }
+    if justify == LayoutJustify.Center {
+        startOff = freeSpace / 2.0
+    } else if justify == LayoutJustify.End {
+        startOff = freeSpace
+    } else if justify == LayoutJustify.SpaceBetween && count > 1 {
+        stepGap = baseGap + freeSpace / float(count - 1)
+    } else if justify == LayoutJustify.SpaceAround {
+        unit = freeSpace / float(count)
+        startOff = unit / 2.0
+        stepGap = baseGap + unit
+    } else if justify == LayoutJustify.SpaceEvenly {
+        unit = freeSpace / float(count + 1)
+        startOff = unit
+        stepGap = baseGap + unit
+    }
+    return [startOff, stepGap]
+}
+
+func arrangeFlex(node: LayoutNode, inner: Rect) -> nil {
+    isRow = node.kind == LayoutKind.Row
+    availMain = inner.height
+    availCross = inner.width
+    if isRow {
+        availMain = inner.width
+        availCross = inner.height
+    }
+    mainGap = resolveMainGap(node.style, isRow)
+    crossGap = resolveCrossGap(node.style, isRow)
+    lines = splitFlexLines(node, isRow, availMain, mainGap)
+    lineCount = len(lines)
+    if lineCount == 0 { return }
+
+    crossCursor = 0.0
+    for li in range(lineCount) {
+        ln = lines[li]
+        lineCross = ln.crossSize
+        if lineCount == 1 { lineCross = availCross }
+        sizes = resolveLineMainSizes(node, ln, isRow, availMain, mainGap)
+        count = ln.endIdx - ln.startIdx
+        usedMain = mainGap * float(max(0, count - 1))
+        for k in range(count) { usedMain += sizes[k] }
+        freeMain = max(0.0, availMain - usedMain)
+        jOff = computeJustifyOffsets(node.style.justifyContent, freeMain, mainGap, count)
+        mainCursor = jOff[0]
+        stepGap = jOff[1]
+
+        for k in range(count) {
+            ch = node.children[ln.startIdx + k]
+            st = ch.style
+            al = node.style.alignItems
+            if st.alignSelf != "" { al = st.alignSelf }
+            cMain = sizes[k]
+            cCross = childBaseCross(ch, isRow)
+            explicitCross = st.width >= 0.0
+            if isRow { explicitCross = st.height >= 0.0 }
+            if al == LayoutAlign.Stretch && !explicitCross {
+                minC = st.minW
+                maxC = st.maxW
+                if isRow {
+                    minC = st.minH
+                    maxC = st.maxH
+                }
+                cCross = clampAxis(lineCross, minC, maxC)
+            }
+            cCrossPos = 0.0
+            if al == LayoutAlign.Center {
+                cCrossPos = max(0.0, (lineCross - cCross) / 2.0)
+            } else if al == LayoutAlign.End {
+                cCrossPos = max(0.0, lineCross - cCross)
+            }
+            if isRow {
+                arrangeNode(ch, Rect(inner.x + mainCursor, inner.y + crossCursor + cCrossPos, cMain, cCross))
+            } else {
+                arrangeNode(ch, Rect(inner.x + crossCursor + cCrossPos, inner.y + mainCursor, cCross, cMain))
+            }
+            mainCursor += cMain + stepGap
+        }
+        crossCursor += lineCross + crossGap
+    }
+}
+
+func arrangeGrid(node: LayoutNode, inner: Rect) -> nil {
+    st = node.style
+    cols = max(1, st.gridCols)
+    cGap = st.gap
+    if st.colGap >= 0.0 { cGap = st.colGap }
+    rGap = st.gap
+    if st.rowGap >= 0.0 { rGap = st.rowGap }
+    cellW = max(0.0, (inner.width - cGap * float(cols - 1)) / float(cols))
+    n = len(node.children)
+    rows = 0
+    if n > 0 { rows = (n + cols - 1) // cols }
+    curY = inner.y
+    for r in range(rows) {
+        rowH = 0.0
+        if st.gridRowHeight >= 0.0 {
+            rowH = st.gridRowHeight
+        } else {
+            for c in range(cols) {
+                idx = r * cols + c
+                if idx >= n { break }
+                if node.children[idx].measuredH > rowH { rowH = node.children[idx].measuredH }
+            }
+        }
+        for c in range(cols) {
+            idx = r * cols + c
+            if idx >= n { break }
+            ch = node.children[idx]
+            cx = inner.x + float(c) * (cellW + cGap)
+            arrangeNode(ch, Rect(cx, curY, cellW, rowH))
+        }
+        curY += rowH + rGap
+    }
+}
+
+func arrangeStack(node: LayoutNode, inner: Rect) -> nil {
+    st = node.style
+    for i in range(len(node.children)) {
+        ch = node.children[i]
+        cst = ch.style
+        al = st.alignItems
+        if cst.alignSelf != "" { al = cst.alignSelf }
+        cw = clampAxis(ch.measuredW, cst.minW, cst.maxW)
+        chH = clampAxis(ch.measuredH, cst.minH, cst.maxH)
+        if al == LayoutAlign.Stretch {
+            if cst.width < 0.0 { cw = clampAxis(inner.width, cst.minW, cst.maxW) }
+            if cst.height < 0.0 { chH = clampAxis(inner.height, cst.minH, cst.maxH) }
+        }
+        cx = inner.x
+        cy = inner.y
+        if st.justifyContent == LayoutJustify.Center {
+            cx = inner.x + max(0.0, (inner.width - cw) / 2.0)
+        } else if st.justifyContent == LayoutJustify.End {
+            cx = inner.x + max(0.0, inner.width - cw)
+        }
+        if al == LayoutAlign.Center {
+            cy = inner.y + max(0.0, (inner.height - chH) / 2.0)
+        } else if al == LayoutAlign.End {
+            cy = inner.y + max(0.0, inner.height - chH)
+        }
+        arrangeNode(ch, Rect(cx, cy, cw, chH))
+    }
+}
+
+func arrangeNode(node: LayoutNode, bounds: Rect) -> nil {
+    node.rect = Rect(bounds.x, bounds.y, bounds.width, bounds.height)
+    pad = node.style.padding
+    inner = bounds.inset(pad.top, pad.rightVal, pad.bottomVal, pad.left)
+    if node.kind == LayoutKind.Row || node.kind == LayoutKind.Column {
+        arrangeFlex(node, inner)
+    } else if node.kind == LayoutKind.Grid {
+        arrangeGrid(node, inner)
+    } else if node.kind == LayoutKind.Stack {
+        arrangeStack(node, inner)
+    }
+}
+
+func collectRectsInto(node: LayoutNode, out: Map<str, Rect>) -> nil {
+    out[node.id] = node.rect
+    for i in range(len(node.children)) {
+        collectRectsInto(node.children[i], out)
+    }
+}
+
+func layoutSolve(root: LayoutNode, viewport: Rect) -> Map<str, Rect> {
+    measureNode(root, viewport.width, viewport.height)
+    arrangeNode(root, viewport)
+    out = Map<str, Rect>()
+    collectRectsInto(root, out)
+    return out
+}
+
+func layoutHitTestTree(node: LayoutNode, px: float, py: float) -> str {
+    if !node.rect.contains(px, py) { return "" }
+    i = len(node.children) - 1
+    while i >= 0 {
+        hit = layoutHitTestTree(node.children[i], px, py)
+        if hit != "" { return hit }
+        i -= 1
+    }
+    return node.id
+}
+
+# --- O(1) Scroll Viewport Virtualizer (100,000+ rows at 60fps) ---
+
+class VirtualSlice {
+    startIdx: int
+    endIdx: int
+    visibleCount: int
+    offsetY: float
+    totalHeight: float
+    scrollTop: float
+
+    func init(startIdx: int, endIdx: int, offsetY: float, totalHeight: float, scrollTop: float) {
+        this.startIdx = startIdx
+        this.endIdx = endIdx
+        this.visibleCount = max(0, endIdx - startIdx)
+        this.offsetY = offsetY
+        this.totalHeight = totalHeight
+        this.scrollTop = scrollTop
+    }
+}
+
+class VirtualList {
+    totalItems: int
+    itemHeight: float
+    viewportHeight: float
+    scrollTop: float
+    overscan: int
+
+    func init(totalItems: int, itemHeight: float, viewportHeight: float, overscan: int) {
+        this.totalItems = max(0, totalItems)
+        this.itemHeight = max(1.0, itemHeight)
+        this.viewportHeight = max(0.0, viewportHeight)
+        this.scrollTop = 0.0
+        this.overscan = max(0, overscan)
+    }
+
+    func totalHeight() -> float {
+        return float(this.totalItems) * this.itemHeight
+    }
+
+    func maxScroll() -> float {
+        return max(0.0, this.totalHeight() - this.viewportHeight)
+    }
+
+    func setTotalItems(count: int) -> nil {
+        this.totalItems = max(0, count)
+        this.scrollTop = clamp(this.scrollTop, 0.0, this.maxScroll())
+    }
+
+    func setViewport(height: float) -> nil {
+        this.viewportHeight = max(0.0, height)
+        this.scrollTop = clamp(this.scrollTop, 0.0, this.maxScroll())
+    }
+
+    func scrollTo(y: float) -> float {
+        this.scrollTop = clamp(y, 0.0, this.maxScroll())
+        return this.scrollTop
+    }
+
+    func scrollBy(deltaY: float) -> float {
+        return this.scrollTo(this.scrollTop + deltaY)
+    }
+
+    func itemTop(idx: int) -> float {
+        if this.totalItems <= 0 { return 0.0 }
+        c = clamp(idx, 0, this.totalItems - 1)
+        return float(c) * this.itemHeight
+    }
+
+    func indexAtY(contentY: float) -> int {
+        if this.totalItems <= 0 { return -1 }
+        if contentY < 0.0 { return 0 }
+        idx = int(floor(contentY / this.itemHeight))
+        return clamp(idx, 0, this.totalItems - 1)
+    }
+
+    func isIndexVisible(idx: int) -> bool {
+        if idx < 0 || idx >= this.totalItems { return false }
+        top = float(idx) * this.itemHeight
+        bot = top + this.itemHeight
+        return bot > this.scrollTop && top < this.scrollTop + this.viewportHeight
+    }
+
+    func scrollToIndex(idx: int, align: str) -> float {
+        if this.totalItems <= 0 { return 0.0 }
+        c = clamp(idx, 0, this.totalItems - 1)
+        top = float(c) * this.itemHeight
+        bot = top + this.itemHeight
+        if align == "center" {
+            return this.scrollTo(top - (this.viewportHeight - this.itemHeight) / 2.0)
+        }
+        if align == "end" {
+            return this.scrollTo(bot - this.viewportHeight)
+        }
+        if align == "nearest" {
+            if top < this.scrollTop { return this.scrollTo(top) }
+            if bot > this.scrollTop + this.viewportHeight { return this.scrollTo(bot - this.viewportHeight) }
+            return this.scrollTop
+        }
+        return this.scrollTo(top)
+    }
+
+    func visibleRange() -> VirtualSlice {
+        if this.totalItems <= 0 {
+            return VirtualSlice(0, 0, 0.0, 0.0, 0.0)
+        }
+        totH = this.totalHeight()
+        clamped = clamp(this.scrollTop, 0.0, this.maxScroll())
+        rawStart = int(floor(clamped / this.itemHeight)) - this.overscan
+        startIdx = max(0, rawStart)
+        visRows = int(ceil(this.viewportHeight / this.itemHeight)) + this.overscan * 2 + 1
+        endIdx = min(this.totalItems, startIdx + visRows)
+        return VirtualSlice(startIdx, endIdx, float(startIdx) * this.itemHeight, totH, clamped)
+    }
+}

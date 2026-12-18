@@ -1,0 +1,1449 @@
+# upkit/src/native/term_select.up - Terminal selection, inline media/YouTube/CSS swatch/code-ref scanners,
+# staged multi-line paste, external drop staging, TermTextInput, search & @ command completions
+
+import c
+import os
+import file
+import path
+import time
+import lock
+import process
+import platformCurrentOs from platform.platform
+import TermCell, parseHexColor, gridEncodeUtf8Cp from native.term_grid
+import mediaKindFromPath, trimMediaPathToken from native.media_preview
+
+# === Windows Registry WSL Distro Discovery (advapi32.dll, zero wsl.exe spawns) ===
+
+@c.extern(lib = "advapi32.dll", sym = "RegOpenKeyExW")
+func winRegOpenKeyExW(hKey: Ptr, subKey: Ptr, opts: uint32, sam: uint32, outKey: Ptr) -> int32
+
+@c.extern(lib = "advapi32.dll", sym = "RegEnumKeyExW")
+func winRegEnumKeyExW(hKey: Ptr, idx: uint32, nameBuf: Ptr, nameLen: Ptr, res: Ptr, cls: Ptr, clsLen: Ptr, lastW: Ptr) -> int32
+
+@c.extern(lib = "advapi32.dll", sym = "RegQueryValueExW")
+func winRegQueryValueExW(hKey: Ptr, valName: Ptr, res: Ptr, ty: Ptr, data: Ptr, dataLen: Ptr) -> int32
+
+@c.extern(lib = "advapi32.dll", sym = "RegCloseKey")
+func winRegCloseKey(hKey: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "GetFileAttributesW")
+func winGetFileAttributesW(filePath: Ptr) -> uint32
+
+@c.extern(lib = "kernel32.dll", sym = "MoveFileExW")
+func winMoveFileExW(existing: Ptr, newName: Ptr, flags: uint32) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "CopyFileW")
+func winCopyFileW(existing: Ptr, newName: Ptr, failIfExists: int32) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "CloseHandle")
+func winCloseHandleYt(h: Ptr) -> int32
+
+@c.extern(lib = "urlmon.dll", sym = "URLDownloadToFileW")
+func winUrlDownloadToFileW(pCaller: Ptr, szUrl: Ptr, szFile: Ptr, dwReserved: uint32, lpfnCB: Ptr) -> int32
+
+@c.extern(lib = "user32.dll", sym = "PostMessageW")
+func winPostWakeMsg(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int32
+
+@c.extern(lib = "libglib-2.0.so.0", sym = "g_idle_add")
+func lxPostWakeIdle(fn: Ptr, data: Ptr) -> uint32
+
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fopen")
+func cFopen(filePath: str, mode: str) -> Ptr
+
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "popen")
+func cPopen(cmd: str, mode: str) -> Ptr
+
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fread")
+func cFread(buf: Ptr, sz: int64, cnt: int64, stream: Ptr) -> int64
+
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fwrite")
+func cFwrite(buf: Ptr, sz: int64, cnt: int64, stream: Ptr) -> int64
+
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fclose")
+func cFclose(stream: Ptr) -> int32
+
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "pclose")
+func cPclose(stream: Ptr) -> int32
+
+@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "rename")
+func cRename(oldPath: str, newPath: str) -> int32
+
+@c.extern(lib = "libpthread.so.0|libc.so.6|/usr/lib/libSystem.B.dylib", sym = "pthread_detach")
+func cPthreadDetach(tid: int64) -> int32
+
+
+# === Image Path Detection, Korean Postposition Trimming, & WSL Path Resolution ===
+
+func hasImageExtension(s: str) -> bool {
+    lo = s.toLower()
+    return lo.endsWith(".png") || lo.endsWith(".jpg") || lo.endsWith(".jpeg") || lo.endsWith(".bmp") || lo.endsWith(".gif") || lo.endsWith(".webp")
+}
+
+func trimImagePathToken(raw: str) -> str {
+    s = raw.trim()
+    while len(s) > 0 {
+        b = s.byteAt(0)
+        if b == 34 || b == 39 || b == 40 || b == 91 || b == 60 || b == 96 {
+            s = s.readN(1, len(s) - 1).toStr()
+        } else { break }
+    }
+    # Trim trailing ASCII punctuation and Korean/CJK postpositions right after an image extension
+    exts = [".jpeg", ".webp", ".png", ".jpg", ".bmp", ".gif"]
+    lo = s.toLower()
+    bestEnd = -1
+    for i in range(len(exts)) {
+        ext = exts[i]
+        idx = lo.lastIndexOf(ext)
+        if idx > 0 {
+            endPos = idx + len(ext)
+            if endPos > bestEnd {
+                if endPos == len(s) {
+                    bestEnd = endPos
+                } else {
+                    nxt = s.byteAt(endPos)
+                    # Punctuation or non-ASCII UTF-8 lead byte (>= 128, e.g. multibyte suffixes)
+                    if nxt >= 128 || nxt == 44 || nxt == 46 || nxt == 59 || nxt == 58 || nxt == 41 || nxt == 93 || nxt == 62 || nxt == 34 || nxt == 39 || nxt == 96 || nxt == 63 || nxt == 33 {
+                        bestEnd = endPos
+                    }
+                }
+            }
+        }
+    }
+    if bestEnd > 0 {
+        s = s.readN(0, bestEnd).toStr()
+    }
+    return s
+}
+
+func winPathExists(p: str) -> bool {
+    if p == "" { return false }
+    if platformCurrentOs() != "windows" { return file.exists(p) }
+    w = c.utf16(p)
+    attr = winGetFileAttributesW(w.ptr())
+    # INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF = 4294967295
+    return attr != 4294967295
+}
+
+func discoverWinWslDistros() -> List<str> {
+    out = List<str>()
+    if platformCurrentOs() != "windows" { return out }
+    # HKEY_CURRENT_USER = 0x80000001
+    hkcu = c.ptr(2147483649)
+    sub = c.utf16("Software\\Microsoft\\Windows\\CurrentVersion\\Lxss")
+    hKeyBox = c.alloc(8)
+    # KEY_READ = 0x20019 = 131097
+    if winRegOpenKeyExW(hkcu, sub.ptr(), 0, 131097, hKeyBox.ptr()) == 0 {
+        hLxss = hKeyBox.readPtr(0)
+        defGuid = ""
+        valNm = c.utf16("DefaultDistribution")
+        valBuf = c.alloc(512)
+        valSz = c.alloc(8)
+        valSz.writeU32(0, 512)
+        if winRegQueryValueExW(hLxss, valNm.ptr(), c.null(), c.null(), valBuf.ptr(), valSz.ptr()) == 0 {
+            defGuid = valBuf.readUtf16()
+        }
+        nameBuf = c.alloc(512)
+        nameLen = c.alloc(8)
+        dValNm = c.utf16("DistributionName")
+        for idx in range(16) {
+            nameLen.writeU32(0, 255)
+            if winRegEnumKeyExW(hLxss, idx, nameBuf.ptr(), nameLen.ptr(), c.null(), c.null(), c.null(), c.null()) != 0 {
+                break
+            }
+            guid = nameBuf.readUtf16()
+            subBox = c.alloc(8)
+            if winRegOpenKeyExW(hLxss, nameBuf.ptr(), 0, 131097, subBox.ptr()) == 0 {
+                hSub = subBox.readPtr(0)
+                valSz.writeU32(0, 512)
+                if winRegQueryValueExW(hSub, dValNm.ptr(), c.null(), c.null(), valBuf.ptr(), valSz.ptr()) == 0 {
+                    dname = valBuf.readUtf16()
+                    if dname != "" {
+                        if guid == defGuid { out.insert(0, dname) }
+                        else { out.push(dname) }
+                    }
+                }
+                winRegCloseKey(hSub)
+            }
+        }
+        winRegCloseKey(hLxss)
+    }
+    fallbacks = ["Ubuntu", "Ubuntu-24.04", "Ubuntu-22.04", "Debian"]
+    for i in range(len(fallbacks)) {
+        fb = fallbacks[i]
+        found = false
+        for j in range(len(out)) {
+            if out[j] == fb { found = true; break }
+        }
+        if !found { out.push(fb) }
+    }
+    return out
+}
+
+func termResolveAnyLocalPath(rawTok: str, wslDistros: List<str>) -> str {
+    cand = trimMediaPathToken(rawTok)
+    if cand.startsWith("file://") {
+        cand = cand.readN(7, len(cand) - 7).toStr()
+        if platformCurrentOs() == "windows" && len(cand) >= 3 && cand.byteAt(0) == 47 && cand.byteAt(2) == 58 {
+            cand = cand.readN(1, len(cand) - 1).toStr()
+        }
+    }
+    if cand == "" || mediaKindFromPath(cand) == "" { return "" }
+    if platformCurrentOs() != "windows" {
+        if cand.startsWith("~/") {
+            h = os.env("HOME")
+            if h != "" { cand = h + cand.readN(1, len(cand) - 1).toStr() }
+        }
+        if file.exists(cand) { return cand }
+        return ""
+    }
+    if cand.startsWith("/mnt/") && len(cand) >= 7 && cand.byteAt(6) == 47 {
+        drv = cand.readN(5, 1).toStr().toUpper()
+        rest = cand.readN(7, len(cand) - 7).toStr().replace("/", "\\")
+        mp = drv + ":\\" + rest
+        if winPathExists(mp) { return mp }
+    }
+    norm = cand.replace("/", "\\")
+    if winPathExists(norm) { return norm }
+    if cand.startsWith("/") {
+        winRel = cand.replace("/", "\\")
+        for i in range(len(wslDistros)) {
+            d = wslDistros[i]
+            p1 = "\\\\wsl.localhost\\" + d + winRel
+            if winPathExists(p1) { return p1 }
+            p2 = "\\\\wsl$\\" + d + winRel
+            if winPathExists(p2) { return p2 }
+        }
+    }
+    return ""
+}
+
+func termResolveLocalImagePath(rawTok: str, wslDistros: List<str>) -> str {
+    cand = trimImagePathToken(rawTok)
+    if cand == "" || !hasImageExtension(cand) { return "" }
+    return termResolveAnyLocalPath(cand, wslDistros)
+}
+
+# === YouTube URL Detection & Non-Blocking Thumbnail/Title Cache ===
+
+func isYtIdChar(b: int) -> bool {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 || b == 45
+}
+
+func unescapeShellUrl(s: str) -> str {
+    return s.replace("\\?", "?").replace("\\=", "=").replace("\\&", "&")
+}
+
+func trimUrlToken(raw: str) -> str {
+    s = unescapeShellUrl(raw.trim())
+    while len(s) > 0 {
+        b = s.byteAt(0)
+        if b == 34 || b == 39 || b == 40 || b == 91 || b == 60 || b == 96 {
+            s = s.readN(1, len(s) - 1).toStr()
+        } else { break }
+    }
+    # Cut at first non-ASCII byte (e.g. multibyte suffix glued after URL) or trailing punctuation
+    cut = len(s)
+    for i in range(len(s)) {
+        b = s.byteAt(i)
+        if b >= 128 || b <= 32 {
+            cut = i
+            break
+        }
+    }
+    if cut < len(s) { s = s.readN(0, cut).toStr() }
+    while len(s) > 0 {
+        last = s.byteAt(len(s) - 1)
+        if last == 44 || last == 46 || last == 59 || last == 58 || last == 41 || last == 93 || last == 62 || last == 34 || last == 39 || last == 96 || last == 33 {
+            s = s.readN(0, len(s) - 1).toStr()
+        } else { break }
+    }
+    return s
+}
+
+func extractYouTubeVideoId(rawTok: str) -> str {
+    s = trimUrlToken(rawTok)
+    if len(s) < 16 { return "" }
+    lo = s.toLower()
+    if !lo.startsWith("https://") && !lo.startsWith("http://") { return "" }
+    if !lo.contains("youtube.com/") && !lo.contains("youtu.be/") { return "" }
+
+    candStart = -1
+    markers = ["youtu.be/", "/shorts/", "/live/", "/embed/", "?v=", "&v="]
+    for mi in range(len(markers)) {
+        m = markers[mi]
+        idx = lo.indexOf(m)
+        if idx >= 0 {
+            candStart = idx + len(m)
+            break
+        }
+    }
+    if candStart < 0 || candStart + 11 > len(s) { return "" }
+    for k in range(11) {
+        if !isYtIdChar(s.byteAt(candStart + k)) { return "" }
+    }
+    if candStart + 11 < len(s) && isYtIdChar(s.byteAt(candStart + 11)) { return "" }
+    return s.readN(candStart, 11).toStr()
+}
+
+func ytCacheDir() -> str {
+    return file.tempDir()
+}
+
+func ytThumbPathFor(vid: str) -> str {
+    return path.join(ytCacheDir(), "upterm_yt_" + vid + ".jpg")
+}
+
+func ytTitlePathFor(vid: str) -> str {
+    return path.join(ytCacheDir(), "upterm_yt_" + vid + ".title")
+}
+
+func ytReadCachedTitle(vid: str) -> str {
+    if vid == "" { return "" }
+    tp = ytTitlePathFor(vid)
+    if !winPathExists(tp) { return "" }
+    raw = ""
+    try { raw = file.readAll(tp).trim() } catch { raw = "" }
+    if len(raw) > 84 { raw = raw.readN(0, 81).toStr() + "..." }
+    return raw
+}
+
+func ytExtractJsonTitle(body: str) -> str {
+    idx = body.indexOf("\"title\"")
+    if idx < 0 { return "" }
+    n = len(body)
+    col = idx + 7
+    while col < n && body.byteAt(col) != 58 { col += 1 }
+    if col >= n { return "" }
+    q0 = col + 1
+    while q0 < n && body.byteAt(q0) != 34 { q0 += 1 }
+    if q0 >= n { return "" }
+    sb = StrBuf()
+    i = q0 + 1
+    while i < n && sb.len() < 120 {
+        b = body.byteAt(i)
+        if b == 34 { break }
+        if b == 92 && i + 1 < n {
+            nb = body.byteAt(i + 1)
+            if nb == 34 || nb == 92 || nb == 47 { sb.appendByte(byte(nb)); i += 2; continue }
+            if nb == 110 { sb.appendByte(byte(32)); i += 2; continue }
+            if nb == 117 && i + 5 < n {
+                hex4 = body.readN(i + 2, 4).toStr()
+                cp = parseHexColor(hex4 + "00", 0) >> 8
+                if cp >= 32 { sb.append(gridEncodeUtf8Cp(cp)) }
+                i += 6
+                continue
+            }
+        }
+        sb.appendByte(byte(b))
+        i += 1
+    }
+    return sb.str().trim()
+}
+
+func ytHashId(vid: str) -> int {
+    h = 2166136261
+    for i in range(len(vid)) {
+        h = ((h ^ vid.byteAt(i)) * 16777619) & 0x7FFFFFFFFFFFFFFF
+    }
+    if h == 0 { h = 1 }
+    return h
+}
+
+func ytThumbFetchGen() -> int {
+    return c.getGlobal(200).addr()
+}
+
+@c.callback
+func ytFetchWorker(arg: Ptr) -> Ptr {
+    if arg.isNull() { return c.null() }
+    vid = arg.offset(0).readStr()
+    jpgPath = arg.offset(16).readStr()
+    tmpPath = arg.offset(272).readStr()
+    titlePath = arg.offset(528).readStr()
+    isWin = arg.readU8(784) != 0
+    c.free(arg)
+
+    if vid == "" || jpgPath == "" { return c.null() }
+    urlHq = "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg"
+    urlMq = "https://i.ytimg.com/vi/" + vid + "/mqdefault.jpg"
+    oembedUrl = "https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=" + vid + "&format=json"
+
+    if isWin {
+        tmpW = c.utf16(tmpPath)
+        jpgW = c.utf16(jpgPath)
+        u1W = c.utf16(urlHq)
+        rc = winUrlDownloadToFileW(c.null(), u1W.ptr(), tmpW.ptr(), 0, c.null())
+        if rc != 0 {
+            u2W = c.utf16(urlMq)
+            rc = winUrlDownloadToFileW(c.null(), u2W.ptr(), tmpW.ptr(), 0, c.null())
+        }
+        if rc == 0 {
+            # MOVEFILE_REPLACE_EXISTING = 1
+            winMoveFileExW(tmpW.ptr(), jpgW.ptr(), 1)
+        }
+        # Fetch oEmbed JSON to extract human-readable video title
+        jsonTmp = titlePath + ".json"
+        jtW = c.utf16(jsonTmp)
+        oeW = c.utf16(oembedUrl)
+        if winUrlDownloadToFileW(c.null(), oeW.ptr(), jtW.ptr(), 0, c.null()) == 0 {
+            try {
+                jb = file.readAll(jsonTmp)
+                title = ytExtractJsonTitle(jb)
+                if title != "" { file.writeAll(titlePath, title) }
+            } catch { pass }
+            try { file.remove(jsonTmp) } catch { pass }
+        }
+    } else {
+        fp = cPopen("curl -fsSL --max-time 6 -o '" + tmpPath + "' '" + urlHq + "' 2>/dev/null || curl -fsSL --max-time 6 -o '" + tmpPath + "' '" + urlMq + "' 2>/dev/null", "r")
+        if !fp.isNull() { cPclose(fp) }
+        if file.exists(tmpPath) { cRename(tmpPath, jpgPath) }
+        fp2 = cPopen("curl -fsSL --max-time 4 '" + oembedUrl + "' 2>/dev/null", "r")
+        if !fp2.isNull() {
+            buf = c.alloc(4096)
+            n = cFread(buf.ptr(), 1, 4095, fp2)
+            cPclose(fp2)
+            if n > 0 {
+                jb = buf.readStrN(n)
+                title = ytExtractJsonTitle(jb)
+                if title != "" {
+                    try { file.writeAll(titlePath, title) } catch { pass }
+                }
+            }
+        }
+    }
+
+    prev = c.getGlobal(200).addr()
+    c.setGlobal(200, c.ptr(prev + 1))
+    wakeTarget = c.getGlobal(201)
+    if !wakeTarget.isNull() {
+        if isWin {
+            winPostWakeMsg(wakeTarget, 32769, 0, 0)
+        } else {
+            lxPostWakeIdle(wakeTarget, c.getGlobal(202))
+        }
+    }
+    return c.null()
+}
+
+func ytEnsureThumb(vid: str) -> str {
+    if vid == "" { return "" }
+    jpg = ytThumbPathFor(vid)
+    if winPathExists(jpg) { return jpg }
+
+    # Lock-free 64-slot atomic dedup ring (slots 128..191) so each video ID downloads at most once
+    h = ytHashId(vid)
+    freeSlot = -1
+    for si in range(64) {
+        cur = c.getGlobal(128 + si).addr()
+        if cur == h { return "" }
+        if cur == 0 && freeSlot < 0 { freeSlot = 128 + si }
+    }
+    if freeSlot < 0 { freeSlot = 128 + (h % 64) }
+    c.setGlobal(freeSlot, c.ptr(h))
+
+    # Pack raw C struct (thread-safe, zero shared up handles across OS threads)
+    job = c.calloc(1, 800)
+    if job.isNull() { return "" }
+    tmp = jpg + ".tmp"
+    tpath = ytTitlePathFor(vid)
+    for i in range(min(15, len(vid))) { job.writeU8(i, vid.byteAt(i)) }
+    for i in range(min(255, len(jpg))) { job.writeU8(16 + i, jpg.byteAt(i)) }
+    for i in range(min(255, len(tmp))) { job.writeU8(272 + i, tmp.byteAt(i)) }
+    for i in range(min(255, len(tpath))) { job.writeU8(528 + i, tpath.byteAt(i)) }
+    isWin = platformCurrentOs() == "windows"
+    if isWin { job.writeU8(784, 1) }
+
+    tid = c.spawnThread(c.fnPtr(ytFetchWorker), job)
+    if tid != 0 {
+        if isWin { winCloseHandleYt(c.ptr(tid)) }
+        else { cPthreadDetach(tid) }
+    } else {
+        c.free(job)
+    }
+    return ""
+}
+
+class LineImageScan {
+    isPurePathLine: bool
+    paths: List<str>
+    kinds: List<str>
+    urls: List<str>
+    ytIds: List<str>
+    c0s: List<int>
+    c1s: List<int>
+    lastInkCol: int
+
+    func init() {
+        this.isPurePathLine = false
+        this.paths = List<str>()
+        this.kinds = List<str>()
+        this.urls = List<str>()
+        this.ytIds = List<str>()
+        this.c0s = List<int>()
+        this.c1s = List<int>()
+        this.lastInkCol = -1
+    }
+}
+
+func isRowTokenSep(cp: int) -> bool {
+    return cp <= 32 || cp == 44 || cp == 59 || cp == 34 || cp == 39 || cp == 96 || cp == 40 || cp == 41 || cp == 91 || cp == 93 || cp == 60 || cp == 62
+}
+
+# Scan terminal cell row directly so c0s/c1s are exact cell columns (even after wide Korean/CJK chars!)
+func scanRowForImages(row: List<TermCell>, wslDistros: List<str>) -> LineImageScan {
+    res = LineImageScan()
+    n = len(row)
+    for col in range(n) {
+        if row[col].width > 0 && row[col].ch > 32 {
+            res.lastInkCol = col + (row[col].width - 1)
+        }
+    }
+    if res.lastInkCol < 0 { return res }
+
+    c = 0
+    nonPathTokens = 0
+    hasRichMedia = false
+    while c <= res.lastInkCol {
+        while c <= res.lastInkCol && (row[c].width == 0 || isRowTokenSep(row[c].ch)) { c += 1 }
+        if c > res.lastInkCol { break }
+        startCol = c
+        sb = StrBuf()
+        byteCols = List<int>()
+        while c <= res.lastInkCol && (row[c].width == 0 || !isRowTokenSep(row[c].ch)) {
+            if row[c].width > 0 {
+                u = row[c].toUtf8()
+                endC = c + (row[c].width - 1)
+                for bi in range(len(u)) { byteCols.push(endC) }
+                sb.append(u)
+            }
+            c += 1
+        }
+        tok = sb.str()
+        if tok == "" { continue }
+        trimmed = trimMediaPathToken(tok)
+        hadGluedText = len(trimmed) < len(tok)
+        mkind = mediaKindFromPath(trimmed)
+        resolved = ""
+        if mkind != "" { resolved = termResolveAnyLocalPath(trimmed, wslDistros) }
+        if resolved != "" {
+            res.paths.push(resolved)
+            res.kinds.push(mkind)
+            res.urls.push("")
+            res.ytIds.push("")
+            res.c0s.push(startCol)
+            endIdx = len(trimmed) - 1
+            endCol = c
+            if endIdx >= 0 && endIdx < len(byteCols) { endCol = byteCols[endIdx] + 1 }
+            res.c1s.push(endCol)
+            hasRichMedia = true
+            if hadGluedText { nonPathTokens += 1 }
+        } else {
+            ytId = extractYouTubeVideoId(tok)
+            if ytId != "" {
+                urlTok = trimUrlToken(tok)
+                hadYtGlued = len(urlTok) < len(unescapeShellUrl(tok.trim()))
+                thumbPath = ytEnsureThumb(ytId)
+                res.paths.push(thumbPath)
+                res.kinds.push("youtube")
+                res.urls.push("https://www.youtube.com/watch?v=" + ytId)
+                res.ytIds.push(ytId)
+                res.c0s.push(startCol)
+                endCol = c
+                if len(urlTok) > 0 && len(urlTok) - 1 < len(byteCols) { endCol = byteCols[len(urlTok) - 1] + 1 }
+                res.c1s.push(endCol)
+                hasRichMedia = true
+                if hadYtGlued { nonPathTokens += 1 }
+            } else {
+                uTok = trimUrlToken(tok)
+                uLo = uTok.toLower()
+                if (uLo.startsWith("https://") || uLo.startsWith("http://")) && len(uTok) >= 12 {
+                    res.paths.push("")
+                    res.kinds.push("url")
+                    res.urls.push(uTok)
+                    res.ytIds.push("")
+                    res.c0s.push(startCol)
+                    endCol = c
+                    if len(uTok) - 1 < len(byteCols) { endCol = byteCols[len(uTok) - 1] + 1 }
+                    res.c1s.push(endCol)
+                }
+                nonPathTokens += 1
+            }
+        }
+    }
+    if hasRichMedia && len(res.paths) > 0 && nonPathTokens == 0 {
+        res.isPurePathLine = true
+    }
+    return res
+}
+
+func scanLineForImages(line: str, wslDistros: List<str>) -> LineImageScan {
+    res = LineImageScan()
+    trimmed = line.trim()
+    if trimmed == "" { return res }
+    n = len(line)
+    sp = line.readN(0, n)
+    i = 0
+    nonPathTokens = 0
+    hasRichMedia = false
+    while i < n {
+        while i < n && (sp.byteAt(i) == 32 || sp.byteAt(i) == 9 || sp.byteAt(i) == 44 || sp.byteAt(i) == 59) { i += 1 }
+        if i >= n { break }
+        st = i
+        while i < n && sp.byteAt(i) != 32 && sp.byteAt(i) != 9 && sp.byteAt(i) != 44 && sp.byteAt(i) != 59 { i += 1 }
+        tok = sp.readN(st, i - st).toStr()
+        tr = trimMediaPathToken(tok)
+        hadGlued = len(tr) < len(tok)
+        mkind = mediaKindFromPath(tr)
+        resolved = ""
+        if mkind != "" { resolved = termResolveAnyLocalPath(tr, wslDistros) }
+        if resolved != "" {
+            res.paths.push(resolved)
+            res.kinds.push(mkind)
+            res.urls.push("")
+            res.ytIds.push("")
+            res.c0s.push(st)
+            res.c1s.push(st + len(tr))
+            hasRichMedia = true
+            if hadGlued { nonPathTokens += 1 }
+        } else {
+            ytId = extractYouTubeVideoId(tok)
+            if ytId != "" {
+                urlTok = trimUrlToken(tok)
+                hadYtGlued = len(urlTok) < len(unescapeShellUrl(tok.trim()))
+                res.paths.push(ytThumbPathFor(ytId))
+                res.kinds.push("youtube")
+                res.urls.push("https://www.youtube.com/watch?v=" + ytId)
+                res.ytIds.push(ytId)
+                res.c0s.push(st)
+                res.c1s.push(st + len(urlTok))
+                hasRichMedia = true
+                if hadYtGlued { nonPathTokens += 1 }
+            } else {
+                uTok = trimUrlToken(tok)
+                uLo = uTok.toLower()
+                if (uLo.startsWith("https://") || uLo.startsWith("http://")) && len(uTok) >= 12 {
+                    res.paths.push("")
+                    res.kinds.push("url")
+                    res.urls.push(uTok)
+                    res.ytIds.push("")
+                    res.c0s.push(st)
+                    res.c1s.push(st + len(uTok))
+                }
+                nonPathTokens += 1
+            }
+        }
+    }
+    if hasRichMedia && len(res.paths) > 0 && nonPathTokens == 0 {
+        res.isPurePathLine = true
+    }
+    return res
+}
+
+# === Inline CSS Color Preview Swatches (#333, #123456, rgb(...), rgba(...), hsl(...)) ===
+
+class ColorSwatch {
+    colStart: int
+    colEnd: int
+    r: int
+    g: int
+    b: int
+    a: int
+
+    func init(colStart: int, colEnd: int, r: int, g: int, b: int, a: int) {
+        this.colStart = colStart
+        this.colEnd = colEnd
+        this.r = r
+        this.g = g
+        this.b = b
+        this.a = a
+    }
+
+    func rgb() -> int {
+        return (this.r << 16) | (this.g << 8) | this.b
+    }
+}
+
+class RowLayout {
+    swatches: List<ColorSwatch>
+    colX: List<int>
+    swatchX: List<int>
+    swatchSize: int
+
+    func init() {
+        this.swatches = List<ColorSwatch>()
+        this.colX = List<int>()
+        this.swatchX = List<int>()
+        this.swatchSize = 12
+    }
+}
+
+func hexDigitVal(b: int) -> int {
+    if b >= 48 && b <= 57 { return b - 48 }
+    if b >= 65 && b <= 70 { return b - 55 }
+    if b >= 97 && b <= 102 { return b - 87 }
+    return -1
+}
+
+func isAsciiAlnumOrUnder(b: int) -> bool {
+    return (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
+}
+
+func parseCssNumAt(line: str, pos: int) -> List<float> {
+    # Returns [ok (1/0), nextPos, value, isPct (1/0)]
+    n = len(line)
+    p = pos
+    while p < n && (line.byteAt(p) == 32 || line.byteAt(p) == 9) { p += 1 }
+    neg = false
+    if p < n && (line.byteAt(p) == 43 || line.byteAt(p) == 45) {
+        neg = line.byteAt(p) == 45
+        p += 1
+    }
+    digits = 0
+    val = 0.0
+    while p < n && line.byteAt(p) >= 48 && line.byteAt(p) <= 57 {
+        val = val * 10.0 + float(line.byteAt(p) - 48)
+        p += 1
+        digits += 1
+    }
+    if p < n && line.byteAt(p) == 46 {
+        p += 1
+        frac = 0.1
+        while p < n && line.byteAt(p) >= 48 && line.byteAt(p) <= 57 {
+            val += float(line.byteAt(p) - 48) * frac
+            frac *= 0.1
+            p += 1
+            digits += 1
+        }
+    }
+    if digits == 0 { return [0.0, float(pos), 0.0, 0.0] }
+    isPct = 0.0
+    if p < n && line.byteAt(p) == 37 {
+        isPct = 1.0
+        p += 1
+    } else if p + 3 <= n && line.readN(p, 3).toStr() == "deg" {
+        p += 3
+    }
+    if neg { val = 0.0 - val }
+    return [1.0, float(p), val, isPct]
+}
+
+func hslToRgbList(hIn: float, sIn: float, lIn: float) -> List<int> {
+    h = hIn
+    while h < 0.0 { h += 360.0 }
+    while h >= 360.0 { h -= 360.0 }
+    s = sIn
+    if s < 0.0 { s = 0.0 }
+    if s > 1.0 { s = 1.0 }
+    l = lIn
+    if l < 0.0 { l = 0.0 }
+    if l > 1.0 { l = 1.0 }
+    t2 = 2.0 * l - 1.0
+    if t2 < 0.0 { t2 = 0.0 - t2 }
+    cVal = (1.0 - t2) * s
+    h60 = h / 60.0
+    hm2 = h60
+    while hm2 >= 2.0 { hm2 -= 2.0 }
+    t3 = hm2 - 1.0
+    if t3 < 0.0 { t3 = 0.0 - t3 }
+    x = cVal * (1.0 - t3)
+    m = l - cVal * 0.5
+    rf = 0.0
+    gf = 0.0
+    bf = 0.0
+    if h < 60.0 { rf = cVal; gf = x }
+    else if h < 120.0 { rf = x; gf = cVal }
+    else if h < 180.0 { gf = cVal; bf = x }
+    else if h < 240.0 { gf = x; bf = cVal }
+    else if h < 300.0 { rf = x; bf = cVal }
+    else { rf = cVal; bf = x }
+    return [
+        clamp(int((rf + m) * 255.0 + 0.5), 0, 255),
+        clamp(int((gf + m) * 255.0 + 0.5), 0, 255),
+        clamp(int((bf + m) * 255.0 + 0.5), 0, 255)
+    ]
+}
+
+func scanRowColors(row: List<TermCell>) -> List<ColorSwatch> {
+    out = List<ColorSwatch>()
+    n = len(row)
+    if n == 0 { return out }
+    sb = StrBuf()
+    hasTrigger = false
+    for c in range(n) {
+        ch = 32
+        if row[c].width == 1 && row[c].ch >= 32 && row[c].ch < 128 {
+            ch = row[c].ch
+            if ch == 35 || ch == 40 { hasTrigger = true }
+        }
+        sb.appendByte(byte(ch))
+    }
+    if !hasTrigger { return out }
+    line = sb.str()
+
+    i = 0
+    while i < n && len(out) < 16 {
+        b = line.byteAt(i)
+        # 1. Hex: #RGB, #RGBA, #RRGGBB, #RRGGBBAA
+        if b == 35 {
+            if i == 0 || !isAsciiAlnumOrUnder(line.byteAt(i - 1)) {
+                j = i + 1
+                while j < n && hexDigitVal(line.byteAt(j)) >= 0 { j += 1 }
+                hlen = j - (i + 1)
+                if (j == n || !isAsciiAlnumOrUnder(line.byteAt(j))) && (hlen == 3 || hlen == 4 || hlen == 6 || hlen == 8) {
+                    r = 0
+                    g = 0
+                    bl = 0
+                    a = 255
+                    if hlen == 3 || hlen == 4 {
+                        r = hexDigitVal(line.byteAt(i + 1)) * 17
+                        g = hexDigitVal(line.byteAt(i + 2)) * 17
+                        bl = hexDigitVal(line.byteAt(i + 3)) * 17
+                        if hlen == 4 { a = hexDigitVal(line.byteAt(i + 4)) * 17 }
+                    } else {
+                        r = (hexDigitVal(line.byteAt(i + 1)) << 4) | hexDigitVal(line.byteAt(i + 2))
+                        g = (hexDigitVal(line.byteAt(i + 3)) << 4) | hexDigitVal(line.byteAt(i + 4))
+                        bl = (hexDigitVal(line.byteAt(i + 5)) << 4) | hexDigitVal(line.byteAt(i + 6))
+                        if hlen == 8 { a = (hexDigitVal(line.byteAt(i + 7)) << 4) | hexDigitVal(line.byteAt(i + 8)) }
+                    }
+                    out.push(ColorSwatch(i, j - 1, r, g, bl, a))
+                    i = j
+                    continue
+                }
+            }
+        }
+        # 2. Functional: rgb(...), rgba(...), hsl(...), hsla(...)
+        if (b == 114 || b == 82 || b == 104 || b == 72) && i + 7 < n && (i == 0 || !isAsciiAlnumOrUnder(line.byteAt(i - 1))) {
+            pfx = line.readN(i, min(5, n - i)).toStr().toLower()
+            fnKind = 0
+            openPos = -1
+            if pfx.startsWith("rgba(") { fnKind = 2; openPos = i + 5 }
+            else if pfx.startsWith("rgb(") { fnKind = 1; openPos = i + 4 }
+            else if pfx.startsWith("hsla(") { fnKind = 4; openPos = i + 5 }
+            else if pfx.startsWith("hsl(") { fnKind = 3; openPos = i + 4 }
+
+            if fnKind > 0 {
+                p = openPos
+                vals = [0.0, 0.0, 0.0, 1.0]
+                pcts = [0, 0, 0, 0]
+                nv = 0
+                ok = true
+                while nv < 4 {
+                    pr = parseCssNumAt(line, p)
+                    if pr[0] < 0.5 { ok = false; break }
+                    p = int(pr[1])
+                    vals[nv] = pr[2]
+                    pcts[nv] = int(pr[3])
+                    nv += 1
+                    while p < n && (line.byteAt(p) == 32 || line.byteAt(p) == 9) { p += 1 }
+                    if p < n && line.byteAt(p) == 41 { p += 1; break }
+                    if p < n && (line.byteAt(p) == 44 || line.byteAt(p) == 47) { p += 1; continue }
+                    if p < n && ((line.byteAt(p) >= 48 && line.byteAt(p) <= 57) || line.byteAt(p) == 46 || line.byteAt(p) == 43 || line.byteAt(p) == 45) {
+                        continue
+                    }
+                    ok = false
+                    break
+                }
+                if ok && (nv == 3 || nv == 4) && p > openPos && line.byteAt(p - 1) == 41 {
+                    r = 0
+                    g = 0
+                    bl = 0
+                    a = 255
+                    if fnKind == 1 || fnKind == 2 {
+                        rf = vals[0]
+                        gf = vals[1]
+                        bf = vals[2]
+                        if pcts[0] != 0 { rf *= 2.55 }
+                        if pcts[1] != 0 { gf *= 2.55 }
+                        if pcts[2] != 0 { bf *= 2.55 }
+                        r = clamp(int(rf + 0.5), 0, 255)
+                        g = clamp(int(gf + 0.5), 0, 255)
+                        bl = clamp(int(bf + 0.5), 0, 255)
+                    } else {
+                        sf = vals[1]
+                        lf = vals[2]
+                        if pcts[1] != 0 { sf /= 100.0 }
+                        if pcts[2] != 0 { lf /= 100.0 }
+                        rgbL = hslToRgbList(vals[0], sf, lf)
+                        r = rgbL[0]
+                        g = rgbL[1]
+                        bl = rgbL[2]
+                    }
+                    if nv == 4 {
+                        af = vals[3]
+                        if pcts[3] != 0 { af /= 100.0 }
+                        if af < 0.0 { af = 0.0 }
+                        if af > 1.0 { af = 1.0 }
+                        a = clamp(int(af * 255.0 + 0.5), 0, 255)
+                    }
+                    out.push(ColorSwatch(i, p - 1, r, g, bl, a))
+                    i = p
+                    continue
+                }
+            }
+        }
+        i += 1
+    }
+    return out
+}
+
+func isVertBoxBorder(cp: int) -> bool {
+    return cp == 0x2502 || cp == 0x2503 || cp == 0x2551 || cp == 0x2506 || cp == 0x2507 || cp == 0x250A || cp == 0x250B || cp == 0x2524 || cp == 0x252B || cp == 0x2563
+}
+
+func computeRowLayout(row: List<TermCell>, ox: int, cw: int, ch: int) -> RowLayout {
+    lay = RowLayout()
+    lay.swatches = scanRowColors(row)
+    n = len(row)
+    if len(lay.swatches) == 0 { return lay }
+    sz = max(8, ch - 4)
+    lay.swatchSize = sz
+    gap = sz + 4
+    shift = 0
+    si = 0
+    for c in range(n + 1) {
+        if shift > 0 && c < n && isVertBoxBorder(row[c].ch) {
+            sp = 0
+            k = c - 1
+            while k >= 0 && sp < 4 {
+                if row[k].width == 1 && row[k].ch == 32 { sp += 1; k -= 1 }
+                else { break }
+            }
+            if sp * cw >= shift { shift = 0 }
+        }
+        if si < len(lay.swatches) && c == lay.swatches[si].colStart {
+            lay.swatchX.push(ox + c * cw + shift)
+            shift += gap
+            si += 1
+        }
+        lay.colX.push(ox + c * cw + shift)
+    }
+    return lay
+}
+
+func colFromPixelX(row: List<TermCell>, ox: int, cw: int, ch: int, px: int) -> int {
+    n = len(row)
+    if n == 0 || cw <= 0 { return 0 }
+    lay = computeRowLayout(row, ox, cw, ch)
+    if len(lay.colX) == 0 {
+        return clamp((px - ox) / cw, 0, n - 1)
+    }
+    for c in range(n) {
+        if px < lay.colX[c + 1] { return c }
+    }
+    return n - 1
+}
+
+# === Code-Line Reference Detection (e.g. Desktop/upkit/native/upkit_win32_gui.h:2589-2610) ===
+
+class CodeRefHit {
+    c0: int
+    c1: int
+    resolvedPath: str
+    line0: int
+    line1: int
+
+    func init(c0: int, c1: int, resolvedPath: str, line0: int, line1: int) {
+        this.c0 = c0
+        this.c1 = c1
+        this.resolvedPath = resolvedPath
+        this.line0 = line0
+        this.line1 = line1
+    }
+}
+
+func resolveCodeFilePath(raw: str, vtCwd: str, initialCwd: str, wslDistros: List<str>) -> str {
+    if raw == "" || raw.startsWith("http://") || raw.startsWith("https://") { return "" }
+    s = raw
+    if s.startsWith("file://") {
+        s = s.readN(7, len(s) - 7).toStr()
+        if platformCurrentOs() == "windows" && len(s) >= 3 && s.byteAt(0) == 47 && s.byteAt(2) == 58 {
+            s = s.readN(1, len(s) - 1).toStr()
+        }
+    }
+    if hasImageExtension(s) { return "" }
+
+    isWin = platformCurrentOs() == "windows"
+    # 1. Tilde home path
+    if s.startsWith("~/") || s.startsWith("~\\") {
+        h = os.env("HOME")
+        if h == "" { h = os.env("USERPROFILE") }
+        if h != "" {
+            cand = h + s.readN(1, len(s) - 1).toStr()
+            if isWin { cand = cand.replace("/", "\\") }
+            if winPathExists(cand) { return cand }
+        }
+        return ""
+    }
+
+    # 2. Absolute path (POSIX / Windows / WSL)
+    isAbs = s.startsWith("/") || (len(s) >= 3 && s.byteAt(1) == 58 && (s.byteAt(2) == 92 || s.byteAt(2) == 47))
+    if isAbs {
+        if isWin {
+            if s.startsWith("/mnt/") && len(s) >= 7 && s.byteAt(6) == 47 {
+                drv = s.readN(5, 1).toStr().toUpper()
+                rest = s.readN(7, len(s) - 7).toStr().replace("/", "\\")
+                mp = drv + ":\\" + rest
+                if winPathExists(mp) { return mp }
+            }
+            norm = s.replace("/", "\\")
+            if winPathExists(norm) { return norm }
+            if s.startsWith("/") {
+                wrel = s.replace("/", "\\")
+                for i in range(len(wslDistros)) {
+                    p1 = "\\\\wsl.localhost\\" + wslDistros[i] + wrel
+                    if winPathExists(p1) { return p1 }
+                    p2 = "\\\\wsl$\\" + wslDistros[i] + wrel
+                    if winPathExists(p2) { return p2 }
+                }
+            }
+            return ""
+        }
+        if file.exists(s) { return s }
+        return ""
+    }
+
+    # 3. Relative path (e.g. Desktop/upkit/src/native/win32_gui.up:10-20)
+    rel = s
+    if rel.startsWith("./") || rel.startsWith(".\\") { rel = rel.readN(2, len(rel) - 2).toStr() }
+    home = os.env("HOME")
+    if home == "" { home = os.env("USERPROFILE") }
+    bases = [vtCwd, initialCwd, home, os.cwd()]
+    for bi in range(len(bases)) {
+        base = bases[bi]
+        if base == "" { continue }
+        cand = path.join(base, rel)
+        if isWin {
+            if cand.startsWith("/") {
+                wrel = cand.replace("/", "\\")
+                for i in range(len(wslDistros)) {
+                    p1 = "\\\\wsl.localhost\\" + wslDistros[i] + wrel
+                    if winPathExists(p1) { return p1 }
+                }
+            } else {
+                norm = cand.replace("/", "\\")
+                if winPathExists(norm) { return norm }
+            }
+        } else {
+            if file.exists(cand) { return cand }
+        }
+    }
+    return ""
+}
+
+func detectCodeRefOnRow(row: List<TermCell>, col: int, vtCwd: str, initialCwd: str, wslDistros: List<str>) -> CodeRefHit? {
+    n = len(row)
+    if n == 0 || col < 0 || col >= n { return nil }
+    c = col
+    if row[c].width == 0 && c > 0 { c -= 1 }
+    if isRowTokenSep(row[c].ch) { return nil }
+    c0 = c
+    c1 = c
+    while c0 > 0 && (row[c0 - 1].width == 0 || !isRowTokenSep(row[c0 - 1].ch)) { c0 -= 1 }
+    while c1 + 1 < n && (row[c1 + 1].width == 0 || !isRowTokenSep(row[c1 + 1].ch)) { c1 += 1 }
+
+    sb = StrBuf()
+    byteCols = List<int>()
+    for cc in range(c0, c1 + 1) {
+        if row[cc].width == 0 { continue }
+        u = row[cc].toUtf8()
+        endC = cc + (row[cc].width - 1)
+        for bi in range(len(u)) { byteCols.push(endC) }
+        sb.append(u)
+    }
+    tok = sb.str()
+    while len(tok) > 0 {
+        lastB = tok.byteAt(len(tok) - 1)
+        if lastB == 46 || lastB == 44 || lastB == 59 || lastB == 58 {
+            tok = tok.readN(0, len(tok) - 1).toStr()
+        } else { break }
+    }
+    tl = len(tok)
+    if tl < 3 || tok.startsWith("http://") || tok.startsWith("https://") { return nil }
+
+    minSep = 1
+    if tl >= 2 && tok.byteAt(1) == 58 { minSep = 2 }
+    splitPos = -1
+    line0 = 0
+    line1 = 0
+    endByte = tl
+
+    idx = tl - 1
+    while idx >= minSep {
+        ch = tok.byteAt(idx)
+        # Support :LINE[-LINE2][:COL] and #L123[-L145]
+        if ch == 58 || ch == 35 {
+            p = idx + 1
+            if p < tl && (tok.byteAt(p) == 76 || tok.byteAt(p) == 108) { p += 1 }
+            if p < tl && tok.byteAt(p) >= 48 && tok.byteAt(p) <= 57 {
+                l0 = 0
+                while p < tl && tok.byteAt(p) >= 48 && tok.byteAt(p) <= 57 && l0 < 1000000 {
+                    l0 = l0 * 10 + (tok.byteAt(p) - 48)
+                    p += 1
+                }
+                l1 = l0
+                if p < tl && tok.byteAt(p) == 45 {
+                    p += 1
+                    if p < tl && (tok.byteAt(p) == 76 || tok.byteAt(p) == 108) { p += 1 }
+                    if p < tl && tok.byteAt(p) >= 48 && tok.byteAt(p) <= 57 {
+                        l1 = 0
+                        while p < tl && tok.byteAt(p) >= 48 && tok.byteAt(p) <= 57 && l1 < 1000000 {
+                            l1 = l1 * 10 + (tok.byteAt(p) - 48)
+                            p += 1
+                        }
+                    }
+                } else if p < tl && tok.byteAt(p) == 58 {
+                    p += 1
+                    while p < tl && tok.byteAt(p) >= 48 && tok.byteAt(p) <= 57 { p += 1 }
+                }
+                if (p == tl || tok.byteAt(p) >= 128) && l0 > 0 {
+                    splitPos = idx
+                    line0 = l0
+                    if l1 >= l0 { line1 = l1 } else { line1 = l0 }
+                    endByte = p
+                }
+            }
+        }
+        idx -= 1
+    }
+    if splitPos <= 0 || line0 <= 0 { return nil }
+    endCol = c1
+    if endByte > 0 && endByte - 1 < len(byteCols) {
+        endCol = byteCols[endByte - 1]
+        if col > endCol { return nil }
+    }
+    pathPart = tok.readN(0, splitPos).toStr()
+    resolved = resolveCodeFilePath(pathPart, vtCwd, initialCwd, wslDistros)
+    if resolved == "" { return nil }
+    return CodeRefHit(c0, endCol + 1, resolved, line0, line1)
+}
+
+
+# === Staged Multi-line Paste & External Drag-and-Drop Helpers ===
+
+class StagedPasteSeg {
+    isToken: bool
+    tokenIdx: int
+    text: str
+    lines: int
+    label: str
+
+    func init(isToken: bool, tokenIdx: int, text: str, lines: int) {
+        this.isToken = isToken
+        this.tokenIdx = tokenIdx
+        this.text = text
+        this.lines = lines
+        if isToken {
+            if lines == 1 {
+                this.label = "copied 1 line"
+            } else {
+                this.label = "copied " + str(lines) + " lines"
+            }
+        } else {
+            this.label = text
+        }
+    }
+}
+
+func countPasteLines(txt: str) -> int {
+    if txt == "" { return 0 }
+    norm = txt.replace("\r\n", "\n").replace("\r", "\n")
+    endIdx = len(norm)
+    if endIdx > 0 && norm.byteAt(endIdx - 1) == 10 {
+        endIdx -= 1
+    }
+    if endIdx == 0 { return 1 }
+    cnt = 1
+    for i in range(endIdx) {
+        if norm.byteAt(i) == 10 { cnt += 1 }
+    }
+    return cnt
+}
+
+func shouldStageLargePaste(txt: str) -> bool {
+    if txt == "" { return false }
+    lines = countPasteLines(txt)
+    if lines >= 3 { return true }
+    if lines >= 2 && len(txt) >= 120 { return true }
+    return false
+}
+
+func decodeFileUriToPath(rawUri: str) -> str {
+    s = rawUri.trim()
+    if s == "" { return "" }
+    if s.startsWith("file://localhost/") {
+        s = s.readN(16, len(s) - 16).toStr()
+    } else if s.startsWith("file:///") {
+        s = s.readN(7, len(s) - 7).toStr()
+    } else if s.startsWith("file://") {
+        s = s.readN(7, len(s) - 7).toStr()
+    }
+    sb = StrBuf()
+    i = 0
+    n = len(s)
+    while i < n {
+        b = s.byteAt(i)
+        if b == 37 && i + 2 < n {
+            h1 = hexDigitVal(s.byteAt(i + 1))
+            h2 = hexDigitVal(s.byteAt(i + 2))
+            if h1 >= 0 && h2 >= 0 {
+                sb.appendByte(byte((h1 << 4) | h2))
+                i += 3
+                continue
+            }
+        }
+        sb.appendByte(byte(b))
+        i += 1
+    }
+    out = sb.str()
+    # Windows file:///C:/... leaves a leading slash before drive letter
+    if len(out) >= 3 && out.byteAt(0) == 47 && out.byteAt(2) == 58 {
+        out = out.readN(1, len(out) - 1).toStr()
+    }
+    return out
+}
+
+func sanitizeDropFilename(rawName: str) -> str {
+    if rawName == "" { return "file" }
+    sb = StrBuf()
+    for i in range(len(rawName)) {
+        b = rawName.byteAt(i)
+        ok = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 46 || b == 45 || b == 95
+        if ok { sb.appendByte(byte(b)) }
+        else { sb.appendByte(byte(95)) }
+    }
+    out = sb.str()
+    if out == "" || out == "." || out == ".." { return "file" }
+    return out
+}
+
+func formatShellPathForPane(rawPath: str, isWslShell: bool) -> str {
+    p = rawPath
+    if platformCurrentOs() == "windows" && isWslShell && len(p) >= 3 && p.byteAt(1) == 58 {
+        drv = p.readN(0, 1).toStr().toLower()
+        rest = p.readN(3, len(p) - 3).toStr().replace("\\", "/")
+        p = "/mnt/" + drv + "/" + rest
+    }
+    needsQuote = false
+    for i in range(len(p)) {
+        b = p.byteAt(i)
+        if b == 32 || b == 9 || b == 39 || b == 34 || b == 40 || b == 41 || b == 38 || b == 59 || b == 36 {
+            needsQuote = true
+            break
+        }
+    }
+    if needsQuote {
+        return "\"" + p.replace("\"", "\\\"") + "\""
+    }
+    return p
+}
+
+func copyFileBinary(srcPath: str, dstPath: str) -> bool {
+    if srcPath == "" || dstPath == "" || !winPathExists(srcPath) { return false }
+    if platformCurrentOs() == "windows" {
+        sw = c.utf16(srcPath)
+        dw = c.utf16(dstPath)
+        return winCopyFileW(sw.ptr(), dw.ptr(), 0) != 0 && winPathExists(dstPath)
+    }
+    sf = cFopen(srcPath, "rb")
+    if sf.isNull() { return false }
+    df = cFopen(dstPath, "wb")
+    if df.isNull() {
+        cFclose(sf)
+        return false
+    }
+    buf = c.alloc(65536)
+    ok = true
+    while true {
+        n = cFread(buf.ptr(), 1, 65536, sf)
+        if n <= 0 { break }
+        w = cFwrite(buf.ptr(), 1, n, df)
+        if w != n {
+            ok = false
+            break
+        }
+    }
+    cFclose(sf)
+    cFclose(df)
+    return ok && file.exists(dstPath)
+}
+
+func buildTempDropTargetPath(srcPath: str, tsMs: int, idx: int, total: int) -> str {
+    base = sanitizeDropFilename(path.base(srcPath))
+    fname = "upterm_drop_" + str(tsMs) + "_" + base
+    if total > 1 {
+        fname = "upterm_drop_" + str(tsMs) + "_" + str(idx) + "_" + base
+    }
+    return path.join(file.tempDir(), fname)
+}
+
+func formatDropBytes(n: int) -> str {
+    if n < 0 { return "0 B" }
+    if n < 1024 { return str(n) + " B" }
+    if n < 1048576 {
+        kb = (n + 512) / 1024
+        return str(kb) + " KB"
+    }
+    mb10 = (n * 10 + 524288) / 1048576
+    return str(mb10 / 10) + "." + str(mb10 % 10) + " MB"
+}
+
+class TermTextInput {
+    buf: str
+    cursor: int
+    selAnchor: int
+
+    func init() {
+        this.buf = ""
+        this.cursor = 0
+        this.selAnchor = 0
+    }
+
+    func clear() -> nil {
+        this.buf = ""
+        this.cursor = 0
+        this.selAnchor = 0
+    }
+
+    func setText(s: str) -> nil {
+        this.buf = s
+        this.cursor = len(s)
+        this.selAnchor = this.cursor
+    }
+
+    func insertText(s: str) -> nil {
+        if s == "" { return }
+        this.deleteSelection()
+        left = this.buf.readN(0, this.cursor).toStr()
+        right = this.buf.readN(this.cursor, len(this.buf) - this.cursor).toStr()
+        this.buf = left + s + right
+        this.cursor += len(s)
+        this.selAnchor = this.cursor
+    }
+
+    func hasSelection() -> bool {
+        return this.cursor != this.selAnchor
+    }
+
+    func deleteSelection() -> bool {
+        if !this.hasSelection() { return false }
+        a = min(this.cursor, this.selAnchor)
+        b = max(this.cursor, this.selAnchor)
+        left = this.buf.readN(0, a).toStr()
+        right = this.buf.readN(b, len(this.buf) - b).toStr()
+        this.buf = left + right
+        this.cursor = a
+        this.selAnchor = a
+        return true
+    }
+
+    func backspace() -> nil {
+        if this.deleteSelection() { return }
+        if this.cursor <= 0 { return }
+        prev = this.cursor - 1
+        while prev > 0 && (this.buf.byteAt(prev) & 192) == 128 { prev -= 1 }
+        left = this.buf.readN(0, prev).toStr()
+        right = this.buf.readN(this.cursor, len(this.buf) - this.cursor).toStr()
+        this.buf = left + right
+        this.cursor = prev
+        this.selAnchor = prev
+    }
+
+    func delForward() -> nil {
+        if this.deleteSelection() { return }
+        if this.cursor >= len(this.buf) { return }
+        nxt = this.cursor + 1
+        while nxt < len(this.buf) && (this.buf.byteAt(nxt) & 192) == 128 { nxt += 1 }
+        left = this.buf.readN(0, this.cursor).toStr()
+        right = this.buf.readN(nxt, len(this.buf) - nxt).toStr()
+        this.buf = left + right
+    }
+
+    func moveLeft(extendSel: bool) -> nil {
+        if this.cursor > 0 {
+            prev = this.cursor - 1
+            while prev > 0 && (this.buf.byteAt(prev) & 192) == 128 { prev -= 1 }
+            this.cursor = prev
+        }
+        if !extendSel { this.selAnchor = this.cursor }
+    }
+
+    func moveRight(extendSel: bool) -> nil {
+        if this.cursor < len(this.buf) {
+            nxt = this.cursor + 1
+            while nxt < len(this.buf) && (this.buf.byteAt(nxt) & 192) == 128 { nxt += 1 }
+            this.cursor = nxt
+        }
+        if !extendSel { this.selAnchor = this.cursor }
+    }
+
+    func selectAll() -> nil {
+        this.selAnchor = 0
+        this.cursor = len(this.buf)
+    }
+}
+
+class TermSearchHit {
+    row: int
+    c0: int
+    c1: int
+
+    func init(r: int, c0: int, c1: int) {
+        this.row = r
+        this.c0 = c0
+        this.c1 = c1
+    }
+}
+
+class TermAtOption {
+    cmd: str
+    desc: str
+
+    func init(cmd: str, desc: str) {
+        this.cmd = cmd
+        this.desc = desc
+    }
+}
+
+func buildAtCompletions(prefix: str) -> List<TermAtOption> {
+    all = [
+        TermAtOption("@config", "Open settings drawer (theme, icon, guardrails)"),
+        TermAtOption("@theme", "Cycle or switch active color theme"),
+        TermAtOption("@agent", "Activate or open local LLM agent"),
+        TermAtOption("@agent-config", "Configure agent model & guardrail rules"),
+        TermAtOption("@split-right", "Split active pane vertically"),
+        TermAtOption("@split-down", "Split active pane horizontally"),
+        TermAtOption("@new-tab", "Open a new terminal tab"),
+        TermAtOption("@clear", "Clear active terminal viewport"),
+        TermAtOption("@ ", "Ask local LLM agent to assist in this terminal")
+    ]
+    p = prefix.toLower().trim()
+    if p == "" || p == "@" { return all }
+    out = List<TermAtOption>()
+    for i in range(len(all)) {
+        if all[i].cmd.toLower().startsWith(p) || all[i].cmd.toLower().contains(p) {
+            out.push(all[i])
+        }
+    }
+    if len(out) == 0 { out.push(all[len(all) - 1]) }
+    return out
+}
+
+func guardrailCheckCmd(cmd: str, blockForce: bool, blockDrop: bool, blockNet: bool) -> str {
+    lo = cmd.toLower()
+    if blockForce {
+        if lo.contains("rm ") && (lo.contains(" -rf") || lo.contains(" -fr") || lo.contains(" -f ") || lo.endsWith(" -f") || lo.contains("--force")) {
+            return "Blocked destructive forced removal (rm -f/-rf)"
+        }
+        if (lo.contains("git push") || lo.contains("git reset") || lo.contains("git clean")) && (lo.contains(" -f") || lo.contains("--force") || lo.contains("--hard")) {
+            return "Blocked destructive forced git operation"
+        }
+    }
+    if blockDrop && (lo.contains("drop table") || lo.contains("drop database") || lo.contains("truncate table")) {
+        return "Blocked destructive SQL DROP/TRUNCATE operation"
+    }
+    if blockNet && (lo.contains("curl ") || lo.contains("wget ") || lo.contains("nc ") || lo.contains("ssh ")) {
+        return "Blocked external network access per agent guardrail"
+    }
+    return ""
+}
+

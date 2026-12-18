@@ -6,7 +6,11 @@ import os
 import path
 import platformCurrentOs from src.platform.platform
 import NativePtyManager, winPackCoord, winNormalizeExePath, winDetachConsoleIfGui, winCountProcsByName, winKillProcessTree from src.native.pty_native
-import TermAppState, TermWindow, TermVt, TermCell, TermTextInput, TermThumbHit, TermInlineImg, StagedPasteSeg, SuspendedItem, parseHexColor, ansi256Color, encodeUtf8Cp, boxDrawingMask, parseCssNumAt, hslToRgbList, scanRowColors, computeRowLayout, colFromPixelX, ytTitlePathFor, ytThumbPathFor, ytReadCachedTitle, ytExtractJsonTitle, ytHashId, ytThumbFetchGen, ytEnsureThumb, trimImagePathToken, trimUrlToken, termResolveAnyLocalPath, termResolveLocalImagePath, scanRowForImages, resolveCodeFilePath, detectCodeRefOnRow, saveClipboardRgbaToTempPng, decodeFileUriToPath, copyFileBinary, buildTempDropTargetPath, formatDropBytes, guardrailCheckCmd from src.native.term_state
+import TermCell, parseHexColor, ansi256Color, boxDrawingMask, saveClipboardRgbaToTempPng from src.native.term_grid
+import TermVt from src.native.term_vt
+import TermTextInput, StagedPasteSeg, parseCssNumAt, hslToRgbList, scanRowColors, computeRowLayout, colFromPixelX, ytTitlePathFor, ytThumbPathFor, ytReadCachedTitle, ytExtractJsonTitle, ytHashId, ytThumbFetchGen, ytEnsureThumb, trimImagePathToken, trimUrlToken, termResolveAnyLocalPath, termResolveLocalImagePath, scanRowForImages, resolveCodeFilePath, detectCodeRefOnRow, decodeFileUriToPath, copyFileBinary, buildTempDropTargetPath, formatDropBytes, guardrailCheckCmd from src.native.term_select
+import TermWindow, TermThumbHit, TermInlineImg, SuspendedItem from src.native.term_workspace
+import TermAppState, writeRgbaPng, encodeUtf8Cp, utf8PopLastChar from src.native.term_state
 
 func extraDefaultShellSpec() -> str {
     if platformCurrentOs() == "windows" {

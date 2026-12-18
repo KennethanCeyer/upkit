@@ -1,0 +1,501 @@
+# upkit/src/widgets/a11y.up - Unified FocusTreeManager (Tab/Shift+Tab, Focus Ring, Modal Trap),
+# Cross-Platform A11y Bridge (macOS NSAccessibility / Win32 UIA / Linux AT-SPI), and SystemPreferences
+
+import os
+import NodeKind, UiNode from core.node
+import Rect from core.layout
+import UiEvent from core.events
+
+# --- 1. Unified Focus Tree with Focus Ring & Modal Focus Trap ---
+
+class FocusNode {
+    id: str
+    scopeId: str
+    tabIndex: int
+    disabled: bool
+    hidden: bool
+    bounds: Rect
+
+    func init(id: str, scopeId: str, tabIndex: int, bounds: Rect) {
+        this.id = id
+        this.scopeId = scopeId
+        this.tabIndex = tabIndex
+        this.disabled = false
+        this.hidden = false
+        this.bounds = bounds
+    }
+}
+
+class FocusTrapFrame {
+    scopeId: str
+    restoreFocusId: str
+
+    func init(scopeId: str, restoreFocusId: str) {
+        this.scopeId = scopeId
+        this.restoreFocusId = restoreFocusId
+    }
+}
+
+class FocusTreeManager {
+    nodes: List<FocusNode>
+    focusedId: str
+    ringVisible: bool
+    traps: List<FocusTrapFrame>
+
+    func init() {
+        this.nodes = List<FocusNode>()
+        this.focusedId = ""
+        this.ringVisible = false
+        this.traps = List<FocusTrapFrame>()
+    }
+
+    func register(node: FocusNode) -> nil {
+        for i in range(len(this.nodes)) {
+            if this.nodes[i].id == node.id {
+                this.nodes[i] = node
+                return
+            }
+        }
+        this.nodes.push(node)
+    }
+
+    func unregister(id: str) -> nil {
+        next = List<FocusNode>()
+        for i in range(len(this.nodes)) {
+            if this.nodes[i].id != id { next.push(this.nodes[i]) }
+        }
+        this.nodes = next
+        if this.focusedId == id { this.focusedId = "" }
+    }
+
+    func setDisabled(id: str, isDisabled: bool) -> nil {
+        for i in range(len(this.nodes)) {
+            if this.nodes[i].id == id {
+                this.nodes[i].disabled = isDisabled
+                if isDisabled && this.focusedId == id {
+                    _ = this.focusNext()
+                }
+                return
+            }
+        }
+    }
+
+    func setHidden(id: str, isHidden: bool) -> nil {
+        for i in range(len(this.nodes)) {
+            if this.nodes[i].id == id {
+                this.nodes[i].hidden = isHidden
+                if isHidden && this.focusedId == id {
+                    _ = this.focusNext()
+                }
+                return
+            }
+        }
+    }
+
+    func activeScope() -> str {
+        if len(this.traps) == 0 { return "" }
+        return this.traps[len(this.traps) - 1].scopeId
+    }
+
+    func collectFocusableIds() -> List<str> {
+        scope = this.activeScope()
+        positives = List<FocusNode>()
+        zeros = List<FocusNode>()
+        for i in range(len(this.nodes)) {
+            nd = this.nodes[i]
+            if nd.disabled || nd.hidden || nd.tabIndex < 0 { continue }
+            if scope != "" && nd.scopeId != scope { continue }
+            if nd.tabIndex > 0 { positives.push(nd) } else { zeros.push(nd) }
+        }
+        # Stable insertion sort for positive tabIndex ascending
+        for i in range(1, len(positives)) {
+            key = positives[i]
+            j = i - 1
+            while j >= 0 && positives[j].tabIndex > key.tabIndex {
+                positives[j + 1] = positives[j]
+                j -= 1
+            }
+            positives[j + 1] = key
+        }
+        out = List<str>()
+        for i in range(len(positives)) { out.push(positives[i].id) }
+        for i in range(len(zeros)) { out.push(zeros[i].id) }
+        return out
+    }
+
+    func isEligible(id: str) -> bool {
+        ids = this.collectFocusableIds()
+        for i in range(len(ids)) {
+            if ids[i] == id { return true }
+        }
+        return false
+    }
+
+    func focusByKeyboard(id: str) -> bool {
+        if !this.isEligible(id) { return false }
+        this.focusedId = id
+        this.ringVisible = true
+        return true
+    }
+
+    func focusByPointer(id: str) -> bool {
+        if !this.isEligible(id) { return false }
+        this.focusedId = id
+        this.ringVisible = false
+        return true
+    }
+
+    func focusNext() -> str {
+        ids = this.collectFocusableIds()
+        n = len(ids)
+        if n == 0 {
+            this.focusedId = ""
+            return ""
+        }
+        cur = -1
+        for i in range(n) {
+            if ids[i] == this.focusedId { cur = i; break }
+        }
+        nxt = (cur + 1) % n
+        this.focusedId = ids[nxt]
+        this.ringVisible = true
+        return this.focusedId
+    }
+
+    func focusPrev() -> str {
+        ids = this.collectFocusableIds()
+        n = len(ids)
+        if n == 0 {
+            this.focusedId = ""
+            return ""
+        }
+        cur = 0
+        for i in range(n) {
+            if ids[i] == this.focusedId { cur = i; break }
+        }
+        prv = (cur - 1 + n) % n
+        this.focusedId = ids[prv]
+        this.ringVisible = true
+        return this.focusedId
+    }
+
+    func pushModalTrap(scopeId: str) -> str {
+        this.traps.push(FocusTrapFrame(scopeId, this.focusedId))
+        ids = this.collectFocusableIds()
+        if len(ids) > 0 {
+            this.focusedId = ids[0]
+            this.ringVisible = true
+        } else {
+            this.focusedId = ""
+        }
+        return this.focusedId
+    }
+
+    func popModalTrap() -> str {
+        if len(this.traps) == 0 { return this.focusedId }
+        frame = this.traps.pop()
+        if frame.restoreFocusId != "" && this.isEligible(frame.restoreFocusId) {
+            this.focusedId = frame.restoreFocusId
+            return this.focusedId
+        }
+        ids = this.collectFocusableIds()
+        if len(ids) > 0 { this.focusedId = ids[0] } else { this.focusedId = "" }
+        return this.focusedId
+    }
+
+    func activeRingRect() -> Rect {
+        if !this.ringVisible || this.focusedId == "" {
+            return Rect(0.0, 0.0, 0.0, 0.0)
+        }
+        for i in range(len(this.nodes)) {
+            if this.nodes[i].id == this.focusedId {
+                b = this.nodes[i].bounds
+                return Rect(b.x, b.y, b.width, b.height)
+            }
+        }
+        return Rect(0.0, 0.0, 0.0, 0.0)
+    }
+
+    func handleKey(ev: UiEvent) -> str {
+        k = ev.key.trim().toLower()
+        if k == "tab" {
+            if ev.shift { return this.focusPrev() }
+            return this.focusNext()
+        }
+        return this.focusedId
+    }
+}
+
+# --- 2. Cross-Platform Accessibility Bridge (macOS NSAccessibility / Win32 UIA / Linux AT-SPI) ---
+
+class A11yNode {
+    id: str
+    role: str
+    label: str
+    value: str
+    description: str
+    disabled: bool
+    focused: bool
+    selected: bool
+    checked: bool
+    expanded: int
+    isModal: bool
+    bounds: Rect
+    childIds: List<str>
+
+    func init(id: str, role: str, label: str, value: str, bounds: Rect) {
+        this.id = id
+        this.role = role
+        this.label = label
+        this.value = value
+        this.description = ""
+        this.disabled = false
+        this.focused = false
+        this.selected = false
+        this.checked = false
+        this.expanded = -1
+        this.isModal = false
+        this.bounds = bounds
+        this.childIds = List<str>()
+    }
+}
+
+func a11yInferRole(node: UiNode) -> str {
+    if node.aria.has("role") { return node.aria["role"] }
+    k = node.kind
+    if k == NodeKind.Button { return "button" }
+    if k == NodeKind.Input { return "textbox" }
+    if k == NodeKind.TextArea { return "textarea" }
+    if k == NodeKind.Checkbox { return "checkbox" }
+    if k == NodeKind.Toggle { return "switch" }
+    if k == NodeKind.Slider { return "slider" }
+    if k == NodeKind.Select { return "combobox" }
+    if k == NodeKind.Tabs { return "tablist" }
+    if k == NodeKind.Tree { return "tree" }
+    if k == NodeKind.Menu { return "menu" }
+    if k == NodeKind.Modal || k == NodeKind.Drawer || k == NodeKind.Palette { return "dialog" }
+    if k == NodeKind.Progress { return "progressbar" }
+    if k == NodeKind.Heading { return "heading" }
+    if k == NodeKind.Text || k == NodeKind.Code || k == NodeKind.Badge { return "text" }
+    if k == NodeKind.Scroll || k == NodeKind.VirtualList { return "scrollarea" }
+    if k == NodeKind.Split { return "splitter" }
+    return "group"
+}
+
+func a11yMapMacOsRole(role: str) -> str {
+    r = role.trim().toLower()
+    if r == "button" { return "AXButton" }
+    if r == "textbox" { return "AXTextField" }
+    if r == "textarea" { return "AXTextArea" }
+    if r == "checkbox" { return "AXCheckBox" }
+    if r == "switch" { return "AXCheckBox" }
+    if r == "radio" { return "AXRadioButton" }
+    if r == "radiogroup" { return "AXRadioGroup" }
+    if r == "slider" { return "AXSlider" }
+    if r == "combobox" { return "AXPopUpButton" }
+    if r == "tablist" { return "AXTabGroup" }
+    if r == "tab" { return "AXRadioButton" }
+    if r == "tree" { return "AXOutline" }
+    if r == "treeitem" { return "AXRow" }
+    if r == "menu" { return "AXMenu" }
+    if r == "menuitem" { return "AXMenuItem" }
+    if r == "dialog" { return "AXSheet" }
+    if r == "progressbar" { return "AXProgressIndicator" }
+    if r == "tooltip" { return "AXHelpTag" }
+    if r == "listbox" { return "AXList" }
+    if r == "option" { return "AXStaticText" }
+    if r == "heading" || r == "text" { return "AXStaticText" }
+    if r == "scrollarea" { return "AXScrollArea" }
+    if r == "splitter" { return "AXSplitGroup" }
+    return "AXGroup"
+}
+
+func a11yMapWin32UiaControlType(role: str) -> str {
+    r = role.trim().toLower()
+    if r == "button" { return "UIA_ButtonControlTypeId" }
+    if r == "textbox" || r == "textarea" { return "UIA_EditControlTypeId" }
+    if r == "checkbox" || r == "switch" { return "UIA_CheckBoxControlTypeId" }
+    if r == "radio" { return "UIA_RadioButtonControlTypeId" }
+    if r == "slider" { return "UIA_SliderControlTypeId" }
+    if r == "combobox" { return "UIA_ComboBoxControlTypeId" }
+    if r == "tablist" { return "UIA_TabControlTypeId" }
+    if r == "tab" { return "UIA_TabItemControlTypeId" }
+    if r == "tree" { return "UIA_TreeControlTypeId" }
+    if r == "treeitem" { return "UIA_TreeItemControlTypeId" }
+    if r == "menu" { return "UIA_MenuControlTypeId" }
+    if r == "menuitem" { return "UIA_MenuItemControlTypeId" }
+    if r == "dialog" { return "UIA_WindowControlTypeId" }
+    if r == "progressbar" { return "UIA_ProgressBarControlTypeId" }
+    if r == "tooltip" { return "UIA_ToolTipControlTypeId" }
+    if r == "listbox" { return "UIA_ListControlTypeId" }
+    if r == "option" { return "UIA_ListItemControlTypeId" }
+    if r == "heading" || r == "text" { return "UIA_TextControlTypeId" }
+    return "UIA_GroupControlTypeId"
+}
+
+func a11yMapLinuxAtSpiRole(role: str) -> str {
+    r = role.trim().toLower()
+    if r == "button" { return "ATK_ROLE_PUSH_BUTTON" }
+    if r == "textbox" { return "ATK_ROLE_ENTRY" }
+    if r == "textarea" { return "ATK_ROLE_TEXT" }
+    if r == "checkbox" { return "ATK_ROLE_CHECK_BOX" }
+    if r == "switch" { return "ATK_ROLE_TOGGLE_BUTTON" }
+    if r == "radio" { return "ATK_ROLE_RADIO_BUTTON" }
+    if r == "slider" { return "ATK_ROLE_SLIDER" }
+    if r == "combobox" { return "ATK_ROLE_COMBO_BOX" }
+    if r == "tablist" { return "ATK_ROLE_PAGE_TAB_LIST" }
+    if r == "tab" { return "ATK_ROLE_PAGE_TAB" }
+    if r == "tree" { return "ATK_ROLE_TREE" }
+    if r == "treeitem" { return "ATK_ROLE_TREE_ITEM" }
+    if r == "menu" { return "ATK_ROLE_MENU" }
+    if r == "menuitem" { return "ATK_ROLE_MENU_ITEM" }
+    if r == "dialog" { return "ATK_ROLE_DIALOG" }
+    if r == "progressbar" { return "ATK_ROLE_PROGRESS_BAR" }
+    if r == "tooltip" { return "ATK_ROLE_TOOL_TIP" }
+    if r == "listbox" { return "ATK_ROLE_LIST_BOX" }
+    if r == "option" { return "ATK_ROLE_LIST_ITEM" }
+    if r == "heading" { return "ATK_ROLE_HEADING" }
+    if r == "text" { return "ATK_ROLE_LABEL" }
+    if r == "splitter" { return "ATK_ROLE_SPLIT_PANE" }
+    return "ATK_ROLE_PANEL"
+}
+
+func a11yMapPlatformRole(role: str, platformName: str) -> str {
+    p = platformName.trim().toLower()
+    if p == "macos" || p == "darwin" { return a11yMapMacOsRole(role) }
+    if p == "windows" || p == "win32" { return a11yMapWin32UiaControlType(role) }
+    return a11yMapLinuxAtSpiRole(role)
+}
+
+class A11yTree {
+    nodes: List<A11yNode>
+    indexById: Map<str, int>
+
+    func init() {
+        this.nodes = List<A11yNode>()
+        this.indexById = Map<str, int>()
+    }
+
+    func buildFromUiInto(ui: UiNode, boundsMap: Map<str, Rect>, focusedId: str) -> nil {
+        role = a11yInferRole(ui)
+        if ui.kind == NodeKind.TextArea && role == "textbox" { role = "textarea" }
+        label = ui.text
+        if ui.aria.has("aria-label") { label = ui.aria["aria-label"] }
+        else if label == "" && ui.props.has("title") { label = ui.props["title"] }
+        else if label == "" && ui.props.has("placeholder") { label = ui.props["placeholder"] }
+        val = ""
+        if ui.props.has("value") { val = ui.props["value"] }
+        else if ui.aria.has("aria-valuenow") { val = ui.aria["aria-valuenow"] }
+
+        b = Rect(0.0, 0.0, 0.0, 0.0)
+        if boundsMap.has(ui.id) { b = boundsMap[ui.id] }
+        nd = A11yNode(ui.id, role, label, val, b)
+        nd.focused = (ui.id == focusedId)
+        nd.disabled = ui.aria.has("aria-disabled") && ui.aria["aria-disabled"] == "true"
+        nd.selected = ui.aria.has("aria-selected") && ui.aria["aria-selected"] == "true"
+        nd.checked = ui.aria.has("aria-checked") && ui.aria["aria-checked"] == "true"
+        nd.isModal = ui.aria.has("aria-modal") && ui.aria["aria-modal"] == "true"
+        if ui.aria.has("aria-expanded") {
+            if ui.aria["aria-expanded"] == "true" { nd.expanded = 1 } else { nd.expanded = 0 }
+        }
+        for i in range(len(ui.children)) {
+            nd.childIds.push(ui.children[i].id)
+        }
+        idx = len(this.nodes)
+        this.nodes.push(nd)
+        this.indexById[ui.id] = idx
+        for i in range(len(ui.children)) {
+            this.buildFromUiInto(ui.children[i], boundsMap, focusedId)
+        }
+    }
+
+    func find(id: str) -> A11yNode? {
+        if !this.indexById.has(id) { return nil }
+        return this.nodes[this.indexById[id]]
+    }
+
+    func platformSummary(id: str, platformName: str) -> str {
+        opt = this.find(id)
+        if isNil(opt) { return "" }
+        nd = expect(opt, "a11y node")
+        pRole = a11yMapPlatformRole(nd.role, platformName)
+        return pRole + "|label=" + nd.label + "|value=" + nd.value + "|focused=" + str(nd.focused)
+    }
+}
+
+func a11yBuildTree(root: UiNode, boundsMap: Map<str, Rect>, focusedId: str) -> A11yTree {
+    tr = A11yTree()
+    tr.buildFromUiInto(root, boundsMap, focusedId)
+    return tr
+}
+
+# --- 3. Live System Preferences (Dark/Light, High Contrast, Reduced Motion) ---
+
+class SystemPreferences {
+    isDark: bool
+    highContrast: bool
+    reducedMotion: bool
+    revision: int
+    changeLog: List<str>
+
+    func init(isDark: bool, highContrast: bool, reducedMotion: bool) {
+        this.isDark = isDark
+        this.highContrast = highContrast
+        this.reducedMotion = reducedMotion
+        this.revision = 0
+        this.changeLog = List<str>()
+    }
+
+    func apply(isDark: bool, highContrast: bool, reducedMotion: bool) -> bool {
+        changed = false
+        if this.isDark != isDark {
+            this.isDark = isDark
+            sc = "light"
+            if isDark { sc = "dark" }
+            this.changeLog.push("scheme:" + sc)
+            changed = true
+        }
+        if this.highContrast != highContrast {
+            this.highContrast = highContrast
+            this.changeLog.push("contrast:" + str(highContrast))
+            changed = true
+        }
+        if this.reducedMotion != reducedMotion {
+            this.reducedMotion = reducedMotion
+            this.changeLog.push("motion:" + str(reducedMotion))
+            changed = true
+        }
+        if changed { this.revision += 1 }
+        return changed
+    }
+
+    func refreshFromEnv() -> bool {
+        dark = this.isDark
+        hc = this.highContrast
+        rm = this.reducedMotion
+        scheme = os.env("UPKIT_COLOR_SCHEME").trim().toLower()
+        if scheme == "light" { dark = false }
+        else if scheme == "dark" { dark = true }
+        else {
+            gtk = os.env("GTK_THEME").trim().toLower()
+            if gtk.contains(":dark") || gtk.endsWith("-dark") { dark = true }
+            else if gtk != "" && gtk.contains("light") { dark = false }
+        }
+        hcEnv = os.env("UPKIT_HIGH_CONTRAST").trim().toLower()
+        if hcEnv == "1" || hcEnv == "true" { hc = true }
+        else if hcEnv == "0" || hcEnv == "false" { hc = false }
+        rmEnv = os.env("UPKIT_REDUCED_MOTION").trim().toLower()
+        if rmEnv == "1" || rmEnv == "true" { rm = true }
+        else if rmEnv == "0" || rmEnv == "false" { rm = false }
+        return this.apply(dark, hc, rm)
+    }
+
+    func effectiveThemeId() -> str {
+        if this.highContrast {
+            if this.isDark { return "high-contrast-dark" }
+            return "high-contrast-light"
+        }
+        if this.isDark { return "mono-dark" }
+        return "mono-light"
+    }
+}

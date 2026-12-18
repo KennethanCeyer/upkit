@@ -4,7 +4,9 @@
 # keyboard focus-ring cycling, high-contrast theme accents, Korean/CJK IME caret &
 # selection geometry, and drag-and-drop modal logic across macOS, Win32, and Linux.
 
-import TermTheme, TermPane, TermWindow, TermAppState, isWideCp, isCombiningCp from native.term_state
+import TermTheme, isWideCp, isCombiningCp from native.term_grid
+import TermPane, TermWindow from native.term_workspace
+import TermAppState from native.term_state
 
 # Focus zone identifiers shared across macOS, Win32, and Linux backends
 const GUI_FOCUS_TERMINAL = 0
@@ -70,20 +72,22 @@ func guiCommitTabRename(win: TermWindow) -> nil {
 # --- 2. High-Contrast & Accessible Theme Tokens ---
 
 func guiBorderColor(t: TermTheme, highContrast: bool) -> int {
+    dark = t.isDark
     if highContrast {
-        if t.isDark { return 0xFFFFFF }
+        if dark { return 0xFFFFFF }
         return 0x000000
     }
-    if t.isDark { return 0x2A2A2E }
+    if dark { return 0x2A2A2E }
     return 0xD4D4D8
 }
 
 func guiFocusRingColor(t: TermTheme, highContrast: bool) -> int {
+    dark = t.isDark
     if highContrast {
-        if t.isDark { return 0xFACC15 }
+        if dark { return 0xFACC15 }
         return 0x1D4ED8
     }
-    if t.isDark { return 0xFFFFFF }
+    if dark { return 0xFFFFFF }
     return 0x111113
 }
 

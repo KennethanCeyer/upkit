@@ -1,0 +1,159 @@
+# upkit/tests/a11y_focus_test.up - Unified FocusTreeManager, Modal Focus Trap, Cross-OS A11y Bridge, and SystemPreferences tests
+
+import Rect from src.core.layout
+import makeKeyEvent from src.core.events
+import uiColumn, uiButton, uiTextInput, uiCheckbox, uiSlider, uiModal from src.widgets.widgets
+import FocusNode, FocusTreeManager, a11yMapPlatformRole, a11yBuildTree, SystemPreferences from src.widgets.a11y
+
+test "FocusTreeManager: Tab/Shift+Tab ordering, tabIndex priority, focus ring, and modal focus trap" {
+    fm = FocusTreeManager()
+    fm.register(FocusNode("btn-new", "main", 0, Rect(10.0, 10.0, 80.0, 32.0)))
+    fm.register(FocusNode("search", "main", 1, Rect(100.0, 10.0, 200.0, 32.0)))
+    fm.register(FocusNode("editor", "main", 0, Rect(10.0, 50.0, 500.0, 400.0)))
+    fm.register(FocusNode("disabled-btn", "main", 0, Rect(520.0, 10.0, 80.0, 32.0)))
+    fm.setDisabled("disabled-btn", true)
+    fm.register(FocusNode("modal-ok", "modal-1", 0, Rect(200.0, 300.0, 90.0, 32.0)))
+    fm.register(FocusNode("modal-cancel", "modal-1", 0, Rect(300.0, 300.0, 90.0, 32.0)))
+
+    # Positive tabIndex (search=1) comes first, then tabIndex=0 in registration order; disabled skipped
+    assertEq(fm.focusNext(), "search")
+    assertTrue(fm.ringVisible)
+    assertTrue(fm.activeRingRect().width > 199.0)
+    assertEq(fm.handleKey(makeKeyEvent("app", "Tab", false, false, false, false)), "btn-new")
+    assertEq(fm.handleKey(makeKeyEvent("app", "Tab", false, false, false, false)), "editor")
+    assertEq(fm.handleKey(makeKeyEvent("app", "Tab", false, false, false, true)), "btn-new")
+
+    # Pointer focus suppresses focus ring
+    assertTrue(fm.focusByPointer("editor"))
+    assertFalse(fm.ringVisible)
+    assertEq(fm.activeRingRect().width, 0.0)
+
+    # Modal focus trap strictly wraps inside modal-1 and restores "editor" on pop
+    assertEq(fm.pushModalTrap("modal-1"), "modal-ok")
+    assertTrue(fm.ringVisible)
+    assertFalse(fm.focusByKeyboard("search"))
+    assertEq(fm.focusNext(), "modal-cancel")
+    assertEq(fm.focusNext(), "modal-ok")
+    assertEq(fm.focusPrev(), "modal-cancel")
+    assertEq(fm.popModalTrap(), "editor")
+    assertEq(fm.focusedId, "editor")
+
+    # Hiding currently focused node advances focus automatically
+    fm.setHidden("editor", true)
+    assertTrue(fm.focusedId != "editor")
+    fm.unregister("btn-new")
+    assertFalse(fm.isEligible("btn-new"))
+}
+
+test "Cross-OS A11y Bridge (macOS NSAccessibility / Win32 UIA / Linux AT-SPI) and SystemPreferences" {
+    root = uiColumn("app-root", 8)
+    btn = uiButton("save-btn", "Save", "primary", "save")
+    inp = uiTextInput("name-inp", "upkit", "Name", "name:edit")
+    chk = uiCheckbox("hc-chk", "High Contrast", true, "hc:toggle")
+    sld = uiSlider("zoom-sld", 25.0, 400.0, 150.0, 25.0, "zoom:set")
+    dlg = uiModal("prefs-dlg", "Preferences", true, "prefs:close", uiButton("dlg-ok", "OK", "primary", "ok"))
+    root.addChild(btn).addChild(inp).addChild(chk).addChild(sld).addChild(dlg)
+
+    bmap = Map<str, Rect>()
+    bmap["save-btn"] = Rect(12.0, 12.0, 88.0, 32.0)
+    bmap["name-inp"] = Rect(12.0, 52.0, 240.0, 32.0)
+
+    tree = a11yBuildTree(root, bmap, "save-btn")
+    assertEq(len(tree.nodes), 7)
+
+    # macOS NSAccessibility mappings
+    assertEq(a11yMapPlatformRole("button", "macos"), "AXButton")
+    assertEq(a11yMapPlatformRole("textbox", "macos"), "AXTextField")
+    assertEq(a11yMapPlatformRole("textarea", "macos"), "AXTextArea")
+    assertEq(a11yMapPlatformRole("checkbox", "macos"), "AXCheckBox")
+    assertEq(a11yMapPlatformRole("switch", "macos"), "AXCheckBox")
+    assertEq(a11yMapPlatformRole("radio", "macos"), "AXRadioButton")
+    assertEq(a11yMapPlatformRole("radiogroup", "macos"), "AXRadioGroup")
+    assertEq(a11yMapPlatformRole("slider", "macos"), "AXSlider")
+    assertEq(a11yMapPlatformRole("combobox", "macos"), "AXPopUpButton")
+    assertEq(a11yMapPlatformRole("tablist", "macos"), "AXTabGroup")
+    assertEq(a11yMapPlatformRole("tab", "macos"), "AXRadioButton")
+    assertEq(a11yMapPlatformRole("tree", "macos"), "AXOutline")
+    assertEq(a11yMapPlatformRole("treeitem", "macos"), "AXRow")
+    assertEq(a11yMapPlatformRole("menu", "macos"), "AXMenu")
+    assertEq(a11yMapPlatformRole("menuitem", "macos"), "AXMenuItem")
+    assertEq(a11yMapPlatformRole("dialog", "macos"), "AXSheet")
+    assertEq(a11yMapPlatformRole("progressbar", "macos"), "AXProgressIndicator")
+    assertEq(a11yMapPlatformRole("tooltip", "macos"), "AXHelpTag")
+    assertEq(a11yMapPlatformRole("listbox", "macos"), "AXList")
+    assertEq(a11yMapPlatformRole("option", "macos"), "AXStaticText")
+    assertEq(a11yMapPlatformRole("scrollarea", "macos"), "AXScrollArea")
+    assertEq(a11yMapPlatformRole("splitter", "macos"), "AXSplitGroup")
+    assertEq(a11yMapPlatformRole("group", "macos"), "AXGroup")
+    assertEq(tree.platformSummary("save-btn", "macos"), "AXButton|label=Save|value=|focused=true")
+
+    # Win32 UIA mappings
+    assertEq(a11yMapPlatformRole("button", "windows"), "UIA_ButtonControlTypeId")
+    assertEq(a11yMapPlatformRole("textbox", "windows"), "UIA_EditControlTypeId")
+    assertEq(a11yMapPlatformRole("checkbox", "windows"), "UIA_CheckBoxControlTypeId")
+    assertEq(a11yMapPlatformRole("radio", "windows"), "UIA_RadioButtonControlTypeId")
+    assertEq(a11yMapPlatformRole("combobox", "windows"), "UIA_ComboBoxControlTypeId")
+    assertEq(a11yMapPlatformRole("tablist", "windows"), "UIA_TabControlTypeId")
+    assertEq(a11yMapPlatformRole("tab", "windows"), "UIA_TabItemControlTypeId")
+    assertEq(a11yMapPlatformRole("tree", "windows"), "UIA_TreeControlTypeId")
+    assertEq(a11yMapPlatformRole("treeitem", "windows"), "UIA_TreeItemControlTypeId")
+    assertEq(a11yMapPlatformRole("menu", "windows"), "UIA_MenuControlTypeId")
+    assertEq(a11yMapPlatformRole("menuitem", "windows"), "UIA_MenuItemControlTypeId")
+    assertEq(a11yMapPlatformRole("dialog", "windows"), "UIA_WindowControlTypeId")
+    assertEq(a11yMapPlatformRole("progressbar", "windows"), "UIA_ProgressBarControlTypeId")
+    assertEq(a11yMapPlatformRole("tooltip", "windows"), "UIA_ToolTipControlTypeId")
+    assertEq(a11yMapPlatformRole("listbox", "windows"), "UIA_ListControlTypeId")
+    assertEq(a11yMapPlatformRole("option", "windows"), "UIA_ListItemControlTypeId")
+    assertEq(a11yMapPlatformRole("text", "windows"), "UIA_TextControlTypeId")
+    assertEq(a11yMapPlatformRole("group", "windows"), "UIA_GroupControlTypeId")
+    assertEq(a11yMapPlatformRole("slider", "windows"), "UIA_SliderControlTypeId")
+    assertEq(tree.platformSummary("name-inp", "windows"), "UIA_EditControlTypeId|label=Name|value=upkit|focused=false")
+
+    # Linux AT-SPI mappings
+    assertEq(a11yMapPlatformRole("button", "linux"), "ATK_ROLE_PUSH_BUTTON")
+    assertEq(a11yMapPlatformRole("textbox", "linux"), "ATK_ROLE_ENTRY")
+    assertEq(a11yMapPlatformRole("textarea", "linux"), "ATK_ROLE_TEXT")
+    assertEq(a11yMapPlatformRole("checkbox", "linux"), "ATK_ROLE_CHECK_BOX")
+    assertEq(a11yMapPlatformRole("switch", "linux"), "ATK_ROLE_TOGGLE_BUTTON")
+    assertEq(a11yMapPlatformRole("radio", "linux"), "ATK_ROLE_RADIO_BUTTON")
+    assertEq(a11yMapPlatformRole("slider", "linux"), "ATK_ROLE_SLIDER")
+    assertEq(a11yMapPlatformRole("combobox", "linux"), "ATK_ROLE_COMBO_BOX")
+    assertEq(a11yMapPlatformRole("tablist", "linux"), "ATK_ROLE_PAGE_TAB_LIST")
+    assertEq(a11yMapPlatformRole("tab", "linux"), "ATK_ROLE_PAGE_TAB")
+    assertEq(a11yMapPlatformRole("tree", "linux"), "ATK_ROLE_TREE")
+    assertEq(a11yMapPlatformRole("treeitem", "linux"), "ATK_ROLE_TREE_ITEM")
+    assertEq(a11yMapPlatformRole("menu", "linux"), "ATK_ROLE_MENU")
+    assertEq(a11yMapPlatformRole("menuitem", "linux"), "ATK_ROLE_MENU_ITEM")
+    assertEq(a11yMapPlatformRole("dialog", "linux"), "ATK_ROLE_DIALOG")
+    assertEq(a11yMapPlatformRole("progressbar", "linux"), "ATK_ROLE_PROGRESS_BAR")
+    assertEq(a11yMapPlatformRole("tooltip", "linux"), "ATK_ROLE_TOOL_TIP")
+    assertEq(a11yMapPlatformRole("listbox", "linux"), "ATK_ROLE_LIST_BOX")
+    assertEq(a11yMapPlatformRole("option", "linux"), "ATK_ROLE_LIST_ITEM")
+    assertEq(a11yMapPlatformRole("heading", "linux"), "ATK_ROLE_HEADING")
+    assertEq(a11yMapPlatformRole("text", "linux"), "ATK_ROLE_LABEL")
+    assertEq(a11yMapPlatformRole("splitter", "linux"), "ATK_ROLE_SPLIT_PANE")
+    assertEq(a11yMapPlatformRole("group", "linux"), "ATK_ROLE_PANEL")
+    assertEq(tree.platformSummary("prefs-dlg", "linux"), "ATK_ROLE_DIALOG|label=Preferences|value=|focused=false")
+    assertEq(tree.platformSummary("missing", "linux"), "")
+
+    # Checkbox & Modal flags preserved
+    chkNd = expect(tree.find("hc-chk"), "checkbox a11y")
+    assertTrue(chkNd.checked)
+    dlgNd = expect(tree.find("prefs-dlg"), "dialog a11y")
+    assertTrue(dlgNd.isModal)
+
+    # SystemPreferences live updates & effective theme resolution
+    sp = SystemPreferences(true, false, false)
+    assertEq(sp.effectiveThemeId(), "mono-dark")
+    assertFalse(sp.apply(true, false, false))
+    assertEq(sp.revision, 0)
+    assertTrue(sp.apply(false, false, true))
+    assertEq(sp.revision, 1)
+    assertEq(sp.effectiveThemeId(), "mono-light")
+    assertTrue(sp.apply(false, true, true))
+    assertEq(sp.effectiveThemeId(), "high-contrast-light")
+    assertTrue(sp.apply(true, true, true))
+    assertEq(sp.effectiveThemeId(), "high-contrast-dark")
+    assertEq(len(sp.changeLog), 4)
+    _ = sp.refreshFromEnv()
+}

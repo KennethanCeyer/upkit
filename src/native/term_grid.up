@@ -1,0 +1,397 @@
+# upkit/src/native/term_grid.up - Terminal cell grid primitives, ANSI colors, Unicode/CJK width, procedural glyphs & RGBA PNG writer
+
+import c
+import os
+import file
+import path
+import time
+import platformCurrentOs from platform.platform
+
+# === Color & Unicode Helpers ===
+
+func parseHexColor(hex: str, fallback: int) -> int {
+    if hex == "" { return fallback }
+    st = 0
+    if hex.byteAt(0) == 35 { st = 1 }
+    if len(hex) - st < 6 { return fallback }
+    val = 0
+    sp = hex.readN(st, 6)
+    for i in range(6) {
+        b = sp.byteAt(i)
+        d = 0
+        if b >= 48 && b <= 57 { d = b - 48 }
+        else if b >= 65 && b <= 70 { d = b - 55 }
+        else if b >= 97 && b <= 102 { d = b - 87 }
+        else { return fallback }
+        val = (val << 4) | d
+    }
+    return val
+}
+
+func ansi256Color(idx: int) -> int {
+    base16 = [
+        0x111113, 0xE06C75, 0x98C379, 0xE5C07B,
+        0x61AFEF, 0xC678DD, 0x56B6C2, 0xD4D4D8,
+        0x52525B, 0xF87171, 0x4ADE80, 0xFACC15,
+        0x60A5FA, 0xC084FC, 0x22D3EE, 0xFFFFFF
+    ]
+    if idx >= 0 && idx < 16 { return base16[idx] }
+    if idx >= 16 && idx < 232 {
+        v = idx - 16
+        r = v / 36
+        g = (v / 6) % 6
+        b = v % 6
+        rv = 0
+        gv = 0
+        bv = 0
+        if r > 0 { rv = 55 + r * 40 }
+        if g > 0 { gv = 55 + g * 40 }
+        if b > 0 { bv = 55 + b * 40 }
+        return (rv << 16) | (gv << 8) | bv
+    }
+    if idx >= 232 && idx <= 255 {
+        gr = 8 + (idx - 232) * 10
+        return (gr << 16) | (gr << 8) | gr
+    }
+    return 0xF4F4F5
+}
+
+func isCombiningCp(cp: int) -> bool {
+    if cp >= 0x0300 && cp <= 0x036F { return true }
+    if cp >= 0x1AB0 && cp <= 0x1AFF { return true }
+    if cp >= 0x1DC0 && cp <= 0x1DFF { return true }
+    if cp >= 0x200B && cp <= 0x200D { return true }
+    if cp >= 0x20D0 && cp <= 0x20FF { return true }
+    if cp >= 0xFE00 && cp <= 0xFE0F { return true }
+    if cp >= 0xFE20 && cp <= 0xFE2F { return true }
+    if cp >= 0xE0100 && cp <= 0xE01EF { return true }
+    return false
+}
+
+func isWideCp(cp: int) -> bool {
+    if cp >= 0x1100 && cp <= 0x115F { return true }
+    if cp >= 0x2E80 && cp <= 0x303E { return true }
+    if cp >= 0x3041 && cp <= 0x33FF { return true }
+    if cp >= 0x3400 && cp <= 0x4DBF { return true }
+    if cp >= 0x4E00 && cp <= 0x9FFF { return true }
+    if cp >= 0xA960 && cp <= 0xA97F { return true }
+    if cp >= 0xAC00 && cp <= 0xD7FF { return true }
+    if cp >= 0xF900 && cp <= 0xFAFF { return true }
+    if cp >= 0xFE10 && cp <= 0xFE6F { return true }
+    if cp >= 0xFF01 && cp <= 0xFF60 { return true }
+    if cp >= 0xFFE0 && cp <= 0xFFE6 { return true }
+    if cp >= 0x1F300 && cp <= 0x1FAFF { return true }
+    return false
+}
+
+func gridEncodeUtf8Cp(cp: int) -> str {
+    if cp <= 0 { return " " }
+    sb = StrBuf()
+    if cp < 128 {
+        sb.appendByte(byte(cp))
+    } else if cp < 2048 {
+        sb.appendByte(byte(192 | (cp >> 6)))
+        sb.appendByte(byte(128 | (cp & 63)))
+    } else if cp < 65536 {
+        sb.appendByte(byte(224 | (cp >> 12)))
+        sb.appendByte(byte(128 | ((cp >> 6) & 63)))
+        sb.appendByte(byte(128 | (cp & 63)))
+    } else {
+        sb.appendByte(byte(240 | (cp >> 18)))
+        sb.appendByte(byte(128 | ((cp >> 12) & 63)))
+        sb.appendByte(byte(128 | ((cp >> 6) & 63)))
+        sb.appendByte(byte(128 | (cp & 63)))
+    }
+    return sb.str()
+}
+
+# Procedural cell glyph decoder for pixel-exact Block Elements, Box Drawing, Braille, Powerline, and P10k fallback icons
+# Returns: 0 = regular font glyph, 1 = Block (U+2580..259F), 2 = Box (U+2500..257F), 3 = Braille (U+2800..28FF),
+#          4 = Powerline & Powerline Extra separators (U+E0B0..E0BF, U+E0D2, U+E0D4)
+func classifyProceduralGlyph(cp: int) -> int {
+    if cp >= 0x2580 && cp <= 0x259F { return 1 }
+    if cp >= 0x2500 && cp <= 0x257F { return 2 }
+    if cp >= 0x2800 && cp <= 0x28FF { return 3 }
+    if (cp >= 0xE0B0 && cp <= 0xE0BF) || cp == 0xE0D2 || cp == 0xE0D4 { return 4 }
+    return 0
+}
+
+# Maps common Powerlevel10k / Nerd Font PUA codepoints to Remix Icon names for crisp vector fallback when no Nerd Font is installed
+func p10kFallbackIconName(cp: int) -> str {
+    match cp {
+        0xE0A0, 0xF126, 0xF062C => return "git-branch"
+        0xE0A2, 0xF023, 0xF033E => return "warning"
+        0xF07B, 0xF07C, 0xF114, 0xF115, 0xF024B, 0xF0770 => return "folder-open"
+        0xF015, 0xF02DC => return "folder"
+        0xF00C, 0xF012C => return "check"
+        0xF058, 0xF05E0 => return "check-circle"
+        0xF00D, 0xF0156 => return "close"
+        0xF017, 0xF0954 => return "pulse"
+        0xF071, 0xF0026 => return "warning"
+        0xF120, 0xF018D => return "terminal"
+        0xF179, 0xF302, 0xF0035 => return "command"
+        0xF09B, 0xE709 => return "code"
+        _ => return ""
+    }
+}
+
+# Box-drawing arm mask: bit0=L, bit1=R, bit2=U, bit3=D, bit4=heavy, bit5=double
+func boxDrawingMask(cp: int) -> int {
+    match cp {
+        0x2500 => return 3
+        0x2501 => return 3 | 16
+        0x2502 => return 12
+        0x2503 => return 12 | 16
+        0x250C, 0x256D => return 2 | 8
+        0x250F => return 2 | 8 | 16
+        0x2510, 0x256E => return 1 | 8
+        0x2513 => return 1 | 8 | 16
+        0x2514, 0x2570 => return 2 | 4
+        0x2517 => return 2 | 4 | 16
+        0x2518, 0x256F => return 1 | 4
+        0x251B => return 1 | 4 | 16
+        0x251C => return 2 | 4 | 8
+        0x2523 => return 2 | 4 | 8 | 16
+        0x2524 => return 1 | 4 | 8
+        0x252B => return 1 | 4 | 8 | 16
+        0x252C => return 1 | 2 | 8
+        0x2533 => return 1 | 2 | 8 | 16
+        0x2534 => return 1 | 2 | 4
+        0x253B => return 1 | 2 | 4 | 16
+        0x253C => return 1 | 2 | 4 | 8
+        0x254B => return 1 | 2 | 4 | 8 | 16
+        0x2550 => return 3 | 32
+        0x2551 => return 12 | 32
+        0x2554 => return 2 | 8 | 32
+        0x2557 => return 1 | 8 | 32
+        0x255A => return 2 | 4 | 32
+        0x255D => return 1 | 4 | 32
+        0x2560 => return 2 | 4 | 8 | 32
+        0x2563 => return 1 | 4 | 8 | 32
+        0x2566 => return 1 | 2 | 8 | 32
+        0x2569 => return 1 | 2 | 4 | 32
+        0x256C => return 1 | 2 | 4 | 8 | 32
+        0x2574 => return 1
+        0x2575 => return 4
+        0x2576 => return 2
+        0x2577 => return 8
+        _ => return 3
+    }
+}
+
+# === Data Models ===
+
+class TermTheme {
+    id: str
+    name: str
+    isDark: bool
+    bgCanvas: int
+    bgSubtle: int
+    bgElevated: int
+    bgActive: int
+    textPrimary: int
+    textSecondary: int
+    termBg: int
+    termFg: int
+
+    func init() {
+        this.id = "mono-dark"
+        this.name = "Up Dark"
+        this.isDark = true
+        this.bgCanvas = 0x0B0B0C
+        this.bgSubtle = 0x141416
+        this.bgElevated = 0x1D1D20
+        this.bgActive = 0x27272B
+        this.textPrimary = 0xF4F4F5
+        this.textSecondary = 0xA1A1AA
+        this.termBg = 0x0B0B0C
+        this.termFg = 0xF4F4F5
+    }
+}
+
+class TermShell {
+    id: str
+    name: str
+    command: str
+    iconKind: int
+    isDefault: bool
+
+    func init(id: str, name: str, command: str, iconKind: int, isDef: bool) {
+        this.id = id
+        this.name = name
+        this.command = command
+        this.iconKind = iconKind
+        this.isDefault = isDef
+    }
+}
+
+class TermCell {
+    ch: int
+    comb0: int
+    comb1: int
+    combLen: int
+    width: int
+    fg: int
+    bg: int
+    bold: bool
+    linkUrl: str
+
+    func init(fg: int, bg: int) {
+        this.ch = 32
+        this.comb0 = 0
+        this.comb1 = 0
+        this.combLen = 0
+        this.width = 1
+        this.fg = fg
+        this.bg = bg
+        this.bold = false
+        this.linkUrl = ""
+    }
+
+    func reset(fg: int, bg: int) -> nil {
+        this.ch = 32
+        this.comb0 = 0
+        this.comb1 = 0
+        this.combLen = 0
+        this.width = 1
+        this.fg = fg
+        this.bg = bg
+        this.bold = false
+        this.linkUrl = ""
+    }
+
+    func copyFrom(src: TermCell) -> nil {
+        this.ch = src.ch
+        this.comb0 = src.comb0
+        this.comb1 = src.comb1
+        this.combLen = src.combLen
+        this.width = src.width
+        this.fg = src.fg
+        this.bg = src.bg
+        this.bold = src.bold
+        this.linkUrl = src.linkUrl
+    }
+
+    func toUtf8() -> str {
+        if this.ch <= 32 { return " " }
+        s = gridEncodeUtf8Cp(this.ch)
+        if this.combLen >= 1 { s = s + gridEncodeUtf8Cp(this.comb0) }
+        if this.combLen >= 2 { s = s + gridEncodeUtf8Cp(this.comb1) }
+        return s
+    }
+}
+
+# === Zero-Dependency Standard RGBA PNG Writer (for Clipboard Image -> Temp PNG Path Paste) ===
+
+func pngPushBe32(out: List<int>, v: int) -> nil {
+    out.push((v >> 24) & 255)
+    out.push((v >> 16) & 255)
+    out.push((v >> 8) & 255)
+    out.push(v & 255)
+}
+
+func pngUpdateCrc(crcIn: int, b: int) -> int {
+    crc = crcIn ^ (b & 255)
+    for k in range(8) {
+        if (crc & 1) != 0 { crc = ((crc >> 1) & 0x7FFFFFFF) ^ 0xEDB88320 }
+        else { crc = (crc >> 1) & 0x7FFFFFFF }
+    }
+    return crc
+}
+
+func pngAppendChunk(out: List<int>, t0: int, t1: int, t2: int, t3: int, payload: List<int>) -> nil {
+    pngPushBe32(out, len(payload))
+    out.push(t0)
+    out.push(t1)
+    out.push(t2)
+    out.push(t3)
+    crc = 0xFFFFFFFF
+    crc = pngUpdateCrc(crc, t0)
+    crc = pngUpdateCrc(crc, t1)
+    crc = pngUpdateCrc(crc, t2)
+    crc = pngUpdateCrc(crc, t3)
+    for i in range(len(payload)) {
+        v = payload[i] & 255
+        out.push(v)
+        crc = pngUpdateCrc(crc, v)
+    }
+    pngPushBe32(out, crc ^ 0xFFFFFFFF)
+}
+
+func gridWriteRgbaPng(outPath: str, rgbaPtr: Ptr, w: int, h: int) -> bool {
+    if outPath == "" || rgbaPtr.isNull() || w <= 0 || h <= 0 || w > 4096 || h > 4096 { return false }
+    rowBytes = 1 + w * 4
+    rawLen = rowBytes * h
+    zdata = List<int>()
+    zdata.push(0x78)
+    zdata.push(0x01)
+    s1 = 1
+    s2 = 0
+    off = 0
+    while off < rawLen {
+        chunk = rawLen - off
+        if chunk > 65535 { chunk = 65535 }
+        isLast = 0
+        if off + chunk >= rawLen { isLast = 1 }
+        zdata.push(isLast)
+        zdata.push(chunk & 255)
+        zdata.push((chunk >> 8) & 255)
+        nlen = (~chunk) & 65535
+        zdata.push(nlen & 255)
+        zdata.push((nlen >> 8) & 255)
+        for k in range(chunk) {
+            pos = off + k
+            y = pos / rowBytes
+            rem = pos % rowBytes
+            val = 0
+            if rem > 0 {
+                val = rgbaPtr.readU8(y * w * 4 + (rem - 1))
+            }
+            zdata.push(val)
+            s1 = (s1 + val) % 65521
+            s2 = (s2 + s1) % 65521
+        }
+        off += chunk
+    }
+    pngPushBe32(zdata, (s2 << 16) | s1)
+
+    png = List<int>()
+    sig = [137, 80, 78, 71, 13, 10, 26, 10]
+    for i in range(len(sig)) { png.push(sig[i]) }
+    ihdr = List<int>()
+    pngPushBe32(ihdr, w)
+    pngPushBe32(ihdr, h)
+    ihdr.push(8)
+    ihdr.push(6)
+    ihdr.push(0)
+    ihdr.push(0)
+    ihdr.push(0)
+    pngAppendChunk(png, 73, 72, 68, 82, ihdr)
+    pngAppendChunk(png, 73, 68, 65, 84, zdata)
+    pngAppendChunk(png, 73, 69, 78, 68, List<int>())
+    return file.writeByteList(outPath, png) == len(png)
+}
+
+func saveClipboardRgbaToTempPng(rgbaPtr: Ptr, w: int, h: int, isWslShell: bool) -> str {
+    ts = time.nowMs()
+    fname = "upterm_clip_" + str(ts) + ".png"
+    hostPath = path.join(file.tempDir(), fname)
+    if !gridWriteRgbaPng(hostPath, rgbaPtr, w, h) { return "" }
+    if platformCurrentOs() == "windows" && isWslShell && len(hostPath) >= 3 && hostPath.byteAt(1) == 58 {
+        drv = hostPath.readN(0, 1).toStr().toLower()
+        rest = hostPath.readN(3, len(hostPath) - 3).toStr().replace("\\", "/")
+        return "/mnt/" + drv + "/" + rest
+    }
+    return hostPath
+}
+
+func gridUtf8PopLastChar(s: str) -> str {
+    n = len(s)
+    if n <= 0 { return "" }
+    i = n - 1
+    while i > 0 && (s.byteAt(i) & 192) == 128 {
+        i -= 1
+    }
+    return s.readN(0, i).toStr()
+}
+

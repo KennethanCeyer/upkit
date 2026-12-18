@@ -1,0 +1,1228 @@
+# upkit/src/native/term_workspace.up - Terminal split tree, panes, tabs, windows, session history & system telemetry
+
+import c
+import os
+import file
+import path
+import time
+import platformCurrentOs from platform.platform
+import NativePtyManager from native.pty_native
+import TermTheme, TermCell, isWideCp, isCombiningCp from native.term_grid
+import TermVt from native.term_vt
+import LineImageScan, RowLayout, StagedPasteSeg, TermTextInput, TermSearchHit, CodeRefHit, scanRowForImages, computeRowLayout, shouldStageLargePaste, countPasteLines, sanitizeDropFilename, buildTempDropTargetPath, formatDropBytes, copyFileBinary, hasImageExtension, cPopen, cFread, cPclose from native.term_select
+import MediaPreviewInfo from native.media_preview
+
+class TermThumbHit {
+    x: int
+    y: int
+    w: int
+    h: int
+    filePath: str
+    kind: str
+    openUrl: str
+    ytId: str
+
+    func init(x: int, y: int, w: int, h: int, filePath: str) {
+        this.x = x
+        this.y = y
+        this.w = w
+        this.h = h
+        this.filePath = filePath
+        this.kind = "image"
+        this.openUrl = ""
+        this.ytId = ""
+    }
+}
+
+# === Inline Images, Clipboard History, Text Input, Splits, Tabs, Windows, Agent ===
+
+class TermInlineImg {
+    active: bool
+    width: int
+    height: int
+    anchorRow: int
+    anchorCol: int
+    bgra: Ptr
+    caption: str
+    sourcePath: str
+    isAutoPath: bool
+
+    func init() {
+        this.active = false
+        this.width = 0
+        this.height = 0
+        this.anchorRow = 0
+        this.anchorCol = 0
+        this.bgra = c.null()
+        this.caption = ""
+        this.sourcePath = ""
+        this.isAutoPath = false
+    }
+
+    func clear() -> nil {
+        if !this.bgra.isNull() {
+            c.free(this.bgra)
+            this.bgra = c.null()
+        }
+        this.active = false
+        this.width = 0
+        this.height = 0
+    }
+}
+
+class TermClipEntry {
+    text: str
+    timeLabel: str
+
+    func init(text: str, label: str) {
+        this.text = text
+        this.timeLabel = label
+    }
+}
+
+
+class TermSplitNode {
+    inUse: bool
+    isLeaf: bool
+    axis: int       # 0 = horizontal (left|right), 1 = vertical (top/bottom)
+    ratio: float
+    leftChild: int
+    rightChild: int
+    paneIdx: int
+
+    func init() {
+        this.inUse = false
+        this.isLeaf = true
+        this.axis = 0
+        this.ratio = 0.5
+        this.leftChild = -1
+        this.rightChild = -1
+        this.paneIdx = -1
+    }
+}
+
+class TermPane {
+    inUse: bool
+    id: int
+    title: str
+    iconKind: int
+    sid: int
+    vt: TermVt
+    imgs: List<TermInlineImg>
+    thumbHits: List<TermThumbHit>
+    selActive: bool
+    selDragging: bool
+    selR0: int
+    selC0: int
+    selR1: int
+    selC1: int
+    curInput: str
+    inlineAtActive: bool
+    inlineAtBuf: str
+    inlineAtSel: int
+    hoverLinkRow: int
+    hoverLinkC0: int
+    hoverLinkC1: int
+    hoverLinkIsImg: bool
+    hoverLinkUrl: str
+    lastImgScanGen: int
+    rectX: int
+    rectY: int
+    rectW: int
+    rectH: int
+    fontSize: int
+    cellW: int
+    cellH: int
+    shellIdx: int
+    ptyLazy: bool
+    readerThreadId: int
+    readerCtl: Ptr
+    lxWatchId: int
+    cachedScanGen: int
+    cachedScanOff: int
+    cachedScanRows: int
+    cachedScans: List<LineImageScan>
+    cachedLayoutGen: int
+    cachedLayoutOff: int
+    cachedLayoutOx: int
+    cachedLayoutCw: int
+    cachedLayoutCh: int
+    cachedLayouts: List<RowLayout>
+    scanCacheHits: int
+    scanCacheMisses: int
+    stagedPaste: List<StagedPasteSeg>
+
+    func init(id: int, title: str, iconKind: int, shellIdx: int, cols: int, rows: int, defFg: int, defBg: int, fontSize: int) {
+        this.inUse = true
+        this.id = id
+        this.title = title
+        this.iconKind = iconKind
+        this.sid = -1
+        this.vt = TermVt(cols, rows, defFg, defBg)
+        this.imgs = List<TermInlineImg>()
+        this.thumbHits = List<TermThumbHit>()
+        this.selActive = false
+        this.selDragging = false
+        this.selR0 = 0
+        this.selC0 = 0
+        this.selR1 = 0
+        this.selC1 = 0
+        this.curInput = ""
+        this.inlineAtActive = false
+        this.inlineAtBuf = ""
+        this.inlineAtSel = 0
+        this.hoverLinkRow = -1
+        this.hoverLinkC0 = 0
+        this.hoverLinkC1 = 0
+        this.hoverLinkIsImg = false
+        this.hoverLinkUrl = ""
+        this.lastImgScanGen = 0
+        this.rectX = 0
+        this.rectY = 0
+        this.rectW = 800
+        this.rectH = 500
+        this.fontSize = fontSize
+        this.cellW = 8
+        this.cellH = 18
+        this.shellIdx = shellIdx
+        this.ptyLazy = false
+        this.readerThreadId = 0
+        this.readerCtl = c.null()
+        this.lxWatchId = 0
+        this.cachedScanGen = -1
+        this.cachedScanOff = -1
+        this.cachedScanRows = 0
+        this.cachedScans = List<LineImageScan>()
+        this.cachedLayoutGen = -1
+        this.cachedLayoutOff = -1
+        this.cachedLayoutOx = -1
+        this.cachedLayoutCw = 0
+        this.cachedLayoutCh = 0
+        this.cachedLayouts = List<RowLayout>()
+        this.scanCacheHits = 0
+        this.scanCacheMisses = 0
+        this.stagedPaste = List<StagedPasteSeg>()
+    }
+
+    func ensureRowScans(wslDistros: List<str>) -> nil {
+        if this.vt.gen == this.cachedScanGen && this.vt.scrollOffset == this.cachedScanOff && this.vt.rows == this.cachedScanRows && len(this.cachedScans) == this.vt.rows {
+            this.scanCacheHits += 1
+            return
+        }
+        this.scanCacheMisses += 1
+        this.cachedScans.clear()
+        for r in range(this.vt.rows) {
+            this.cachedScans.push(scanRowForImages(this.vt.visibleRow(r), wslDistros))
+        }
+        this.cachedScanGen = this.vt.gen
+        this.cachedScanOff = this.vt.scrollOffset
+        this.cachedScanRows = this.vt.rows
+    }
+
+    func ensureRowLayouts(ox: int, cw: int, ch: int) -> nil {
+        if this.vt.gen == this.cachedLayoutGen && this.vt.scrollOffset == this.cachedLayoutOff && ox == this.cachedLayoutOx && cw == this.cachedLayoutCw && ch == this.cachedLayoutCh && len(this.cachedLayouts) == this.vt.rows {
+            return
+        }
+        this.cachedLayouts.clear()
+        for r in range(this.vt.rows) {
+            this.cachedLayouts.push(computeRowLayout(this.vt.visibleRow(r), ox, cw, ch))
+        }
+        this.cachedLayoutGen = this.vt.gen
+        this.cachedLayoutOff = this.vt.scrollOffset
+        this.cachedLayoutOx = ox
+        this.cachedLayoutCw = cw
+        this.cachedLayoutCh = ch
+    }
+
+    func invalidateRowScans() -> nil {
+        this.cachedScanGen = -1
+    }
+
+    func clearSelection() -> nil {
+        this.selActive = false
+        this.selDragging = false
+    }
+
+    func isCellSelected(r: int, col: int) -> bool {
+        if !this.selActive { return false }
+        r0 = this.selR0
+        c0 = this.selC0
+        r1 = this.selR1
+        c1 = this.selC1
+        if r0 > r1 || (r0 == r1 && c0 > c1) {
+            r0 = this.selR1
+            c0 = this.selC1
+            r1 = this.selR0
+            c1 = this.selC0
+        }
+        if r < r0 || r > r1 { return false }
+        if r0 == r1 { return col >= c0 && col <= c1 }
+        if r == r0 { return col >= c0 }
+        if r == r1 { return col <= c1 }
+        return true
+    }
+
+    func selectedText() -> str {
+        if !this.selActive { return "" }
+        return this.vt.extractSelectionText(this.selR0, this.selC0, this.selR1, this.selC1)
+    }
+
+    func clearImages() -> nil {
+        for i in range(len(this.imgs)) {
+            this.imgs[i].clear()
+        }
+        this.imgs.clear()
+    }
+
+    func hasStagedPaste() -> bool {
+        return len(this.stagedPaste) > 0
+    }
+
+    func nextStagedTokenIdx() -> int {
+        mx = 0
+        for i in range(len(this.stagedPaste)) {
+            if this.stagedPaste[i].isToken && this.stagedPaste[i].tokenIdx > mx {
+                mx = this.stagedPaste[i].tokenIdx
+            }
+        }
+        return mx + 1
+    }
+
+    func stagePasteText(txt: str) -> bool {
+        if txt == "" { return false }
+        if !this.hasStagedPaste() && !shouldStageLargePaste(txt) {
+            return false
+        }
+        if shouldStageLargePaste(txt) {
+            idx = this.nextStagedTokenIdx()
+            this.stagedPaste.push(StagedPasteSeg(true, idx, txt, countPasteLines(txt)))
+        } else {
+            this.stagedAppendTyped(txt)
+        }
+        return true
+    }
+
+    func stagedAppendTyped(s: str) -> nil {
+        if s == "" { return }
+        n = len(this.stagedPaste)
+        if n > 0 && !this.stagedPaste[n - 1].isToken {
+            this.stagedPaste[n - 1].text = this.stagedPaste[n - 1].text + s
+            this.stagedPaste[n - 1].label = this.stagedPaste[n - 1].text
+        } else {
+            this.stagedPaste.push(StagedPasteSeg(false, 0, s, 1))
+        }
+    }
+
+    func stagedBackspace() -> bool {
+        n = len(this.stagedPaste)
+        if n == 0 { return false }
+        last = this.stagedPaste[n - 1]
+        if last.isToken {
+            _ = this.stagedPaste.pop()
+            return true
+        }
+        if len(last.text) <= 1 {
+            _ = this.stagedPaste.pop()
+            return true
+        }
+        prev = len(last.text) - 1
+        while prev > 0 && (last.text.byteAt(prev) & 192) == 128 { prev -= 1 }
+        if prev <= 0 {
+            _ = this.stagedPaste.pop()
+        } else {
+            last.text = last.text.readN(0, prev).toStr()
+            last.label = last.text
+        }
+        return true
+    }
+
+    func stagedDisplayText() -> str {
+        sb = StrBuf()
+        for i in range(len(this.stagedPaste)) {
+            sb.append(this.stagedPaste[i].label)
+        }
+        return sb.str()
+    }
+
+    func stagedFullPayload() -> str {
+        sb = StrBuf()
+        for i in range(len(this.stagedPaste)) {
+            sb.append(this.stagedPaste[i].text)
+        }
+        return sb.str()
+    }
+
+    func stagedClear() -> nil {
+        this.stagedPaste.clear()
+    }
+
+    func stagedFlushToPty(pty: NativePtyManager, sendEnter: bool) -> str {
+        full = this.stagedFullPayload()
+        this.stagedPaste.clear()
+        if this.sid > 0 && full != "" {
+            this.vt.scrollOffset = 0
+            if this.vt.bracketedPaste {
+                pty.write(this.sid, "\x1b[200~" + full + "\x1b[201~")
+            } else {
+                pty.write(this.sid, full)
+            }
+            if sendEnter {
+                pty.write(this.sid, "\r")
+            }
+        }
+        return full
+    }
+}
+
+class TermTab {
+    inUse: bool
+    id: int
+    title: str
+    customTitle: bool
+    iconKind: int
+    panes: List<TermPane>
+    activePane: int
+    nodes: List<TermSplitNode>
+    rootNode: int
+
+    func init(id: int, title: str, iconKind: int, firstPane: TermPane) {
+        this.inUse = true
+        this.id = id
+        this.title = title
+        this.customTitle = false
+        this.iconKind = iconKind
+        this.panes = List<TermPane>()
+        this.panes.push(firstPane)
+        this.activePane = 0
+        this.nodes = List<TermSplitNode>()
+        root = TermSplitNode()
+        root.inUse = true
+        root.isLeaf = true
+        root.paneIdx = 0
+        this.nodes.push(root)
+        this.rootNode = 0
+    }
+
+    func activePaneObj() -> TermPane? {
+        if this.activePane >= 0 && this.activePane < len(this.panes) && this.panes[this.activePane].inUse {
+            return this.panes[this.activePane]
+        }
+        for i in range(len(this.panes)) {
+            if this.panes[i].inUse {
+                this.activePane = i
+                return this.panes[i]
+            }
+        }
+        return nil
+    }
+
+    func findLeafForPane(nodeIdx: int, paneIdx: int) -> int {
+        if nodeIdx < 0 || nodeIdx >= len(this.nodes) { return -1 }
+        nd = this.nodes[nodeIdx]
+        if !nd.inUse { return -1 }
+        if nd.isLeaf {
+            if nd.paneIdx == paneIdx { return nodeIdx }
+            return -1
+        }
+        l = this.findLeafForPane(nd.leftChild, paneIdx)
+        if l >= 0 { return l }
+        return this.findLeafForPane(nd.rightChild, paneIdx)
+    }
+
+    func splitPane(targetPaneIdx: int, axis: int, newPane: TermPane) -> int {
+        liveCount = 0
+        for i in range(len(this.panes)) {
+            if this.panes[i].inUse { liveCount += 1 }
+        }
+        if liveCount >= 12 { return -1 }
+        leafIdx = this.findLeafForPane(this.rootNode, targetPaneIdx)
+        if leafIdx < 0 { return -1 }
+        newPaneIdx = len(this.panes)
+        this.panes.push(newPane)
+
+        leftIdx = len(this.nodes)
+        ln = TermSplitNode()
+        ln.inUse = true
+        ln.isLeaf = true
+        ln.paneIdx = targetPaneIdx
+        this.nodes.push(ln)
+
+        rightIdx = len(this.nodes)
+        rn = TermSplitNode()
+        rn.inUse = true
+        rn.isLeaf = true
+        rn.paneIdx = newPaneIdx
+        this.nodes.push(rn)
+
+        parent = this.nodes[leafIdx]
+        parent.isLeaf = false
+        parent.axis = axis
+        parent.ratio = 0.5
+        parent.leftChild = leftIdx
+        parent.rightChild = rightIdx
+        parent.paneIdx = -1
+
+        this.activePane = newPaneIdx
+        return newPaneIdx
+    }
+
+    func layoutNode(nodeIdx: int, x: int, y: int, w: int, h: int) -> nil {
+        if nodeIdx < 0 || nodeIdx >= len(this.nodes) { return }
+        nd = this.nodes[nodeIdx]
+        if !nd.inUse { return }
+        if nd.isLeaf {
+            if nd.paneIdx >= 0 && nd.paneIdx < len(this.panes) {
+                p = this.panes[nd.paneIdx]
+                p.rectX = x
+                p.rectY = y
+                p.rectW = max(80, w)
+                p.rectH = max(48, h)
+            }
+            return
+        }
+        if nd.axis == 0 {
+            w1 = int(float(w) * nd.ratio)
+            if w1 < 80 { w1 = 80 }
+            w2 = w - w1 - 1
+            if w2 < 80 { w2 = 80 }
+            this.layoutNode(nd.leftChild, x, y, w1, h)
+            this.layoutNode(nd.rightChild, x + w1 + 1, y, w2, h)
+        } else {
+            h1 = int(float(h) * nd.ratio)
+            if h1 < 48 { h1 = 48 }
+            h2 = h - h1 - 1
+            if h2 < 48 { h2 = 48 }
+            this.layoutNode(nd.leftChild, x, y, w, h1)
+            this.layoutNode(nd.rightChild, x, y + h1 + 1, w, h2)
+        }
+    }
+
+    func layout(x: int, y: int, w: int, h: int) -> nil {
+        this.layoutNode(this.rootNode, x, y, w, h)
+    }
+
+    func livePaneCount() -> int {
+        cnt = 0
+        for i in range(len(this.panes)) {
+            if this.panes[i].inUse { cnt += 1 }
+        }
+        return cnt
+    }
+
+    func findParentSplitNode(paneIdx: int) -> int {
+        for i in range(len(this.nodes)) {
+            nd = this.nodes[i]
+            if !nd.inUse || nd.isLeaf { continue }
+            lc = nd.leftChild
+            rc = nd.rightChild
+            if lc >= 0 && this.nodes[lc].isLeaf && this.nodes[lc].paneIdx == paneIdx { return i }
+            if rc >= 0 && this.nodes[rc].isLeaf && this.nodes[rc].paneIdx == paneIdx { return i }
+        }
+        return -1
+    }
+
+    func detachPaneSlot(paneIdx: int) -> nil {
+        if paneIdx < 0 || paneIdx >= len(this.panes) { return }
+        this.panes.remove(paneIdx)
+        for i in range(len(this.nodes)) {
+            nd = this.nodes[i]
+            if nd.paneIdx == paneIdx {
+                nd.paneIdx = -1
+            } else if nd.paneIdx > paneIdx {
+                nd.paneIdx -= 1
+            }
+        }
+        if this.activePane > paneIdx {
+            this.activePane -= 1
+        } else if this.activePane == paneIdx || this.activePane >= len(this.panes) {
+            this.activePane = -1
+            for i in range(len(this.panes)) {
+                if this.panes[i].inUse {
+                    this.activePane = i
+                    break
+                }
+            }
+        }
+    }
+
+    func closePane(paneIdx: int) -> bool {
+        if paneIdx < 0 || paneIdx >= len(this.panes) || !this.panes[paneIdx].inUse { return false }
+        this.panes[paneIdx].inUse = false
+        if this.livePaneCount() == 0 { return true }
+        # Collapse split node by replacing parent with sibling
+        for i in range(len(this.nodes)) {
+            nd = this.nodes[i]
+            if !nd.inUse || nd.isLeaf { continue }
+            lc = nd.leftChild
+            rc = nd.rightChild
+            if lc >= 0 && this.nodes[lc].isLeaf && this.nodes[lc].paneIdx == paneIdx {
+                sib = this.nodes[rc]
+                nd.isLeaf = sib.isLeaf
+                nd.axis = sib.axis
+                nd.ratio = sib.ratio
+                nd.leftChild = sib.leftChild
+                nd.rightChild = sib.rightChild
+                nd.paneIdx = sib.paneIdx
+                this.nodes[lc].inUse = false
+                this.nodes[rc].inUse = false
+                break
+            }
+            if rc >= 0 && this.nodes[rc].isLeaf && this.nodes[rc].paneIdx == paneIdx {
+                sib = this.nodes[lc]
+                nd.isLeaf = sib.isLeaf
+                nd.axis = sib.axis
+                nd.ratio = sib.ratio
+                nd.leftChild = sib.leftChild
+                nd.rightChild = sib.rightChild
+                nd.paneIdx = sib.paneIdx
+                this.nodes[lc].inUse = false
+                this.nodes[rc].inUse = false
+                break
+            }
+        }
+        for i in range(len(this.panes)) {
+            if this.panes[i].inUse {
+                this.activePane = i
+                break
+            }
+        }
+        return false
+    }
+}
+
+# === Real-Time System & Agent Telemetry (CPU / MEM / BAT / Agent Spark & Range Data) ===
+
+func parseProcStatCpu(raw: str) -> List<int> {
+    out = List<int>()
+    if raw == "" { return out }
+    nl = raw.indexOf("\n")
+    line = raw
+    if nl > 0 { line = raw.readN(0, nl).toStr() }
+    if !line.startsWith("cpu ") { return out }
+    toks = line.split(" ")
+    nums = List<int>()
+    for i in range(len(toks)) {
+        tk = toks[i].trim()
+        if tk != "" && tk != "cpu" {
+            nums.push(tk.toInt())
+        }
+    }
+    if len(nums) < 4 { return out }
+    idle = nums[3]
+    if len(nums) >= 5 { idle += nums[4] }
+    tot = 0
+    for i in range(len(nums)) { tot += nums[i] }
+    act = tot - idle
+    if act < 0 { act = 0 }
+    if tot > 0 {
+        out.push(act)
+        out.push(tot)
+    }
+    return out
+}
+
+func parseProcMeminfoPct(raw: str) -> int {
+    if raw == "" { return -1 }
+    lines = raw.split("\n")
+    totKb = 0
+    availKb = 0
+    freeKb = 0
+    bufKb = 0
+    cacheKb = 0
+    for i in range(len(lines)) {
+        ln = lines[i].trim()
+        if ln.startsWith("MemTotal:") {
+            totKb = extractFirstInt(ln)
+        } else if ln.startsWith("MemAvailable:") {
+            availKb = extractFirstInt(ln)
+        } else if ln.startsWith("MemFree:") {
+            freeKb = extractFirstInt(ln)
+        } else if ln.startsWith("Buffers:") {
+            bufKb = extractFirstInt(ln)
+        } else if ln.startsWith("Cached:") {
+            cacheKb = extractFirstInt(ln)
+        }
+    }
+    if totKb <= 0 { return -1 }
+    if availKb <= 0 { availKb = freeKb + bufKb + cacheKb }
+    usedKb = totKb - availKb
+    if usedKb < 0 { usedKb = 0 }
+    return clamp((usedKb * 100) / totKb, 0, 100)
+}
+
+func extractFirstInt(s: str) -> int {
+    val = 0
+    found = false
+    for i in range(len(s)) {
+        b = s.byteAt(i)
+        if b >= 48 && b <= 57 {
+            val = val * 10 + (b - 48)
+            found = true
+        } else if found {
+            break
+        }
+    }
+    return val
+}
+
+# Parses `pmset -g batt` output -> [present(0/1), pct(0..100), charging(0/1)]
+func parsePmsetBatt(raw: str) -> List<int> {
+    if raw == "" { return [0, 100, 1] }
+    low = raw.toLower()
+    pctIdx = low.indexOf("%")
+    if pctIdx <= 0 { return [0, 100, 1] }
+    p0 = pctIdx - 1
+    while p0 >= 0 && low.byteAt(p0) >= 48 && low.byteAt(p0) <= 57 { p0 -= 1 }
+    p0 += 1
+    if p0 >= pctIdx { return [0, 100, 1] }
+    pct = clamp(low.readN(p0, pctIdx - p0).toStr().toInt(), 0, 100)
+    chg = 0
+    if low.contains("ac power") || (low.contains("charging") && !low.contains("discharging")) || low.contains("charged") {
+        chg = 1
+    }
+    return [1, pct, chg]
+}
+
+func computeTabDropIndex(tabCount: int, startX: int, tw: int, stride: int, mouseX: int) -> int {
+    if tabCount <= 1 || stride <= 0 { return 0 }
+    rel = mouseX - startX
+    idx = (rel + tw / 2) / stride
+    return clamp(idx, 0, tabCount - 1)
+}
+
+class SysTelemetry {
+    cpuPct: int
+    cpuHistory: List<int>
+    memPct: int
+    memMinPct: int
+    memMaxPct: int
+    memHistory: List<int>
+    batPresent: bool
+    batPct: int
+    batCharging: bool
+    agentStatus: str
+    agentActivity: List<int>
+    lastSampleMs: int
+    lastBatSampleMs: int
+    prevCpuActive: int
+    prevCpuTotal: int
+
+    func init() {
+        this.cpuPct = 0
+        this.cpuHistory = List<int>()
+        this.memPct = 0
+        this.memMinPct = 100
+        this.memMaxPct = 0
+        this.memHistory = List<int>()
+        this.batPresent = false
+        this.batPct = 100
+        this.batCharging = true
+        this.agentStatus = "READY"
+        this.agentActivity = [12, 18, 14, 22, 16, 20, 14, 18]
+        this.lastSampleMs = 0
+        this.lastBatSampleMs = 0
+        this.prevCpuActive = 0
+        this.prevCpuTotal = 0
+        for i in range(18) {
+            this.cpuHistory.push(0)
+            this.memHistory.push(0)
+        }
+    }
+
+    func pushCpuSample(pct: int) -> nil {
+        v = clamp(pct, 0, 100)
+        this.cpuPct = v
+        this.cpuHistory.push(v)
+        while len(this.cpuHistory) > 18 { this.cpuHistory.remove(0) }
+    }
+
+    func updateCpuFromTicks(active: int, total: int) -> nil {
+        if total <= 0 { return }
+        if this.prevCpuTotal > 0 && total > this.prevCpuTotal {
+            dAct = active - this.prevCpuActive
+            dTot = total - this.prevCpuTotal
+            if dAct < 0 { dAct = 0 }
+            if dTot > 0 {
+                this.pushCpuSample(clamp((dAct * 100) / dTot, 0, 100))
+            }
+        }
+        this.prevCpuActive = active
+        this.prevCpuTotal = total
+    }
+
+    func pushMemSample(pct: int) -> nil {
+        v = clamp(pct, 0, 100)
+        this.memPct = v
+        if v < this.memMinPct { this.memMinPct = v }
+        if v > this.memMaxPct { this.memMaxPct = v }
+        this.memHistory.push(v)
+        while len(this.memHistory) > 18 { this.memHistory.remove(0) }
+    }
+
+    func setBattery(present: bool, pct: int, charging: bool) -> nil {
+        this.batPresent = present
+        this.batPct = clamp(pct, 0, 100)
+        this.batCharging = charging
+    }
+
+    func pulseAgent(level: int, status: str) -> nil {
+        if status != "" { this.agentStatus = status }
+        this.agentActivity.push(clamp(level, 6, 100))
+        while len(this.agentActivity) > 8 { this.agentActivity.remove(0) }
+    }
+
+    func syncAgentState(splitOpen: bool, streaming: bool, blocked: bool) -> nil {
+        if blocked {
+            this.pulseAgent(94, "GUARD")
+        } else if streaming {
+            this.pulseAgent(82, "BUSY")
+        } else if splitOpen {
+            nxt = 36 + ((len(this.cpuHistory) + this.cpuPct) % 30)
+            this.pulseAgent(nxt, "ACTIVE")
+        } else {
+            nxt = 12 + (this.cpuPct / 6)
+            this.pulseAgent(clamp(nxt, 10, 32), "READY")
+        }
+    }
+
+    func shouldSample(nowMs: int) -> bool {
+        return this.lastSampleMs == 0 || (nowMs - this.lastSampleMs) >= 1200
+    }
+
+    func sampleLinux(nowMs: int) -> bool {
+        if !this.shouldSample(nowMs) { return false }
+        this.lastSampleMs = nowMs
+        if file.exists("/proc/stat") {
+            ticks = parseProcStatCpu(file.readAll("/proc/stat"))
+            if len(ticks) == 2 {
+                this.updateCpuFromTicks(ticks[0], ticks[1])
+            }
+        }
+        if file.exists("/proc/meminfo") {
+            mp = parseProcMeminfoPct(file.readAll("/proc/meminfo"))
+            if mp >= 0 { this.pushMemSample(mp) }
+        }
+        if this.lastBatSampleMs == 0 || (nowMs - this.lastBatSampleMs) >= 10000 {
+            this.lastBatSampleMs = nowMs
+            foundBat = false
+            batDirs = ["/sys/class/power_supply/BAT0", "/sys/class/power_supply/BAT1", "/sys/class/power_supply/macsmc-battery"]
+            for bi in range(len(batDirs)) {
+                capP = batDirs[bi] + "/capacity"
+                if file.exists(capP) {
+                    pct = file.readAll(capP).trim().toInt()
+                    stP = batDirs[bi] + "/status"
+                    st = ""
+                    if file.exists(stP) { st = file.readAll(stP).trim().toLower() }
+                    chg = st == "charging" || st == "full" || st == "not charging"
+                    this.setBattery(true, pct, chg)
+                    foundBat = true
+                    break
+                }
+            }
+            if !foundBat {
+                this.setBattery(false, 100, true)
+            }
+        }
+        return true
+    }
+
+    func sampleMacBattery(nowMs: int) -> nil {
+        if this.lastBatSampleMs != 0 && (nowMs - this.lastBatSampleMs) < 15000 { return }
+        this.lastBatSampleMs = nowMs
+        fp = cPopen("pmset -g batt 2>/dev/null", "r")
+        if fp.isNull() { return }
+        buf = c.alloc(512)
+        n = cFread(buf.ptr(), 1, 500, fp)
+        cPclose(fp)
+        if n > 0 {
+            buf.writeU8(int(n), 0)
+            parsed = parsePmsetBatt(buf.ptr().readStr())
+            this.setBattery(parsed[0] == 1, parsed[1], parsed[2] == 1)
+        }
+    }
+}
+
+class TermWindow {
+    inUse: bool
+    winId: int
+    handle: Ptr
+    drawArea: Ptr
+    imCtx: Ptr
+    backDc: Ptr
+    backBmp: Ptr
+    backW: int
+    backH: int
+    winW: int
+    winH: int
+    tabs: List<TermTab>
+    activeTab: int
+    tabScroll: int
+    hoverZone: int
+    pressedZone: int
+    dragTabIdx: int
+    dragTabStartX: int
+    dragTabCurX: int
+    dragTabActive: bool
+    nativeChromeDrag: bool
+    shellMenuOpen: bool
+    shellMenuX: int
+    shellMenuHover: int
+    settingsOpen: bool
+    settingsTab: int
+    settingsDropdownOpen: int
+    settingsThemeScroll: int
+    settingsDragSlider: int
+    settingsNumField: int
+    settingsNumInput: TermTextInput
+    agentSplitOpen: bool
+    agentSplitHeight: int
+    agentSplitResizing: bool
+    agentFocused: bool
+    agentInput: TermTextInput
+    agentMessages: List<str>
+    agentJobActive: bool
+    agentJobPromptPath: str
+    agentJobOutPath: str
+    agentJobDonePath: str
+    agentJobStartMs: int
+    agentJobPrompt: str
+    agentScrollOffset: int
+    dpiScale: int
+    paintPending: bool
+    frameTimerActive: bool
+    searchOpen: bool
+    searchInput: TermTextInput
+    searchHits: List<TermSearchHit>
+    searchCur: int
+    histOpen: bool
+    histInput: TermTextInput
+    histSel: int
+    clipHistOpen: bool
+    clipHistSel: int
+    tabCtxOpen: bool
+    tabCtxIdx: int
+    tabCtxX: int
+    tabCtxY: int
+    renameTabIdx: int
+    renameInput: TermTextInput
+    lightboxOpen: bool
+    lightboxPath: str
+    lightboxKind: str
+    lightboxUrl: str
+    lightboxYtId: str
+    lightboxZoom: float
+    hoverPreviewPath: str
+    hoverPreviewKind: str
+    hoverPreviewUrl: str
+    hoverPreviewYtId: str
+    hoverPreviewIsThumb: bool
+    hoverCodePath: str
+    hoverCodeLine0: int
+    hoverCodeLine1: int
+    hoverCodeRow: int
+    hoverCodeC0: int
+    hoverCodeC1: int
+    hoverMouseX: int
+    hoverMouseY: int
+    altHeld: bool
+    imeComposing: bool
+    imePreedit: str
+    swallowNextCtrlChar: bool
+    dropConfirmOpen: bool
+    dropSrcPaths: List<str>
+    dropTmpPaths: List<str>
+    dropAlreadyStaged: bool
+    dropSelectedBtn: int
+    dropPreviewImg: str
+    dropSummarySize: str
+    focusZone: int
+    focusRingVisible: bool
+    focusTabIdx: int
+    lastLayoutW: int
+    lastLayoutH: int
+    lastLayoutCellW: int
+    lastLayoutCellH: int
+    lastLayoutStatusH: int
+    lastLayoutAgentH: int
+    lastLayoutHistOpen: bool
+    lastLayoutTabId: int
+    lastLayoutPaneCount: int
+
+    func init(winId: int, w: int, h: int) {
+        this.inUse = true
+        this.winId = winId
+        this.handle = c.null()
+        this.drawArea = c.null()
+        this.imCtx = c.null()
+        this.backDc = c.null()
+        this.backBmp = c.null()
+        this.backW = 0
+        this.backH = 0
+        this.winW = w
+        this.winH = h
+        this.tabs = List<TermTab>()
+        this.activeTab = 0
+        this.tabScroll = 0
+        this.hoverZone = 0
+        this.pressedZone = 0
+        this.dragTabIdx = -1
+        this.dragTabStartX = 0
+        this.dragTabCurX = 0
+        this.dragTabActive = false
+        this.nativeChromeDrag = false
+        this.shellMenuOpen = false
+        this.shellMenuX = 0
+        this.shellMenuHover = -1
+        this.settingsOpen = false
+        this.settingsTab = 0
+        this.settingsDropdownOpen = 0
+        this.settingsThemeScroll = 0
+        this.settingsDragSlider = 0
+        this.settingsNumField = 0
+        this.settingsNumInput = TermTextInput()
+        this.agentSplitOpen = false
+        this.agentSplitHeight = 228
+        this.agentSplitResizing = false
+        this.agentFocused = false
+        this.agentInput = TermTextInput()
+        this.agentMessages = List<str>()
+        this.agentJobActive = false
+        this.agentJobPromptPath = ""
+        this.agentJobOutPath = ""
+        this.agentJobDonePath = ""
+        this.agentJobStartMs = 0
+        this.agentJobPrompt = ""
+        this.agentScrollOffset = 0
+        this.dpiScale = 96
+        this.paintPending = false
+        this.frameTimerActive = false
+        this.searchOpen = false
+        this.searchInput = TermTextInput()
+        this.searchHits = List<TermSearchHit>()
+        this.searchCur = 0
+        this.histOpen = false
+        this.histInput = TermTextInput()
+        this.histSel = 0
+        this.clipHistOpen = false
+        this.clipHistSel = 0
+        this.tabCtxOpen = false
+        this.tabCtxIdx = -1
+        this.tabCtxX = 0
+        this.tabCtxY = 0
+        this.renameTabIdx = -1
+        this.renameInput = TermTextInput()
+        this.lightboxOpen = false
+        this.lightboxPath = ""
+        this.lightboxKind = ""
+        this.lightboxUrl = ""
+        this.lightboxYtId = ""
+        this.lightboxZoom = 1.0
+        this.hoverPreviewPath = ""
+        this.hoverPreviewKind = ""
+        this.hoverPreviewUrl = ""
+        this.hoverPreviewYtId = ""
+        this.hoverPreviewIsThumb = false
+        this.hoverCodePath = ""
+        this.hoverCodeLine0 = 0
+        this.hoverCodeLine1 = 0
+        this.hoverCodeRow = -1
+        this.hoverCodeC0 = 0
+        this.hoverCodeC1 = 0
+        this.hoverMouseX = 0
+        this.hoverMouseY = 0
+        this.altHeld = false
+        this.imeComposing = false
+        this.imePreedit = ""
+        this.swallowNextCtrlChar = false
+        this.dropConfirmOpen = false
+        this.dropSrcPaths = List<str>()
+        this.dropTmpPaths = List<str>()
+        this.dropAlreadyStaged = false
+        this.dropSelectedBtn = 0
+        this.dropPreviewImg = ""
+        this.dropSummarySize = ""
+        this.focusZone = 0
+        this.focusRingVisible = false
+        this.focusTabIdx = 0
+        this.lastLayoutW = -1
+        this.lastLayoutH = -1
+        this.lastLayoutCellW = -1
+        this.lastLayoutCellH = -1
+        this.lastLayoutStatusH = -1
+        this.lastLayoutAgentH = -1
+        this.lastLayoutHistOpen = false
+        this.lastLayoutTabId = -1
+        this.lastLayoutPaneCount = -1
+    }
+
+    func openDropConfirm(paths: List<str>, alreadyStaged: bool) -> bool {
+        cleaned = List<str>()
+        for i in range(len(paths)) {
+            p = paths[i].trim()
+            if p != "" { cleaned.push(p) }
+        }
+        if len(cleaned) == 0 { return false }
+        this.dropSrcPaths.clear()
+        this.dropTmpPaths.clear()
+        ts = time.nowMs()
+        totalBytes = 0
+        preview = ""
+        for i in range(len(cleaned)) {
+            sp = cleaned[i]
+            this.dropSrcPaths.push(sp)
+            if alreadyStaged {
+                this.dropTmpPaths.push(sp)
+            } else {
+                this.dropTmpPaths.push(buildTempDropTargetPath(sp, ts, i, len(cleaned)))
+            }
+            if file.exists(sp) {
+                try { totalBytes += file.size(sp) } catch { pass }
+            }
+            if preview == "" && hasImageExtension(sp) && file.exists(sp) {
+                preview = sp
+            }
+        }
+        this.dropAlreadyStaged = alreadyStaged
+        this.dropSelectedBtn = 0
+        this.dropPreviewImg = preview
+        this.dropSummarySize = formatDropBytes(totalBytes)
+        this.dropConfirmOpen = true
+        return true
+    }
+
+    func cancelDropConfirm() -> nil {
+        if this.dropAlreadyStaged {
+            for i in range(len(this.dropSrcPaths)) {
+                sp = this.dropSrcPaths[i]
+                if sp != "" && file.exists(sp) {
+                    try { file.remove(sp) } catch { pass }
+                }
+            }
+        }
+        this.dropSrcPaths.clear()
+        this.dropTmpPaths.clear()
+        this.dropAlreadyStaged = false
+        this.dropSelectedBtn = 0
+        this.dropPreviewImg = ""
+        this.dropSummarySize = ""
+        this.dropConfirmOpen = false
+    }
+
+    func activeTabObj() -> TermTab? {
+        if this.activeTab >= 0 && this.activeTab < len(this.tabs) && this.tabs[this.activeTab].inUse {
+            return this.tabs[this.activeTab]
+        }
+        return nil
+    }
+
+    func activePaneObj() -> TermPane? {
+        t = this.activeTabObj()
+        if isNil(t) { return nil }
+        return expect(t, "tab").activePaneObj()
+    }
+}
+
+class SuspendedItem {
+    kind: str
+    winId: int
+    tabIndex: int
+    tabId: int
+    axis: int
+    ratio: float
+    tab: TermTab?
+    pane: TermPane?
+    suspendedAtMs: int
+
+    func init(kind: str, winId: int, tabIndex: int, tabId: int, axis: int, ratio: float, suspendedAtMs: int) {
+        this.kind = kind
+        this.winId = winId
+        this.tabIndex = tabIndex
+        this.tabId = tabId
+        this.axis = axis
+        this.ratio = ratio
+        this.tab = nil
+        this.pane = nil
+        this.suspendedAtMs = suspendedAtMs
+    }
+}
+
+func termShellQuoteSingle(s: str) -> str {
+    return "'" + s.replace("'", "'\\''") + "'"
+}
+
+func termResolveSelfAgentExe() -> str {
+    argv = os.args()
+    if len(argv) > 0 && argv[0] != "" {
+        exe = argv[0]
+        lo = exe.toLower()
+        if !lo.contains("up_test_") && !lo.contains("_test") && lo.contains("upterm") {
+            if file.exists(exe) { return exe }
+            rel = path.join(os.cwd(), exe)
+            if file.exists(rel) { return rel }
+        }
+    }
+    home = os.env("HOME")
+    if home != "" {
+        c1 = path.join(home, ".local/bin/upterm")
+        if file.exists(c1) { return c1 }
+    }
+    if platformCurrentOs() == "macos" {
+        if file.exists("/Applications/upterm.app/Contents/MacOS/upterm") {
+            return "/Applications/upterm.app/Contents/MacOS/upterm"
+        }
+    }
+    return ""
+}
+
+func termWrapDisplayLine(line: str, maxCols: int) -> List<str> {
+    out = List<str>()
+    cap = max(24, maxCols)
+    if line == "" {
+        out.push("")
+        return out
+    }
+    n = len(line)
+    start = 0
+    cols = 0
+    lastSpace = -1
+    i = 0
+    while i < n {
+        b = line.byteAt(i)
+        chLen = 1
+        chW = 1
+        if b >= 240 {
+            chLen = 4
+            chW = 2
+        } else if b >= 224 {
+            chLen = 3
+            chW = 2
+        } else if b >= 192 {
+            chLen = 2
+            chW = 1
+        }
+        if i + chLen > n { chLen = n - i }
+        if b == 32 { lastSpace = i }
+        if cols + chW > cap && i > start {
+            cut = i
+            nextStart = i
+            if lastSpace > start && lastSpace + 1 < i {
+                cut = lastSpace
+                nextStart = lastSpace + 1
+            }
+            out.push(line.readN(start, cut - start).toStr())
+            start = nextStart
+            cols = 0
+            lastSpace = -1
+            i = start
+            continue
+        }
+        cols += chW
+        i += chLen
+    }
+    if start < n {
+        out.push(line.readN(start, n - start).toStr())
+    }
+    if len(out) == 0 { out.push("") }
+    return out
+}
+

@@ -1,0 +1,681 @@
+# upkit/src/native/shared_paint.up - Platform-independent GuiScene / RenderList builder
+# Shared across macOS (CoreGraphics/CoreText), Win32 (GDI/GDI+), and Linux (Cairo/Pango).
+
+import TermTheme, TermCell, classifyProceduralGlyph, p10kFallbackIconName from native.term_grid
+import ColorSwatch, scanRowColors from native.term_select
+import TermPane, TermTab, TermWindow, TermThumbHit, termWrapDisplayLine from native.term_workspace
+import TermAppState from native.term_state
+import GUI_FOCUS_TABBAR, guiBorderColor, guiStatusBarHeight, guiActiveAgentHeight, guiTabBounds, guiTruncateUtf8, guiUtf8DisplayCols, guiComputeFocusRing, guiComputeTerminalImeBox, guiComputeInputImeBox, guiComputeDropModalLayout from native.gui_state
+import tokenizeCodeLine, syntaxColor from native.syntax
+import mediaBadgeLabel, mediaAccentColor from native.media_preview
+
+# Scene command opcodes
+const SC_FILL_RECT = 1
+const SC_FILL_ROUND = 2
+const SC_STROKE_RECT = 3
+const SC_STROKE_ROUND = 4
+const SC_LINE = 5
+const SC_TEXT = 6
+const SC_ICON = 7
+const SC_PROC_CELL = 8
+const SC_SWATCH = 9
+const SC_IMAGE = 10
+const SC_CLIP_PUSH = 11
+const SC_CLIP_POP = 12
+const SC_CIRCLE = 13
+
+# Font kinds for SC_TEXT
+const SC_FONT_MONO = 0
+const SC_FONT_MONO_BOLD = 1
+const SC_FONT_UI = 2
+const SC_FONT_UI_BOLD = 3
+const SC_FONT_SMALL = 4
+
+class GuiScene {
+    ops: List<int>
+    x: List<int>
+    y: List<int>
+    w: List<int>
+    h: List<int>
+    color: List<int>
+    aux: List<int>
+    rad: List<float>
+    text: List<str>
+    width: int
+    height: int
+    isDark: bool
+    isMac: bool
+
+    func init(w: int, h: int, isDark: bool, isMac: bool) {
+        this.ops = List<int>()
+        this.x = List<int>()
+        this.y = List<int>()
+        this.w = List<int>()
+        this.h = List<int>()
+        this.color = List<int>()
+        this.aux = List<int>()
+        this.rad = List<float>()
+        this.text = List<str>()
+        this.width = w
+        this.height = h
+        this.isDark = isDark
+        this.isMac = isMac
+    }
+
+    func count() -> int { return len(this.ops) }
+
+    func pushRaw(op: int, x: int, y: int, w: int, h: int, color: int, aux: int, rad: float, text: str) -> nil {
+        this.ops.push(op)
+        this.x.push(x)
+        this.y.push(y)
+        this.w.push(w)
+        this.h.push(h)
+        this.color.push(color)
+        this.aux.push(aux)
+        this.rad.push(rad)
+        this.text.push(text)
+    }
+
+    func fillRect(x: int, y: int, w: int, h: int, rgb: int) -> nil {
+        if w <= 0 || h <= 0 { return }
+        this.pushRaw(SC_FILL_RECT, x, y, w, h, rgb, 0, 0.0, "")
+    }
+
+    func fillRound(x: int, y: int, w: int, h: int, rad: float, rgb: int) -> nil {
+        if w <= 0 || h <= 0 { return }
+        this.pushRaw(SC_FILL_ROUND, x, y, w, h, rgb, 0, rad, "")
+    }
+
+    func strokeRect(x: int, y: int, w: int, h: int, rgb: int, thick: float) -> nil {
+        if w <= 0 || h <= 0 { return }
+        this.pushRaw(SC_STROKE_RECT, x, y, w, h, rgb, 0, thick, "")
+    }
+
+    func strokeRound(x: int, y: int, w: int, h: int, rad: float, rgb: int, thick: float) -> nil {
+        if w <= 0 || h <= 0 { return }
+        this.pushRaw(SC_STROKE_ROUND, x, y, w, h, rgb, int(thick * 10.0), rad, "")
+    }
+
+    func line(x1: int, y1: int, x2: int, y2: int, rgb: int, thick: float) -> nil {
+        this.pushRaw(SC_LINE, x1, y1, x2, y2, rgb, 0, thick, "")
+    }
+
+    func drawText(x: int, y: int, w: int, h: int, rgb: int, fontKind: int, txt: str) -> nil {
+        if txt == "" { return }
+        this.pushRaw(SC_TEXT, x, y, w, h, rgb, fontKind, 0.0, txt)
+    }
+
+    func icon(cx: int, cy: int, sz: int, rgb: int, name: str) -> nil {
+        if name == "" { return }
+        this.pushRaw(SC_ICON, cx, cy, sz, sz, rgb, 0, 0.0, name)
+    }
+
+    func procCell(x: int, y: int, cw: int, ch: int, fg: int, cp: int) -> nil {
+        this.pushRaw(SC_PROC_CELL, x, y, cw, ch, fg, cp, 0.0, "")
+    }
+
+    func swatch(x: int, y: int, sz: int, rgb: int, isDark: bool) -> nil {
+        dk = 0
+        if isDark { dk = 1 }
+        this.pushRaw(SC_SWATCH, x, y, sz, sz, rgb, dk, 0.0, "")
+    }
+
+    func image(x: int, y: int, maxW: int, maxH: int, path: str, isThumb: bool) -> nil {
+        if path == "" { return }
+        th = 0
+        if isThumb { th = 1 }
+        this.pushRaw(SC_IMAGE, x, y, maxW, maxH, 0, th, 0.0, path)
+    }
+
+    func clipPush(x: int, y: int, w: int, h: int) -> nil {
+        this.pushRaw(SC_CLIP_PUSH, x, y, max(0, w), max(0, h), 0, 0, 0.0, "")
+    }
+
+    func clipPop() -> nil {
+        this.pushRaw(SC_CLIP_POP, 0, 0, 0, 0, 0, 0, 0.0, "")
+    }
+
+    func circle(cx: int, cy: int, rad: float, rgb: int, alpha: int) -> nil {
+        this.pushRaw(SC_CIRCLE, cx, cy, 0, 0, rgb, alpha, rad, "")
+    }
+}
+
+func guiFontFamilyChoices() -> List<str> {
+    return ["JetBrains Mono", "SF Mono", "Menlo", "Cascadia Mono", "Consolas", "Fira Code", "Roboto Mono", "DejaVu Sans Mono"]
+}
+
+func guiAgentModelChoices() -> List<str> {
+    return ["auto (Local / Configured)", "gpt-4o-mini", "claude-3.5-sonnet", "gemini-2.5-flash", "ollama/qwen2.5-coder"]
+}
+
+func guiSettingsBounds(win: TermWindow, isMac: bool) -> List<int> {
+    if isMac {
+        sw = min(720, max(480, win.winW - 80))
+        sh = min(560, max(360, win.winH - 80))
+        sx = (win.winW - sw) / 2
+        sy = 40 + (win.winH - 40 - sh) / 2
+        return [sx, sy, sw, sh]
+    }
+    sw = 296
+    sh = max(240, win.winH - 40)
+    return [max(0, win.winW - sw), 40, sw, sh]
+}
+
+# --- 1. Titlebar & Tabs ---
+
+func guiBuildTitlebarScene(sc: GuiScene, app: TermAppState, win: TermWindow, t: TermTheme, bcol: int, isMac: bool, ctrlW: int, isMaximized: bool) -> nil {
+    w = win.winW
+    sc.fillRect(0, 0, w, 40, t.bgSubtle)
+    sc.line(0, 39, w, 39, bcol, 1.0)
+
+    visTabs = len(win.tabs)
+    cw = max(36, ctrlW)
+    maxRight = w - (cw * 3 + 82)
+    if isMac { maxRight = w - 116 }
+
+    lastRight = 12
+    if isMac { lastRight = 76 }
+    for i in range(visTabs) {
+        tb = guiTabBounds(win, i, isMac)
+        tx = tb[0]
+        tw = tb[1]
+        if tx + tw > maxRight { break }
+        isAct = (i == win.activeTab)
+        isHov = (win.hoverZone == 1000 + i || win.hoverZone == 2000 + i)
+        bg = t.bgSubtle
+        if isAct { bg = t.bgCanvas } else if isHov { bg = t.bgElevated }
+        sc.fillRound(tx, 6, tw, 28, 6.0, bg)
+        if isAct { sc.strokeRound(tx, 6, tw, 28, 6.0, bcol, 1.0) }
+
+        tObj = win.tabs[i]
+        tabIcCol = t.textSecondary
+        if isAct { tabIcCol = t.textPrimary }
+        sc.icon(tx + 14, 20, 13, tabIcCol, "ri-terminal-box-line")
+        if win.renameTabIdx == i {
+            sc.fillRound(tx + 24, 9, max(36, tw - 48), 22, 4.0, t.bgElevated)
+            sc.strokeRound(tx + 24, 9, max(36, tw - 48), 22, 4.0, t.textPrimary, 1.0)
+            rTxt = win.renameInput.buf + win.imePreedit
+            sc.drawText(tx + 28, 12, max(28, tw - 54), 18, t.textPrimary, SC_FONT_UI, rTxt)
+        } else {
+            maxChars = max(6, (tw - 48) / 7)
+            lbl = guiTruncateUtf8(tObj.title, maxChars)
+            fg = t.textSecondary
+            tfk = SC_FONT_UI
+            if isAct { fg = t.textPrimary; tfk = SC_FONT_UI_BOLD }
+            sc.drawText(tx + 26, 12, max(24, tw - 52), 18, fg, tfk, lbl)
+        }
+        closeCol = t.textSecondary
+        if win.hoverZone == 2000 + i { closeCol = t.textPrimary }
+        sc.icon(tx + tw - 14, 20, 12, closeCol, "ri-close-line")
+        lastRight = tx + tw + 4
+    }
+
+    # '+' Add tab button & shell dropdown chevron
+    addBg = t.bgSubtle
+    if win.hoverZone == 1 { addBg = t.bgElevated }
+    sc.fillRound(lastRight, 7, 26, 26, 5.0, addBg)
+    sc.icon(lastRight + 13, 20, 14, t.textPrimary, "ri-add-line")
+    if !isMac {
+        shBg = t.bgSubtle
+        if win.hoverZone == 2 || win.shellMenuOpen { shBg = t.bgElevated }
+        sc.fillRound(lastRight + 30, 7, 36, 26, 5.0, shBg)
+        sc.icon(lastRight + 48, 20, 13, t.textSecondary, "ri-arrow-down-s-line")
+    }
+
+    # Right cluster: Theme toggle / Settings gear / Window controls
+    if isMac {
+        thBg = t.bgSubtle
+        if win.hoverZone == 6 { thBg = t.bgElevated }
+        sc.fillRound(w - 74, 7, 28, 26, 5.0, thBg)
+        thIc = "ri-sun-line"
+        if !t.isDark { thIc = "ri-moon-line" }
+        sc.icon(w - 60, 20, 14, t.textSecondary, thIc)
+        setBg = t.bgSubtle
+        if win.hoverZone == 3 || win.settingsOpen { setBg = t.bgElevated }
+        sc.fillRound(w - 38, 7, 28, 26, 5.0, setBg)
+        sc.icon(w - 24, 20, 14, t.textSecondary, "ri-settings-3-line")
+    } else {
+        setX = w - cw * 3 - 34
+        setBg = t.bgSubtle
+        if win.hoverZone == 3 || win.settingsOpen { setBg = t.bgElevated }
+        sc.fillRound(setX, 7, 28, 26, 5.0, setBg)
+        sc.icon(setX + 14, 20, 14, t.textSecondary, "ri-settings-3-line")
+
+        minX = w - cw * 3
+        maxX = w - cw * 2
+        clsX = w - cw
+        if win.hoverZone == 7 { sc.fillRect(minX, 0, cw, 39, t.bgElevated) }
+        if win.hoverZone == 8 { sc.fillRect(maxX, 0, cw, 39, t.bgElevated) }
+        if win.hoverZone == 9 { sc.fillRect(clsX, 0, cw, 39, 0xC42B1C) }
+        sc.icon(minX + cw / 2, 20, 13, t.textPrimary, "ri-subtract-line")
+        maxIc = "ri-checkbox-blank-line"
+        if isMaximized { maxIc = "ri-file-copy-line" }
+        sc.icon(maxX + cw / 2, 20, 12, t.textPrimary, maxIc)
+        clsCol = t.textPrimary
+        if win.hoverZone == 9 { clsCol = 0xFFFFFF }
+        sc.icon(clsX + cw / 2, 20, 14, clsCol, "ri-close-line")
+    }
+}
+
+# --- 2. Terminal Pane Cells, Swatches, Thumbs, Cursor & IME ---
+
+func guiBuildPaneCellsScene(sc: GuiScene, app: TermAppState, win: TermWindow, p: TermPane, t: TermTheme, ox: int, oy: int, cw: int, ch: int, isActive: bool) -> nil {
+    vt = p.vt
+    rows = vt.rows
+    cols = vt.cols
+    selBg = 0x264F78
+    if !t.isDark { selBg = 0xB3D7FF }
+    p.thumbHits.clear()
+    p.ensureRowScans(app.wslDistros)
+
+    for r in range(rows) {
+        row = vt.visibleRow(r)
+        ry = oy + r * ch
+        swatches = scanRowColors(row)
+        swIdx = 0
+        for c in range(cols) {
+            cl = row[c]
+            if cl.width == 0 { continue }
+            cx = ox + c * cw
+            wMul = max(1, cl.width)
+            cellW = cw * wMul
+            bg = cl.bg
+            fg = cl.fg
+            if p.isCellSelected(r, c) { bg = selBg }
+            if bg != t.termBg {
+                sc.fillRect(cx, ry, cellW, ch, bg)
+            }
+            cp = cl.ch
+            if cp > 32 {
+                pk = classifyProceduralGlyph(cp)
+                if pk > 0 {
+                    sc.procCell(cx, ry, cellW, ch, fg, cp)
+                } else {
+                    fbIcon = p10kFallbackIconName(cp)
+                    if fbIcon != "" {
+                        sc.icon(cx + cellW / 2, ry + ch / 2, max(11, ch - 4), fg, fbIcon)
+                    } else {
+                        fk = SC_FONT_MONO
+                        if cl.bold { fk = SC_FONT_MONO_BOLD }
+                        sc.drawText(cx, ry, cellW, ch, fg, fk, cl.toUtf8())
+                    }
+                }
+            }
+            if cl.linkUrl != "" {
+                sc.line(cx, ry + ch - 2, cx + cellW, ry + ch - 2, fg, 1.0)
+            }
+            while swIdx < len(swatches) && swatches[swIdx].colStart <= c {
+                if swatches[swIdx].colStart == c {
+                    sw = swatches[swIdx]
+                    rgb = (sw.r << 16) | (sw.g << 8) | sw.b
+                    sc.swatch(cx, ry + max(1, (ch - 10) / 2), 10, rgb, t.isDark)
+                }
+                swIdx += 1
+            }
+        }
+        # Inline detected media/image thumbnail chip at right of row
+        if r < len(p.cachedScans) {
+            scan = p.cachedScans[r]
+            for si in range(len(scan.paths)) {
+                imgX = ox + cols * cw - 52 - si * 34
+                if imgX > ox + 80 {
+                    sc.image(imgX, ry + 1, 28, max(12, ch - 2), scan.paths[si], true)
+                    hit = TermThumbHit(imgX, ry + 1, 28, max(12, ch - 2), scan.paths[si])
+                    if si < len(scan.kinds) { hit.kind = scan.kinds[si] }
+                    if si < len(scan.urls) { hit.openUrl = scan.urls[si] }
+                    if si < len(scan.ytIds) { hit.ytId = scan.ytIds[si] }
+                    p.thumbHits.push(hit)
+                }
+            }
+        }
+    }
+
+    # Active cursor & Korean/CJK IME preedit overlay
+    if isActive && vt.scrollOffset == 0 && vt.showCursor {
+        curX = ox + clamp(vt.curCol, 0, max(0, cols - 1)) * cw
+        curY = oy + clamp(vt.curRow, 0, max(0, rows - 1)) * ch
+        if win.imeComposing && win.imePreedit != "" && app.imeTargetKind(win) == "terminal" {
+            ime = guiComputeTerminalImeBox(p, vt.curCol, vt.curRow, ox, oy, cw, ch, win.imePreedit, 0)
+            sc.fillRect(ime.x, ime.y, ime.w, ime.h, t.bgElevated)
+            sc.drawText(ime.x, ime.y, ime.w, ime.h, t.textPrimary, SC_FONT_MONO, win.imePreedit)
+            sc.line(ime.x, ime.underlineY, ime.x + ime.w, ime.underlineY, t.textPrimary, 1.5)
+            sc.fillRect(ime.caretX, ime.y + 1, 2, max(10, ime.h - 2), t.textPrimary)
+        } else if !app.cursorBlink || app.cursorBlinkOn {
+            if app.cursorStyle == 1 {
+                sc.fillRect(curX, curY, cw, ch, t.textPrimary)
+            } else if app.cursorStyle == 2 {
+                sc.fillRect(curX, curY + ch - 2, cw, 2, t.textPrimary)
+            } else {
+                sc.fillRect(curX, curY + 1, 2, max(10, ch - 2), t.textPrimary)
+            }
+        }
+    }
+}
+
+func guiBuildPanesScene(sc: GuiScene, app: TermAppState, win: TermWindow, t: TermTheme, bcol: int, cw: int, ch: int, padPx: int) -> nil {
+    tOpt = win.activeTabObj()
+    if isNil(tOpt) { return }
+    tb = expect(tOpt, "tab")
+    pad = clamp(padPx, 4, 28)
+    multi = tb.livePaneCount() > 1
+
+    for pi in range(len(tb.panes)) {
+        p = tb.panes[pi]
+        if !p.inUse { continue }
+        isAct = (pi == tb.activePane)
+        sc.clipPush(p.rectX, p.rectY, p.rectW, p.rectH)
+        sc.fillRect(p.rectX, p.rectY, p.rectW, p.rectH, t.termBg)
+        guiBuildPaneCellsScene(sc, app, win, p, t, p.rectX + pad, p.rectY + 8, cw, ch, isAct)
+
+        # Scrollback indicator pill
+        if p.vt.scrollOffset > 0 {
+            sbTxt = "SCROLL +" + str(p.vt.scrollOffset)
+            sc.fillRound(p.rectX + p.rectW - 108, p.rectY + 8, 96, 22, 5.0, t.bgElevated)
+            sc.strokeRound(p.rectX + p.rectW - 108, p.rectY + 8, 96, 22, 5.0, bcol, 1.0)
+            sc.drawText(p.rectX + p.rectW - 100, p.rectY + 11, 84, 16, t.textPrimary, SC_FONT_SMALL, sbTxt)
+        }
+        # Staged multi-line paste badge
+        if p.hasStagedPaste() {
+            stTxt = "Staged paste (" + str(len(p.stagedPaste)) + ") - Enter to send"
+            sc.fillRound(p.rectX + pad, p.rectY + p.rectH - 30, min(320, p.rectW - pad * 2), 24, 5.0, t.bgElevated)
+            sc.strokeRound(p.rectX + pad, p.rectY + p.rectH - 30, min(320, p.rectW - pad * 2), 24, 5.0, bcol, 1.0)
+            sc.drawText(p.rectX + pad + 8, p.rectY + p.rectH - 26, min(304, p.rectW - pad * 2 - 16), 16, t.textPrimary, SC_FONT_SMALL, stTxt)
+        }
+        if multi {
+            bdCol = bcol
+            if isAct { bdCol = t.textPrimary }
+            sc.strokeRect(p.rectX, p.rectY, p.rectW, p.rectH, bdCol, 1.0)
+        }
+        sc.clipPop()
+    }
+}
+
+# --- 3. Search Bar, History Panel, Agent Split & Status Bar ---
+
+func guiBuildSearchBarScene(sc: GuiScene, win: TermWindow, t: TermTheme, bcol: int) -> nil {
+    if !win.searchOpen { return }
+    sw = min(384, max(260, win.winW - 32))
+    sx = max(12, win.winW - sw - 16)
+    sy = 50
+    sc.fillRound(sx, sy, sw, 36, 8.0, t.bgElevated)
+    sc.strokeRound(sx, sy, sw, 36, 8.0, bcol, 1.0)
+    sc.icon(sx + 16, sy + 18, 14, t.textSecondary, "ri-search-line")
+    q = win.searchInput.buf
+    if win.imeComposing { q = q + win.imePreedit }
+    if q == "" {
+        sc.drawText(sx + 30, sy + 9, sw - 160, 18, t.textSecondary, SC_FONT_UI, "Find in terminal...")
+    } else {
+        sc.drawText(sx + 30, sy + 9, sw - 160, 18, t.textPrimary, SC_FONT_UI, q)
+    }
+    cntStr = "0/0"
+    if len(win.searchHits) > 0 {
+        cntStr = str(win.searchCur + 1) + "/" + str(len(win.searchHits))
+    }
+    sc.drawText(sx + sw - 114, sy + 10, 48, 16, t.textSecondary, SC_FONT_SMALL, cntStr)
+    sc.icon(sx + sw - 54, sy + 18, 14, t.textSecondary, "ri-arrow-up-s-line")
+    sc.icon(sx + sw - 34, sy + 18, 14, t.textSecondary, "ri-arrow-down-s-line")
+    sc.icon(sx + sw - 16, sy + 18, 14, t.textSecondary, "ri-close-line")
+}
+
+func guiBuildHistoryPanelScene(sc: GuiScene, app: TermAppState, win: TermWindow, t: TermTheme, bcol: int) -> nil {
+    if !win.histOpen { return }
+    sh = guiStatusBarHeight(app)
+    hy = max(44, win.winH - sh - 210)
+    sc.fillRect(0, hy, win.winW, 210, t.bgSubtle)
+    sc.line(0, hy, win.winW, hy, bcol, 1.0)
+    sc.fillRound(12, hy + 8, max(80, win.winW - 24), 28, 6.0, t.bgCanvas)
+    sc.strokeRound(12, hy + 8, max(80, win.winW - 24), 28, 6.0, bcol, 1.0)
+    q = win.histInput.buf
+    if win.imeComposing { q = q + win.imePreedit }
+    hdr = "History search: " + q
+    sc.drawText(20, hy + 13, max(60, win.winW - 40), 18, t.textPrimary, SC_FONT_MONO, hdr)
+    shown = 0
+    for i in range(len(app.cmdHistory)) {
+        if shown >= 6 { break }
+        cmd = app.cmdHistory[i]
+        if q != "" && !cmd.toLower().contains(q.toLower()) { continue }
+        ry = hy + 44 + shown * 26
+        if shown == win.histSel { sc.fillRound(12, ry, max(80, win.winW - 24), 24, 4.0, t.bgActive) }
+        sc.drawText(20, ry + 4, max(60, win.winW - 40), 18, t.textPrimary, SC_FONT_MONO, cmd)
+        shown += 1
+    }
+}
+
+func guiBuildAgentSplitScene(sc: GuiScene, app: TermAppState, win: TermWindow, t: TermTheme, bcol: int, cw: int) -> nil {
+    ah = guiActiveAgentHeight(win, app)
+    if ah <= 0 { return }
+    sh = guiStatusBarHeight(app)
+    ay = win.winH - sh - ah
+    sc.fillRect(0, ay, win.winW, ah, t.bgSubtle)
+    sc.line(0, ay, win.winW, ay, bcol, 1.5)
+    sc.icon(18, ay + 16, 14, t.textPrimary, "ri-sparkling-line")
+    sc.drawText(32, ay + 8, 180, 18, t.textPrimary, SC_FONT_UI_BOLD, "Agent (" + app.agentModelId + ")")
+    sc.icon(win.winW - 20, ay + 16, 14, t.textSecondary, "ri-close-line")
+
+    # Render recent messages
+    msgTop = ay + 34
+    msgBot = win.winH - sh - 44
+    maxCols = max(24, (win.winW - 36) / max(6, cw))
+    yCur = msgTop
+    startMsg = max(0, len(win.agentMessages) - 8)
+    for mi in range(startMsg, len(win.agentMessages)) {
+        lines = termWrapDisplayLine(win.agentMessages[mi], maxCols)
+        for li in range(len(lines)) {
+            if yCur + 18 > msgBot { break }
+            sc.drawText(16, yCur, win.winW - 32, 18, t.textPrimary, SC_FONT_MONO, lines[li])
+            yCur += 18
+        }
+    }
+
+    # Input bar with selection & Korean/CJK IME preedit
+    inY = win.winH - sh - 38
+    sc.fillRound(10, inY + 3, max(80, win.winW - 20), 30, 6.0, t.bgCanvas)
+    inBorder = bcol
+    if win.agentFocused { inBorder = t.textPrimary }
+    sc.strokeRound(10, inY + 3, max(80, win.winW - 20), 30, 6.0, inBorder, 1.0)
+    sc.drawText(20, inY + 9, 14, 18, t.textSecondary, SC_FONT_MONO_BOLD, ">")
+    preedit = ""
+    if win.imeComposing && app.imeTargetKind(win) == "agent" { preedit = win.imePreedit }
+    imeBox = guiComputeInputImeBox(34, inY + 8, max(60, win.winW - 60), 20, win.agentInput.buf, win.agentInput.cursor, win.agentInput.selAnchor, preedit, -1, -1, -1, -1, max(6, cw - 1))
+    if imeBox.hasSelection {
+        selBg = 0x264F78
+        if !t.isDark { selBg = 0xB3D7FF }
+        sc.fillRect(imeBox.selX, imeBox.y, imeBox.selW, imeBox.h, selBg)
+    }
+    disp = win.agentInput.buf
+    if preedit != "" { disp = disp + preedit }
+    if disp == "" {
+        sc.drawText(34, inY + 9, max(60, win.winW - 60), 18, t.textSecondary, SC_FONT_UI, "Ask agent or type @command...")
+    } else {
+        sc.drawText(34, inY + 9, max(60, win.winW - 60), 18, t.textPrimary, SC_FONT_UI, disp)
+    }
+    if imeBox.hasPreedit {
+        sc.line(imeBox.x, imeBox.underlineY, imeBox.x + imeBox.w, imeBox.underlineY, t.textPrimary, 1.5)
+    }
+    if win.agentFocused {
+        sc.fillRect(imeBox.caretX, inY + 8, 2, 18, t.textPrimary)
+    }
+}
+
+func guiBuildStatusBarScene(sc: GuiScene, app: TermAppState, win: TermWindow, t: TermTheme, bcol: int) -> nil {
+    sh = guiStatusBarHeight(app)
+    if sh <= 0 { return }
+    sy = win.winH - sh
+    sc.fillRect(0, sy, win.winW, sh, t.bgSubtle)
+    sc.line(0, sy, win.winW, sy, bcol, 1.0)
+
+    # Left cluster: active shell + grid cols x rows + theme
+    shName = app.getDefaultShellId()
+    gridStr = "80x24"
+    po = win.activePaneObj()
+    if !isNil(po) {
+        p = expect(po, "pane")
+        gridStr = str(p.vt.cols) + "x" + str(p.vt.rows)
+    }
+    leftTxt = shName + "  |  " + gridStr + "  |  " + t.id
+    sc.drawText(10, sy + 4, max(80, win.winW - 320), 16, t.textSecondary, SC_FONT_SMALL, leftTxt)
+
+    # Right cluster: CPU | MEM | BAT | AGENT
+    tel = app.telemetry
+    rightTxt = "CPU " + str(tel.cpuPct) + "%  MEM " + str(tel.memPct) + "%"
+    if tel.batPct >= 0 { rightTxt = rightTxt + "  BAT " + str(tel.batPct) + "%" }
+    if app.highContrast { rightTxt = "HC  |  " + rightTxt }
+    sc.drawText(max(120, win.winW - 260), sy + 4, 250, 16, t.textSecondary, SC_FONT_SMALL, rightTxt)
+}
+
+# --- 4. Settings Modal, Drop Confirmation Modal & Overlays ---
+
+func guiBuildSettingsScene(sc: GuiScene, app: TermAppState, win: TermWindow, t: TermTheme, bcol: int, isMac: bool) -> nil {
+    if !win.settingsOpen { return }
+    sb = guiSettingsBounds(win, isMac)
+    sx = sb[0]; sy = sb[1]; sw = sb[2]; sh = sb[3]
+    sc.fillRound(sx, sy, sw, sh, 8.0, t.bgSubtle)
+    sc.strokeRound(sx, sy, sw, sh, 8.0, bcol, 1.0)
+    sc.drawText(sx + 16, sy + 12, sw - 52, 20, t.textPrimary, SC_FONT_UI_BOLD, "Settings")
+    sc.icon(sx + sw - 22, sy + 20, 14, t.textSecondary, "ri-close-line")
+    sc.line(sx, sy + 40, sx + sw, sy + 40, bcol, 1.0)
+
+    tabs = ["General", "Themes", "Font", "Layout", "Agent"]
+    for ti in range(len(tabs)) {
+        isAct = (win.settingsTab == ti)
+        tCol = t.textSecondary
+        if isAct { tCol = t.textPrimary }
+        if isMac {
+            ty = sy + 52 + ti * 34
+            if isAct { sc.fillRound(sx + 12, ty, 136, 30, 6.0, t.bgActive) }
+            sc.drawText(sx + 22, ty + 6, 116, 18, tCol, SC_FONT_UI, tabs[ti])
+        } else {
+            tx = sx + 8 + ti * 56
+            if isAct { sc.fillRound(tx, sy + 46, 52, 24, 5.0, t.bgActive) }
+            sc.drawText(tx + 4, sy + 50, 46, 16, tCol, SC_FONT_SMALL, tabs[ti])
+        }
+    }
+
+    cx = sx + 16
+    cy = sy + 82
+    cw = sw - 32
+    if isMac { cx = sx + 164; cy = sy + 56; cw = sw - 180 }
+
+    if win.settingsTab == 1 {
+        # Theme list
+        maxRows = max(4, (sh - (cy - sy) - 16) / 28)
+        startIdx = clamp(win.settingsThemeScroll, 0, max(0, len(app.themes) - 1))
+        for k in range(maxRows) {
+            idx = startIdx + k
+            if idx >= len(app.themes) { break }
+            th = app.themes[idx]
+            ry = cy + k * 28
+            if idx == app.activeTheme { sc.fillRound(cx, ry, cw, 24, 5.0, t.bgActive) }
+            sc.swatch(cx + 8, ry + 7, 10, th.bgCanvas, th.isDark)
+            sc.drawText(cx + 26, ry + 4, cw - 36, 18, t.textPrimary, SC_FONT_UI, th.name)
+        }
+    } else if win.settingsTab == 2 {
+        sc.drawText(cx, cy, cw, 18, t.textSecondary, SC_FONT_SMALL, "Font Family: " + app.fontFamily)
+        sc.drawText(cx, cy + 32, cw, 18, t.textPrimary, SC_FONT_UI, "Font Size: " + str(app.fontSize) + " pt")
+        sc.drawText(cx, cy + 64, cw, 18, t.textPrimary, SC_FONT_UI, "Line Height: " + str(app.lineHeightPct) + "%")
+    } else if win.settingsTab == 3 {
+        sc.drawText(cx, cy, cw, 18, t.textPrimary, SC_FONT_UI, "Padding: " + str(app.paddingPx) + " px")
+        sc.drawText(cx, cy + 32, cw, 18, t.textPrimary, SC_FONT_UI, "Opacity: " + str(app.opacityPct) + "%")
+        sbVal = "Off"
+        if app.showStatusBar { sbVal = "On" }
+        sc.drawText(cx, cy + 64, cw, 18, t.textPrimary, SC_FONT_UI, "Status Bar: " + sbVal)
+    } else if win.settingsTab == 4 {
+        sc.drawText(cx, cy, cw, 18, t.textPrimary, SC_FONT_UI, "Model: " + app.agentModelId)
+        sc.drawText(cx, cy + 32, cw, 18, t.textSecondary, SC_FONT_SMALL, "Guardrails active for destructive cmds")
+    } else {
+        sc.drawText(cx, cy, cw, 18, t.textPrimary, SC_FONT_UI, "Default Shell: " + app.getDefaultShellId())
+        hcVal = "Off"
+        if app.highContrast { hcVal = "On" }
+        sc.drawText(cx, cy + 32, cw, 18, t.textPrimary, SC_FONT_UI, "High Contrast: " + hcVal)
+        sc.drawText(cx, cy + 64, cw, 18, t.textPrimary, SC_FONT_UI, "Scrollback: " + str(app.scrollbackMax) + " lines")
+    }
+}
+
+func guiBuildDropModalScene(sc: GuiScene, win: TermWindow, t: TermTheme, bcol: int, allowImgPreview: bool) -> nil {
+    if !win.dropConfirmOpen { return }
+    dl = guiComputeDropModalLayout(win, allowImgPreview)
+    sc.fillRound(dl.mx, dl.my, dl.mw, dl.mh, 10.0, t.bgSubtle)
+    sc.strokeRound(dl.mx, dl.my, dl.mw, dl.mh, 10.0, bcol, 1.5)
+    sc.drawText(dl.mx + 20, dl.my + 16, dl.mw - 40, 22, t.textPrimary, SC_FONT_UI_BOLD, dl.title)
+    sc.drawText(dl.mx + 20, dl.my + 46, dl.mw - 40, 18, t.textSecondary, SC_FONT_MONO, dl.dstLabel)
+    if dl.hasImgPrev {
+        sc.image(dl.mx + 20, dl.my + 74, dl.mw - 40, 148, win.dropPreviewImg, false)
+    }
+    b0Bg = t.bgElevated
+    if win.dropSelectedBtn == 0 { b0Bg = t.bgActive }
+    sc.fillRound(dl.b0X, dl.btnY, dl.b0W, 30, 6.0, b0Bg)
+    sc.strokeRound(dl.b0X, dl.btnY, dl.b0W, 30, 6.0, bcol, 1.0)
+    sc.drawText(dl.b0X + 10, dl.btnY + 7, dl.b0W - 20, 16, t.textPrimary, SC_FONT_UI, "Copy to /tmp & Paste")
+    if !win.dropAlreadyStaged {
+        b1Bg = t.bgElevated
+        if win.dropSelectedBtn == 1 { b1Bg = t.bgActive }
+        sc.fillRound(dl.b1X, dl.btnY, dl.b1W, 30, 6.0, b1Bg)
+        sc.strokeRound(dl.b1X, dl.btnY, dl.b1W, 30, 6.0, bcol, 1.0)
+        sc.drawText(dl.b1X + 10, dl.btnY + 7, dl.b1W - 20, 16, t.textPrimary, SC_FONT_UI, "Original Path")
+    }
+    b2Bg = t.bgElevated
+    if win.dropSelectedBtn == 2 { b2Bg = t.bgActive }
+    sc.fillRound(dl.b2X, dl.btnY, dl.b2W, 30, 6.0, b2Bg)
+    sc.strokeRound(dl.b2X, dl.btnY, dl.b2W, 30, 6.0, bcol, 1.0)
+    sc.drawText(dl.b2X + 18, dl.btnY + 7, dl.b2W - 20, 16, t.textPrimary, SC_FONT_UI, "Cancel")
+}
+
+func guiBuildOverlaysScene(sc: GuiScene, app: TermAppState, win: TermWindow, t: TermTheme, bcol: int, isMac: bool, nowMs: int) -> nil {
+    # Shell picker dropdown
+    if win.shellMenuOpen && len(app.shells) > 0 {
+        mx = 12
+        if isMac { mx = 76 }
+        mh = 8 + len(app.shells) * 28
+        sc.fillRound(mx, 42, 200, mh, 6.0, t.bgElevated)
+        sc.strokeRound(mx, 42, 200, mh, 6.0, bcol, 1.0)
+        for si in range(len(app.shells)) {
+            sy = 46 + si * 28
+            if si == app.defaultShell { sc.fillRound(mx + 4, sy, 192, 24, 4.0, t.bgActive) }
+            sc.drawText(mx + 12, sy + 4, 176, 16, t.textPrimary, SC_FONT_UI, app.shells[si].name)
+        }
+    }
+    # Lightbox modal
+    if win.lightboxPath != "" {
+        lx = 48; ly = 56
+        lw = max(240, win.winW - 96)
+        lh = max(180, win.winH - 112)
+        sc.fillRound(lx, ly, lw, lh, 10.0, t.bgSubtle)
+        sc.strokeRound(lx, ly, lw, lh, 10.0, bcol, 1.5)
+        sc.drawText(lx + 16, ly + 12, lw - 60, 18, t.textPrimary, SC_FONT_UI_BOLD, win.lightboxPath)
+        sc.icon(lx + lw - 22, ly + 20, 14, t.textPrimary, "ri-close-line")
+        sc.image(lx + 16, ly + 40, lw - 32, lh - 56, win.lightboxPath, false)
+    }
+    # Agent HUD status pill (when active)
+    if app.agentHudOpen && app.agentHudTitle != "" {
+        tw = clamp(guiUtf8DisplayCols(app.agentHudTitle) * 8 + 32, 140, max(160, win.winW - 40))
+        tx = (win.winW - tw) / 2
+        ty = 52
+        sc.fillRound(tx, ty, tw, 30, 6.0, t.bgElevated)
+        sc.strokeRound(tx, ty, tw, 30, 6.0, bcol, 1.0)
+        sc.drawText(tx + 12, ty + 7, tw - 24, 16, t.textPrimary, SC_FONT_UI, app.agentHudTitle)
+    }
+    # Keyboard focus ring (always topmost for crisp a11y visibility)
+    ring = guiComputeFocusRing(app, win, isMac)
+    if ring.visible {
+        sc.strokeRound(ring.x, ring.y, ring.w, ring.h, ring.radius, ring.color, ring.thickness)
+    }
+}
+
+# --- 5. Master Platform-Independent Window Scene Builder ---
+
+func guiBuildWindowScene(app: TermAppState, win: TermWindow, cw: int, ch: int, padPx: int, isMac: bool, ctrlW: int, isMaximized: bool, nowMs: int) -> GuiScene {
+    t = app.curTheme()
+    bcol = guiBorderColor(t, app.highContrast)
+    sc = GuiScene(win.winW, win.winH, t.isDark, isMac)
+    sc.fillRect(0, 0, win.winW, win.winH, t.bgCanvas)
+    guiBuildTitlebarScene(sc, app, win, t, bcol, isMac, ctrlW, isMaximized)
+    guiBuildPanesScene(sc, app, win, t, bcol, cw, ch, padPx)
+    guiBuildSearchBarScene(sc, win, t, bcol)
+    guiBuildHistoryPanelScene(sc, app, win, t, bcol)
+    guiBuildAgentSplitScene(sc, app, win, t, bcol, cw)
+    guiBuildStatusBarScene(sc, app, win, t, bcol)
+    guiBuildSettingsScene(sc, app, win, t, bcol, isMac)
+    guiBuildDropModalScene(sc, win, t, bcol, !isMac)
+    guiBuildOverlaysScene(sc, app, win, t, bcol, isMac, nowMs)
+    return sc
+}

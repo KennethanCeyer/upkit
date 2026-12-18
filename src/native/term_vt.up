@@ -1,0 +1,983 @@
+# upkit/src/native/term_vt.up - Pure up VT100/ANSI/CSI/OSC/ESC terminal parser & screen state
+
+import time
+import TermCell, ansi256Color, isCombiningCp, isWideCp, gridEncodeUtf8Cp from native.term_grid
+
+class TermVt {
+    cols: int
+    rows: int
+    curCol: int
+    curRow: int
+    savedCol: int
+    savedRow: int
+    wrapPending: bool
+    showCursor: bool
+    bracketedPaste: bool
+    lastCp: int
+    curFg: int
+    curBg: int
+    defFg: int
+    defBg: int
+    curBold: bool
+    curInv: bool
+
+    escState: int
+    csiBuf: StrBuf
+    oscBuf: StrBuf
+    pendingReplies: StrBuf
+    pendingControlCmds: List<str>
+    utf8Cp: int
+    utf8Rem: int
+
+    # Interactive TUI support: DECSTBM scroll margins, Alternate Screen (?1049h), Sync Output (?2026h), OSC 7 CWD
+    scrollTop: int
+    scrollBottom: int
+    inAltScreen: bool
+    savedMainGrid: List<List<TermCell>>
+    savedMainCols: int
+    savedMainRows: int
+    savedMainCurCol: int
+    savedMainCurRow: int
+    syncUpdate: bool
+    syncUpdateSinceMs: int
+    mouseMode: int
+    mouseSgr: bool
+    curLinkUrl: str
+    cwd: str
+
+    grid: List<List<TermCell>>
+    scrollback: List<List<TermCell>>
+    scrollOffset: int
+    gen: int
+    title: str
+
+    func init(cols: int, rows: int, defFg: int, defBg: int) {
+        c2 = clamp(cols, 20, 240)
+        r2 = clamp(rows, 5, 96)
+        this.cols = c2
+        this.rows = r2
+        this.curCol = 0
+        this.curRow = 0
+        this.savedCol = 0
+        this.savedRow = 0
+        this.wrapPending = false
+        this.showCursor = true
+        this.bracketedPaste = false
+        this.lastCp = 32
+        this.curFg = defFg
+        this.curBg = defBg
+        this.defFg = defFg
+        this.defBg = defBg
+        this.curBold = false
+        this.curInv = false
+        this.escState = 0
+        this.csiBuf = StrBuf()
+        this.oscBuf = StrBuf()
+        this.pendingReplies = StrBuf()
+        this.pendingControlCmds = List<str>()
+        this.utf8Cp = 0
+        this.utf8Rem = 0
+        this.scrollTop = 0
+        this.scrollBottom = r2 - 1
+        this.inAltScreen = false
+        this.savedMainGrid = List<List<TermCell>>()
+        this.savedMainCols = c2
+        this.savedMainRows = r2
+        this.savedMainCurCol = 0
+        this.savedMainCurRow = 0
+        this.syncUpdate = false
+        this.syncUpdateSinceMs = 0
+        this.mouseMode = 0
+        this.mouseSgr = false
+        this.curLinkUrl = ""
+        this.cwd = ""
+        this.grid = List<List<TermCell>>()
+        for r in range(r2) {
+            row = List<TermCell>()
+            for col in range(c2) {
+                row.push(TermCell(defFg, defBg))
+            }
+            this.grid.push(row)
+        }
+        this.scrollback = List<List<TermCell>>()
+        this.scrollOffset = 0
+        this.gen = 1
+        this.title = ""
+    }
+
+    func applyThemeColors(newFg: int, newBg: int) -> nil {
+        oldFg = this.defFg
+        oldBg = this.defBg
+        this.defFg = newFg
+        this.defBg = newBg
+        if this.curFg == oldFg { this.curFg = newFg }
+        if this.curBg == oldBg { this.curBg = newBg }
+        for r in range(len(this.grid)) {
+            row = this.grid[r]
+            for col in range(len(row)) {
+                cl = row[col]
+                if cl.fg == oldFg { cl.fg = newFg }
+                if cl.bg == oldBg { cl.bg = newBg }
+            }
+        }
+    }
+
+    func resize(newCols: int, newRows: int) -> nil {
+        c2 = clamp(newCols, 20, 240)
+        r2 = clamp(newRows, 5, 96)
+        if c2 == this.cols && r2 == this.rows { return }
+        # Preserve bottom prompt into scrollback when shrinking main screen vertically
+        if !this.inAltScreen && r2 < this.rows && this.curRow >= r2 {
+            dropCnt = this.curRow - (r2 - 1)
+            for k in range(dropCnt) { this.scrollRegionUp(0, this.rows - 1) }
+            this.curRow = r2 - 1
+        }
+        newGrid = List<List<TermCell>>()
+        for r in range(r2) {
+            row = List<TermCell>()
+            for col in range(c2) {
+                cell = TermCell(this.defFg, this.defBg)
+                if r < len(this.grid) && col < len(this.grid[r]) {
+                    cell.copyFrom(this.grid[r][col])
+                }
+                row.push(cell)
+            }
+            newGrid.push(row)
+        }
+        this.grid = newGrid
+        this.cols = c2
+        this.rows = r2
+        this.scrollTop = 0
+        this.scrollBottom = r2 - 1
+        if this.curCol >= c2 { this.curCol = c2 - 1 }
+        if this.curRow >= r2 { this.curRow = r2 - 1 }
+        this.wrapPending = false
+        this.gen += 1
+    }
+
+    func makeBlankRow(bg: int) -> List<TermCell> {
+        row = List<TermCell>()
+        for col in range(this.cols) {
+            row.push(TermCell(this.defFg, bg))
+        }
+        return row
+    }
+
+    func clearWidePair(r: int, col: int) -> nil {
+        if r < 0 || r >= this.rows || col < 0 || col >= this.cols { return }
+        row = this.grid[r]
+        if row[col].width == 2 && col + 1 < this.cols && row[col + 1].width == 0 {
+            row[col + 1].reset(this.defFg, this.curBg)
+        } else if row[col].width == 0 && col > 0 && row[col - 1].width == 2 {
+            row[col - 1].reset(this.defFg, this.curBg)
+        }
+    }
+
+    func clearRow(r: int, fromCol: int, toCol: int) -> nil {
+        if r < 0 || r >= this.rows { return }
+        row = this.grid[r]
+        a = clamp(fromCol, 0, this.cols)
+        b = clamp(toCol, 0, this.cols)
+        if a > 0 && a < this.cols { this.clearWidePair(r, a) }
+        if b > 0 && b < this.cols { this.clearWidePair(r, b - 1) }
+        for col in range(a, b) {
+            row[col].reset(this.defFg, this.curBg)
+        }
+    }
+
+    func scrollRegionUp(top: int, bot: int) -> nil {
+        if this.rows <= 0 { return }
+        t = clamp(top, 0, this.rows - 1)
+        b = clamp(bot, t, this.rows - 1)
+        # Only push into scrollback on full-screen main-buffer scroll (never inside DECSTBM regions or alt screen)
+        if t == 0 && b == this.rows - 1 && !this.inAltScreen {
+            topRow = this.grid[0]
+            snap = List<TermCell>()
+            for col in range(len(topRow)) {
+                nc = TermCell(this.defFg, this.defBg)
+                nc.copyFrom(topRow[col])
+                snap.push(nc)
+            }
+            this.scrollback.push(snap)
+            if len(this.scrollback) > 400 {
+                this.scrollback.remove(0)
+            }
+            if this.scrollOffset > 0 {
+                this.scrollOffset += 1
+                if this.scrollOffset > len(this.scrollback) {
+                    this.scrollOffset = len(this.scrollback)
+                }
+            }
+        }
+        for r in range(t, b) {
+            this.grid[r] = this.grid[r + 1]
+        }
+        this.grid[b] = this.makeBlankRow(this.curBg)
+    }
+
+    func scrollRegionDown(top: int, bot: int) -> nil {
+        if this.rows <= 0 { return }
+        t = clamp(top, 0, this.rows - 1)
+        b = clamp(bot, t, this.rows - 1)
+        r = b
+        while r > t {
+            this.grid[r] = this.grid[r - 1]
+            r -= 1
+        }
+        this.grid[t] = this.makeBlankRow(this.curBg)
+    }
+
+    func scrollUp() -> nil {
+        this.scrollRegionUp(this.scrollTop, this.scrollBottom)
+    }
+
+    func scrollDown() -> nil {
+        this.scrollRegionDown(this.scrollTop, this.scrollBottom)
+    }
+
+    func newline() -> nil {
+        t = clamp(this.scrollTop, 0, this.rows - 1)
+        b = clamp(this.scrollBottom, t, this.rows - 1)
+        if this.curRow == b {
+            this.scrollRegionUp(t, b)
+        } else if this.curRow < this.rows - 1 {
+            this.curRow += 1
+        }
+    }
+
+    func enterAltScreen(saveCur: bool) -> nil {
+        if this.inAltScreen { return }
+        if saveCur {
+            this.savedMainCurCol = this.curCol
+            this.savedMainCurRow = this.curRow
+        }
+        this.savedMainGrid = this.grid
+        this.savedMainCols = this.cols
+        this.savedMainRows = this.rows
+        altGrid = List<List<TermCell>>()
+        for r in range(this.rows) {
+            altGrid.push(this.makeBlankRow(this.defBg))
+        }
+        this.grid = altGrid
+        this.inAltScreen = true
+        this.scrollOffset = 0
+        this.scrollTop = 0
+        this.scrollBottom = this.rows - 1
+        this.curCol = 0
+        this.curRow = 0
+        this.wrapPending = false
+    }
+
+    func leaveAltScreen(restoreCur: bool) -> nil {
+        if !this.inAltScreen { return }
+        curCols = this.cols
+        curRows = this.rows
+        if len(this.savedMainGrid) > 0 {
+            restored = List<List<TermCell>>()
+            for r in range(curRows) {
+                row = List<TermCell>()
+                for col in range(curCols) {
+                    cell = TermCell(this.defFg, this.defBg)
+                    if r < len(this.savedMainGrid) && col < len(this.savedMainGrid[r]) {
+                        cell.copyFrom(this.savedMainGrid[r][col])
+                    }
+                    row.push(cell)
+                }
+                restored.push(row)
+            }
+            this.grid = restored
+            this.savedMainGrid = List<List<TermCell>>()
+        }
+        this.inAltScreen = false
+        this.scrollTop = 0
+        this.scrollBottom = this.rows - 1
+        this.wrapPending = false
+        if restoreCur {
+            this.curCol = clamp(this.savedMainCurCol, 0, this.cols - 1)
+            this.curRow = clamp(this.savedMainCurRow, 0, this.rows - 1)
+        }
+    }
+
+    func drainReplies() -> str {
+        if this.pendingReplies.len() == 0 { return "" }
+        out = this.pendingReplies.str()
+        this.pendingReplies = StrBuf()
+        return out
+    }
+
+    func drainControlCmds() -> List<str> {
+        if len(this.pendingControlCmds) == 0 { return List<str>() }
+        out = List<str>()
+        for i in range(len(this.pendingControlCmds)) {
+            out.push(this.pendingControlCmds[i])
+        }
+        this.pendingControlCmds.clear()
+        return out
+    }
+
+    func hex4Chan(v: int) -> str {
+        d = "0123456789abcdef"
+        hi = (v >> 4) & 15
+        lo = v & 15
+        h1 = d.readN(hi, 1).toStr()
+        h2 = d.readN(lo, 1).toStr()
+        return h1 + h2 + h1 + h2
+    }
+
+    func formatOscRgb(rgb: int) -> str {
+        r = (rgb >> 16) & 255
+        g = (rgb >> 8) & 255
+        b = rgb & 255
+        return "rgb:" + this.hex4Chan(r) + "/" + this.hex4Chan(g) + "/" + this.hex4Chan(b)
+    }
+
+    func formatMouseReport(btn: int, col: int, row: int, isRelease: bool) -> str {
+        if this.mouseMode == 0 { return "" }
+        c1 = clamp(col, 0, this.cols - 1) + 1
+        r1 = clamp(row, 0, this.rows - 1) + 1
+        if this.mouseSgr {
+            suf = "M"
+            if isRelease { suf = "m" }
+            return "\x1b[<" + str(btn) + ";" + str(c1) + ";" + str(r1) + suf
+        }
+        # Legacy X10 encoding (coords up to 223)
+        cb = btn
+        if isRelease { cb = 3 }
+        if c1 > 223 { c1 = 223 }
+        if r1 > 223 { r1 = 223 }
+        return "\x1b[M" + chr(32 + cb) + chr(32 + c1) + chr(32 + r1)
+    }
+
+    func extractSelectionText(r0: int, c0: int, r1: int, c1: int) -> str {
+        sr0 = r0
+        sc0 = c0
+        sr1 = r1
+        sc1 = c1
+        if sr0 > sr1 || (sr0 == sr1 && sc0 > sc1) {
+            sr0 = r1
+            sc0 = c1
+            sr1 = r0
+            sc1 = c0
+        }
+        sr0 = clamp(sr0, 0, this.rows - 1)
+        sr1 = clamp(sr1, 0, this.rows - 1)
+        sb = StrBuf()
+        for r in range(sr0, sr1 + 1) {
+            row = this.visibleRow(r)
+            lo = 0
+            hi = len(row) - 1
+            if r == sr0 { lo = clamp(sc0, 0, len(row) - 1) }
+            if r == sr1 { hi = clamp(sc1, 0, len(row) - 1) }
+            lineBuf = StrBuf()
+            lastNonSpace = 0
+            for col in range(lo, hi + 1) {
+                cl = row[col]
+                if cl.width == 0 { continue }
+                u = cl.toUtf8()
+                lineBuf.append(u)
+                if cl.ch > 32 { lastNonSpace = lineBuf.len() }
+            }
+            ls = lineBuf.str()
+            if lastNonSpace < len(ls) { ls = ls.readN(0, lastNonSpace).toStr() }
+            if r > sr0 { sb.append("\n") }
+            sb.append(ls)
+        }
+        return sb.str()
+    }
+
+    func isSyncUpdating() -> bool {
+        if !this.syncUpdate { return false }
+        if time.nowMs() - this.syncUpdateSinceMs > 60 {
+            this.syncUpdate = false
+            return false
+        }
+        return true
+    }
+
+    func visibleRow(r: int) -> List<TermCell> {
+        sbCnt = len(this.scrollback)
+        if this.inAltScreen || this.scrollOffset <= 0 || sbCnt == 0 {
+            if r >= 0 && r < len(this.grid) { return this.grid[r] }
+            return this.makeBlankRow(this.defBg)
+        }
+        off = this.scrollOffset
+        if off > sbCnt { off = sbCnt }
+        vIdx = sbCnt - off + r
+        if vIdx < 0 { return this.makeBlankRow(this.defBg) }
+        if vIdx < sbCnt { return this.scrollback[vIdx] }
+        liveR = vIdx - sbCnt
+        if liveR >= 0 && liveR < len(this.grid) { return this.grid[liveR] }
+        return this.makeBlankRow(this.defBg)
+    }
+
+    func rowText(row: List<TermCell>) -> str {
+        last = len(row) - 1
+        while last >= 0 && (row[last].ch <= 32 && row[last].width != 0) {
+            last -= 1
+        }
+        if last < 0 { return "" }
+        sb = StrBuf()
+        for col in range(last + 1) {
+            cl = row[col]
+            if cl.width == 0 { continue }
+            sb.append(cl.toUtf8())
+        }
+        return sb.str()
+    }
+
+    func liveRowText(r: int) -> str {
+        if r < 0 || r >= len(this.grid) { return "" }
+        return this.rowText(this.grid[r])
+    }
+
+    func visibleRowText(r: int) -> str {
+        return this.rowText(this.visibleRow(r))
+    }
+
+    func putCodepoint(cp: int) -> nil {
+        if cp < 32 { return }
+        # Hangul NFD Jamo composition + zero-width combining marks
+        if isCombiningCp(cp) || (cp >= 0x1161 && cp <= 0x1175) || (cp >= 0x11A8 && cp <= 0x11C2) {
+            pr = this.curRow
+            pc = this.curCol - 1
+            if this.wrapPending { pc = this.cols - 1 }
+            if pr >= 0 && pr < this.rows && pc >= 0 && pc < this.cols {
+                target = this.grid[pr][pc]
+                if target.width == 0 && pc > 0 { target = this.grid[pr][pc - 1] }
+                if target.ch >= 0x1100 && target.ch <= 0x1112 && cp >= 0x1161 && cp <= 0x1175 {
+                    l = target.ch - 0x1100
+                    v = cp - 0x1161
+                    target.ch = 0xAC00 + (l * 21 + v) * 28
+                    return
+                }
+                if target.ch >= 0xAC00 && target.ch <= 0xD7A3 && ((target.ch - 0xAC00) % 28) == 0 && cp >= 0x11A8 && cp <= 0x11C2 {
+                    target.ch += (cp - 0x11A7)
+                    return
+                }
+                if isCombiningCp(cp) {
+                    if target.combLen == 0 {
+                        target.comb0 = cp
+                        target.combLen = 1
+                    } else if target.combLen == 1 {
+                        target.comb1 = cp
+                        target.combLen = 2
+                    }
+                    return
+                }
+            }
+            if isCombiningCp(cp) { return }
+        }
+        w = 1
+        if isWideCp(cp) { w = 2 }
+        if this.wrapPending || (w == 2 && this.curCol == this.cols - 1) {
+            if w == 2 && this.curCol == this.cols - 1 {
+                this.clearWidePair(this.curRow, this.curCol)
+                this.grid[this.curRow][this.curCol].reset(this.curFg, this.curBg)
+            }
+            this.curCol = 0
+            this.newline()
+            this.wrapPending = false
+        }
+        fg = this.curFg
+        bg = this.curBg
+        if this.curInv {
+            fg = this.curBg
+            bg = this.curFg
+        }
+        this.clearWidePair(this.curRow, this.curCol)
+        row = this.grid[this.curRow]
+        cl = row[this.curCol]
+        cl.ch = cp
+        cl.combLen = 0
+        cl.width = w
+        cl.fg = fg
+        cl.bg = bg
+        cl.bold = this.curBold
+        cl.linkUrl = this.curLinkUrl
+        this.lastCp = cp
+        if w == 2 && this.curCol + 1 < this.cols {
+            this.clearWidePair(this.curRow, this.curCol + 1)
+            sp = row[this.curCol + 1]
+            sp.ch = 0
+            sp.combLen = 0
+            sp.width = 0
+            sp.fg = fg
+            sp.bg = bg
+            sp.bold = this.curBold
+            sp.linkUrl = this.curLinkUrl
+        }
+        if this.curCol + w >= this.cols {
+            this.wrapPending = true
+        } else {
+            this.curCol += w
+        }
+    }
+
+    func applySgr(params: List<int>) -> nil {
+        if len(params) == 0 {
+            this.curFg = this.defFg
+            this.curBg = this.defBg
+            this.curBold = false
+            this.curInv = false
+            return
+        }
+        i = 0
+        while i < len(params) {
+            p = params[i]
+            if p == 0 {
+                this.curFg = this.defFg
+                this.curBg = this.defBg
+                this.curBold = false
+                this.curInv = false
+            } else if p == 1 { this.curBold = true }
+            else if p == 22 { this.curBold = false }
+            else if p == 7 { this.curInv = true }
+            else if p == 27 { this.curInv = false }
+            else if p >= 30 && p <= 37 { this.curFg = ansi256Color(p - 30) }
+            else if p == 39 { this.curFg = this.defFg }
+            else if p >= 40 && p <= 47 { this.curBg = ansi256Color(p - 40) }
+            else if p == 49 { this.curBg = this.defBg }
+            else if p >= 90 && p <= 97 { this.curFg = ansi256Color(8 + p - 90) }
+            else if p >= 100 && p <= 107 { this.curBg = ansi256Color(8 + p - 100) }
+            else if (p == 38 || p == 48) && i + 1 < len(params) {
+                isFg = p == 38
+                mode = params[i + 1]
+                if mode == 5 && i + 2 < len(params) {
+                    col = ansi256Color(params[i + 2])
+                    if isFg { this.curFg = col } else { this.curBg = col }
+                    i += 2
+                } else if mode == 2 && i + 4 < len(params) {
+                    r = clamp(params[i + 2], 0, 255)
+                    g = clamp(params[i + 3], 0, 255)
+                    b = clamp(params[i + 4], 0, 255)
+                    col = (r << 16) | (g << 8) | b
+                    if isFg { this.curFg = col } else { this.curBg = col }
+                    i += 4
+                }
+            }
+            i += 1
+        }
+    }
+
+    func handleCsiPrivate(prefix: int, finalByte: int, raw: str, params: List<int>) -> nil {
+        if prefix != 63 {
+            if prefix == 62 && finalByte == 99 {
+                this.pendingReplies.append("\x1b[>0;10;0c")
+            }
+            return
+        }
+        if finalByte == 117 && len(params) == 0 {
+            this.pendingReplies.append("\x1b[?0u")
+            return
+        }
+        if finalByte == 112 && raw.endsWith("$") && len(params) >= 1 {
+            qm = params[0]
+            st = 0
+            if qm == 25 { if this.showCursor { st = 1 } else { st = 2 } }
+            else if qm == 2004 { if this.bracketedPaste { st = 1 } else { st = 2 } }
+            else if qm == 2026 { if this.syncUpdate { st = 1 } else { st = 2 } }
+            else if qm == 1049 || qm == 1047 || qm == 47 { if this.inAltScreen { st = 1 } else { st = 2 } }
+            else if qm == 1000 || qm == 1002 || qm == 1003 { if this.mouseMode == qm { st = 1 } else { st = 2 } }
+            else if qm == 1006 { if this.mouseSgr { st = 1 } else { st = 2 } }
+            this.pendingReplies.append("\x1b[?" + str(qm) + ";" + str(st) + "$y")
+            return
+        }
+        if finalByte == 104 || finalByte == 108 {
+            en = finalByte == 104
+            for k in range(len(params)) {
+                m = params[k]
+                if m == 25 { this.showCursor = en }
+                else if m == 1000 || m == 1002 || m == 1003 {
+                    if en { this.mouseMode = m }
+                    else if this.mouseMode == m { this.mouseMode = 0 }
+                } else if m == 1006 { this.mouseSgr = en }
+                else if m == 2004 { this.bracketedPaste = en }
+                else if m == 2026 {
+                    this.syncUpdate = en
+                    if en { this.syncUpdateSinceMs = time.nowMs() }
+                } else if m == 1049 {
+                    if en { this.enterAltScreen(true) } else { this.leaveAltScreen(true) }
+                } else if m == 1047 || m == 47 {
+                    if en { this.enterAltScreen(false) } else { this.leaveAltScreen(false) }
+                }
+            }
+        }
+    }
+
+    func handleCsiCursor(finalByte: int, p0: int, p1: int, top: int, bot: int, params: List<int>) -> bool {
+        if finalByte == 114 {
+            rt = 0
+            rb = this.rows - 1
+            if len(params) >= 1 && params[0] > 0 { rt = clamp(params[0] - 1, 0, this.rows - 1) }
+            if len(params) >= 2 && params[1] > 0 { rb = clamp(params[1] - 1, 0, this.rows - 1) }
+            if rt < rb { this.scrollTop = rt; this.scrollBottom = rb }
+            else { this.scrollTop = 0; this.scrollBottom = this.rows - 1 }
+            this.curRow = 0; this.curCol = 0; this.wrapPending = false
+            return true
+        }
+        if finalByte == 72 || finalByte == 102 {
+            r = p0; c2 = p1
+            if r <= 0 { r = 1 }
+            if c2 <= 0 { c2 = 1 }
+            this.curRow = clamp(r - 1, 0, this.rows - 1)
+            this.curCol = clamp(c2 - 1, 0, this.cols - 1)
+            this.wrapPending = false
+            return true
+        }
+        if finalByte == 65 {
+            n = p0; if n <= 0 { n = 1 }
+            oldR = this.curRow
+            this.curRow = clamp(this.curRow - n, 0, this.rows - 1)
+            if oldR >= top && this.curRow < top { this.curRow = top }
+            this.wrapPending = false
+            return true
+        }
+        if finalByte == 66 || finalByte == 101 {
+            n = p0; if n <= 0 { n = 1 }
+            oldR = this.curRow
+            this.curRow = clamp(this.curRow + n, 0, this.rows - 1)
+            if oldR <= bot && this.curRow > bot { this.curRow = bot }
+            this.wrapPending = false
+            return true
+        }
+        if finalByte == 67 || finalByte == 97 {
+            n = p0; if n <= 0 { n = 1 }
+            this.curCol = clamp(this.curCol + n, 0, this.cols - 1)
+            this.wrapPending = false
+            return true
+        }
+        if finalByte == 68 {
+            n = p0; if n <= 0 { n = 1 }
+            this.curCol = clamp(this.curCol - n, 0, this.cols - 1)
+            this.wrapPending = false
+            return true
+        }
+        if finalByte == 69 || finalByte == 70 {
+            n = p0; if n <= 0 { n = 1 }
+            this.curCol = 0
+            if finalByte == 69 { this.curRow = clamp(this.curRow + n, 0, this.rows - 1) }
+            else { this.curRow = clamp(this.curRow - n, 0, this.rows - 1) }
+            this.wrapPending = false
+            return true
+        }
+        if finalByte == 71 || finalByte == 96 {
+            c2 = p0; if c2 <= 0 { c2 = 1 }
+            this.curCol = clamp(c2 - 1, 0, this.cols - 1)
+            this.wrapPending = false
+            return true
+        }
+        if finalByte == 100 {
+            r = p0; if r <= 0 { r = 1 }
+            this.curRow = clamp(r - 1, 0, this.rows - 1)
+            this.wrapPending = false
+            return true
+        }
+        if finalByte == 115 { this.savedCol = this.curCol; this.savedRow = this.curRow; return true }
+        if finalByte == 117 {
+            this.wrapPending = false
+            this.curCol = clamp(this.savedCol, 0, this.cols - 1)
+            this.curRow = clamp(this.savedRow, 0, this.rows - 1)
+            return true
+        }
+        return false
+    }
+
+    func handleCsiEdit(finalByte: int, p0: int, top: int, bot: int) -> bool {
+        if finalByte == 75 {
+            this.wrapPending = false
+            if p0 == 0 { this.clearRow(this.curRow, this.curCol, this.cols) }
+            else if p0 == 1 { this.clearRow(this.curRow, 0, this.curCol + 1) }
+            else if p0 == 2 { this.clearRow(this.curRow, 0, this.cols) }
+            return true
+        }
+        if finalByte == 74 {
+            this.wrapPending = false
+            if p0 == 0 {
+                this.clearRow(this.curRow, this.curCol, this.cols)
+                for rr in range(this.curRow + 1, this.rows) { this.clearRow(rr, 0, this.cols) }
+            } else if p0 == 1 {
+                for rr in range(this.curRow) { this.clearRow(rr, 0, this.cols) }
+                this.clearRow(this.curRow, 0, this.curCol + 1)
+            } else if p0 == 2 || p0 == 3 {
+                for rr in range(this.rows) { this.clearRow(rr, 0, this.cols) }
+                if p0 == 3 { this.scrollback.clear(); this.scrollOffset = 0 }
+            }
+            return true
+        }
+        if finalByte == 76 || finalByte == 77 {
+            this.wrapPending = false
+            if this.curRow >= top && this.curRow <= bot {
+                n = p0; if n <= 0 { n = 1 }
+                n = clamp(n, 1, bot - this.curRow + 1)
+                if finalByte == 76 {
+                    r = bot
+                    while r >= this.curRow + n { this.grid[r] = this.grid[r - n]; r -= 1 }
+                    for rr in range(this.curRow, this.curRow + n) { this.grid[rr] = this.makeBlankRow(this.curBg) }
+                } else {
+                    for rr in range(this.curRow, bot - n + 1) { this.grid[rr] = this.grid[rr + n] }
+                    for rr in range(bot - n + 1, bot + 1) { this.grid[rr] = this.makeBlankRow(this.curBg) }
+                }
+            }
+            return true
+        }
+        if finalByte == 83 || finalByte == 84 {
+            n = p0; if n <= 0 { n = 1 }
+            cnt = clamp(n, 1, bot - top + 1)
+            for k in range(cnt) {
+                if finalByte == 83 { this.scrollRegionUp(top, bot) } else { this.scrollRegionDown(top, bot) }
+            }
+            return true
+        }
+        if finalByte == 98 {
+            n = p0; if n <= 0 { n = 1 }
+            if n > this.cols { n = this.cols }
+            for k in range(n) { this.putCodepoint(this.lastCp) }
+            return true
+        }
+        if finalByte == 80 || finalByte == 64 {
+            this.wrapPending = false
+            n = p0; if n <= 0 { n = 1 }
+            this.clearWidePair(this.curRow, this.curCol)
+            row = this.grid[this.curRow]
+            if finalByte == 80 {
+                for col in range(this.curCol, this.cols) {
+                    if col + n < this.cols { row[col].copyFrom(row[col + n]) }
+                    else { row[col].reset(this.defFg, this.curBg) }
+                }
+            } else {
+                col = this.cols - 1
+                while col >= this.curCol {
+                    if col - n >= this.curCol { row[col].copyFrom(row[col - n]) }
+                    else { row[col].reset(this.defFg, this.curBg) }
+                    col -= 1
+                }
+            }
+            return true
+        }
+        if finalByte == 88 {
+            this.wrapPending = false
+            n = p0; if n <= 0 { n = 1 }
+            this.clearRow(this.curRow, this.curCol, this.curCol + n)
+            return true
+        }
+        return false
+    }
+
+    func handleCsi(finalByte: int) -> nil {
+        raw = this.csiBuf.str()
+        prefix = 0
+        start = 0
+        if len(raw) > 0 {
+            fb = raw.byteAt(0)
+            if fb == 63 || fb == 62 || fb == 60 || fb == 61 || fb == 33 {
+                prefix = fb
+                start = 1
+            }
+        }
+        params = List<int>()
+        hasColon = false
+        if start < len(raw) {
+            sp = raw.readN(start, len(raw) - start)
+            cur = 0
+            hasCur = false
+            for i in range(len(sp)) {
+                b = sp.byteAt(i)
+                if b >= 48 && b <= 57 { cur = cur * 10 + (b - 48); hasCur = true }
+                else if b == 59 || b == 58 {
+                    if b == 58 { hasColon = true }
+                    params.push(cur); cur = 0; hasCur = false
+                }
+            }
+            if hasCur || len(params) > 0 { params.push(cur) }
+        }
+        if prefix != 0 { this.handleCsiPrivate(prefix, finalByte, raw, params); return }
+        p0 = 0
+        if len(params) > 0 { p0 = params[0] }
+        p1 = 0
+        if len(params) > 1 { p1 = params[1] }
+        top = clamp(this.scrollTop, 0, this.rows - 1)
+        bot = clamp(this.scrollBottom, top, this.rows - 1)
+        if finalByte == 109 {
+            if hasColon && len(params) >= 6 && (params[0] == 38 || params[0] == 48) && params[1] == 2 {
+                this.applySgr([params[0], 2, params[3], params[4], params[5]])
+            } else {
+                this.applySgr(params)
+            }
+            return
+        }
+        if this.handleCsiCursor(finalByte, p0, p1, top, bot, params) { return }
+        if this.handleCsiEdit(finalByte, p0, top, bot) { return }
+        if finalByte == 110 {
+            if p0 == 5 { this.pendingReplies.append("\x1b[0n") }
+            else if p0 == 6 { this.pendingReplies.append("\x1b[" + str(this.curRow + 1) + ";" + str(this.curCol + 1) + "R") }
+        } else if finalByte == 99 && p0 == 0 {
+            this.pendingReplies.append("\x1b[?62;4c")
+        } else if finalByte == 116 && p0 == 18 {
+            this.pendingReplies.append("\x1b[8;" + str(this.rows) + ";" + str(this.cols) + "t")
+        }
+    }
+
+    func feed(data: str) -> nil {
+        n = len(data)
+        if n == 0 { return }
+        sp = data.readN(0, n)
+        for i in range(n) {
+            b = sp.byteAt(i)
+            if this.escState == 0 {
+                if b == 27 {
+                    this.escState = 1
+                } else if b == 13 {
+                    this.curCol = 0
+                    this.wrapPending = false
+                } else if b == 10 {
+                    this.wrapPending = false
+                    this.newline()
+                } else if b == 8 {
+                    if this.wrapPending { this.wrapPending = false }
+                    else if this.curCol > 0 { this.curCol -= 1 }
+                } else if b == 9 {
+                    this.wrapPending = false
+                    nxt = ((this.curCol / 8) + 1) * 8
+                    if nxt >= this.cols { nxt = this.cols - 1 }
+                    this.curCol = nxt
+                } else if b == 7 {
+                    pass
+                } else if b < 128 {
+                    this.utf8Rem = 0
+                    if b >= 32 { this.putCodepoint(b) }
+                } else if (b & 224) == 192 {
+                    this.utf8Cp = b & 31
+                    this.utf8Rem = 1
+                } else if (b & 240) == 224 {
+                    this.utf8Cp = b & 15
+                    this.utf8Rem = 2
+                } else if (b & 248) == 240 {
+                    this.utf8Cp = b & 7
+                    this.utf8Rem = 3
+                } else if (b & 192) == 128 && this.utf8Rem > 0 {
+                    this.utf8Cp = (this.utf8Cp << 6) | (b & 63)
+                    this.utf8Rem -= 1
+                    if this.utf8Rem == 0 { this.putCodepoint(this.utf8Cp) }
+                }
+            } else if this.escState == 1 {
+                if b == 91 {
+                    this.escState = 2
+                    this.csiBuf = StrBuf()
+                } else if b == 93 {
+                    this.escState = 3
+                    this.oscBuf = StrBuf()
+                } else if b == 40 || b == 41 || b == 42 || b == 43 {
+                    this.escState = 5
+                } else if b == 80 || b == 95 || b == 94 || b == 88 {
+                    # DCS (ESC P), APC (ESC _), PM (ESC ^), SOS (ESC X) -> skip until BEL or ST
+                    this.escState = 6
+                } else if b == 68 {
+                    # ESC D (IND)
+                    this.wrapPending = false
+                    this.newline()
+                    this.escState = 0
+                } else if b == 69 {
+                    # ESC E (NEL)
+                    this.wrapPending = false
+                    this.curCol = 0
+                    this.newline()
+                    this.escState = 0
+                } else if b == 77 {
+                    # ESC M (RI: Reverse Index respecting DECSTBM scroll region)
+                    this.wrapPending = false
+                    t = clamp(this.scrollTop, 0, this.rows - 1)
+                    bt = clamp(this.scrollBottom, t, this.rows - 1)
+                    if this.curRow == t { this.scrollRegionDown(t, bt) }
+                    else if this.curRow > 0 { this.curRow -= 1 }
+                    this.escState = 0
+                } else if b == 55 {
+                    this.savedCol = this.curCol
+                    this.savedRow = this.curRow
+                    this.escState = 0
+                } else if b == 56 {
+                    this.wrapPending = false
+                    this.curCol = clamp(this.savedCol, 0, this.cols - 1)
+                    this.curRow = clamp(this.savedRow, 0, this.rows - 1)
+                    this.escState = 0
+                } else {
+                    this.escState = 0
+                }
+            } else if this.escState == 2 {
+                if b >= 64 && b <= 126 {
+                    this.handleCsi(b)
+                    this.escState = 0
+                } else if this.csiBuf.len() < 60 {
+                    this.csiBuf.appendByte(byte(b))
+                }
+            } else if this.escState == 3 {
+                if b == 7 {
+                    this.finishOsc()
+                    this.escState = 0
+                } else if b == 27 {
+                    this.escState = 4
+                } else if this.oscBuf.len() < 2048 {
+                    this.oscBuf.appendByte(byte(b))
+                }
+            } else if this.escState == 4 {
+                this.finishOsc()
+                this.escState = 0
+            } else if this.escState == 5 {
+                this.escState = 0
+            } else if this.escState == 6 {
+                if b == 7 { this.escState = 0 }
+                else if b == 27 { this.escState = 7 }
+            } else if this.escState == 7 {
+                if b == 92 { this.escState = 0 }
+                else if b != 27 { this.escState = 6 }
+            }
+        }
+        this.gen += 1
+    }
+
+    func finishOsc() -> nil {
+        s = this.oscBuf.str()
+        if s.startsWith("0;") || s.startsWith("2;") {
+            this.title = s.readN(2, len(s) - 2).toStr()
+        } else if s == "10;?" {
+            # OSC 10 foreground color query -> reply immediately so TUIs (agy, etc.) never stall on timeout
+            this.pendingReplies.append("\x1b]10;" + this.formatOscRgb(this.defFg) + "\x1b\\")
+        } else if s == "11;?" {
+            # OSC 11 background color query -> reply immediately so TUIs detect dark/light theme instantly
+            this.pendingReplies.append("\x1b]11;" + this.formatOscRgb(this.defBg) + "\x1b\\")
+        } else if s.startsWith("10;") {
+            cval = s.readN(3, len(s) - 3).toStr().trim()
+            if cval != "" && cval != "?" { this.pendingControlCmds.push("color;fg;" + cval) }
+        } else if s.startsWith("11;") {
+            cval = s.readN(3, len(s) - 3).toStr().trim()
+            if cval != "" && cval != "?" { this.pendingControlCmds.push("color;bg;" + cval) }
+        } else if s.startsWith("50;") {
+            fval = s.readN(3, len(s) - 3).toStr().trim()
+            if fval != "" { this.pendingControlCmds.push("font;family;" + fval) }
+        } else if s.startsWith("7773;upterm;") {
+            cmd = s.readN(12, len(s) - 12).toStr().trim()
+            if cmd != "" { this.pendingControlCmds.push(cmd) }
+        } else if s.startsWith("7773;") {
+            cmd = s.readN(5, len(s) - 5).toStr().trim()
+            if cmd != "" { this.pendingControlCmds.push(cmd) }
+        } else if s.startsWith("8;") {
+            # OSC 8;<params>;<uri> hyperlinks
+            rest8 = s.readN(2, len(s) - 2).toStr()
+            sep2 = rest8.indexOf(";")
+            if sep2 >= 0 {
+                uri = rest8.readN(sep2 + 1, len(rest8) - (sep2 + 1)).toStr().trim()
+                this.curLinkUrl = uri
+            } else {
+                this.curLinkUrl = ""
+            }
+        } else if s.startsWith("7;") {
+            p = s.readN(2, len(s) - 2).toStr()
+            if p.startsWith("file://") {
+                rest = p.readN(7, len(p) - 7).toStr()
+                sl = rest.indexOf("/")
+                if sl >= 0 { p = rest.readN(sl, len(rest) - sl).toStr() }
+            }
+            if p != "" { this.cwd = p.replace("%20", " ") }
+        }
+    }
+}
+

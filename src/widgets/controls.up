@@ -1,0 +1,912 @@
+# upkit/src/widgets/controls.up - Interactive desktop widgets: TreeView, SplitPane, ContextMenu, ModalDialog,
+# ComboBox/Autocomplete, Slider/Toggle/Checkbox/Radio, Tooltip, and Drag & Drop (file drop + tab/panel reorder)
+
+import NodeKind, UiNode from core.node
+import Rect, SplitAxis from core.layout
+import UiEvent from core.events
+import fuzzyScore, uiRow, uiColumn, uiText, uiIcon, uiButton, uiBadge, uiKbd from widgets.widgets
+
+# --- 1. TreeView (Expand/Collapse + Full Keyboard Navigation) ---
+
+class TreeItem {
+    id: str
+    label: str
+    icon: str
+    parentId: str
+    expanded: bool
+    hasChildren: bool
+    disabled: bool
+
+    func init(id: str, label: str, icon: str, parentId: str, hasChildren: bool) {
+        this.id = id
+        this.label = label
+        this.icon = icon
+        this.parentId = parentId
+        this.expanded = false
+        this.hasChildren = hasChildren
+        this.disabled = false
+    }
+}
+
+class VisibleTreeRow {
+    id: str
+    depth: int
+    itemIdx: int
+
+    func init(id: str, depth: int, itemIdx: int) {
+        this.id = id
+        this.depth = depth
+        this.itemIdx = itemIdx
+    }
+}
+
+class TreeViewModel {
+    items: List<TreeItem>
+    selectedId: str
+    focusedId: str
+
+    func init() {
+        this.items = List<TreeItem>()
+        this.selectedId = ""
+        this.focusedId = ""
+    }
+
+    func addItem(item: TreeItem) -> nil {
+        this.items.push(item)
+        if this.focusedId == "" && !item.disabled {
+            this.focusedId = item.id
+            this.selectedId = item.id
+        }
+    }
+
+    func findIndex(id: str) -> int {
+        for i in range(len(this.items)) {
+            if this.items[i].id == id { return i }
+        }
+        return -1
+    }
+
+    func setExpanded(id: str, exp: bool) -> bool {
+        idx = this.findIndex(id)
+        if idx < 0 { return false }
+        if !this.items[idx].hasChildren { return false }
+        this.items[idx].expanded = exp
+        return true
+    }
+
+    func toggleExpanded(id: str) -> bool {
+        idx = this.findIndex(id)
+        if idx < 0 || !this.items[idx].hasChildren { return false }
+        this.items[idx].expanded = !this.items[idx].expanded
+        return true
+    }
+
+    func collectChildrenInto(parentId: str, depth: int, out: List<VisibleTreeRow>) -> nil {
+        for i in range(len(this.items)) {
+            it = this.items[i]
+            if it.parentId == parentId {
+                out.push(VisibleTreeRow(it.id, depth, i))
+                if it.hasChildren && it.expanded {
+                    this.collectChildrenInto(it.id, depth + 1, out)
+                }
+            }
+        }
+    }
+
+    func visibleRows() -> List<VisibleTreeRow> {
+        out = List<VisibleTreeRow>()
+        this.collectChildrenInto("", 0, out)
+        return out
+    }
+
+    func handleKey(ev: UiEvent) -> str {
+        rows = this.visibleRows()
+        n = len(rows)
+        if n == 0 { return "" }
+        curPos = 0
+        for i in range(n) {
+            if rows[i].id == this.focusedId {
+                curPos = i
+                break
+            }
+        }
+        k = ev.key.trim().toLower()
+        if k == "arrowdown" {
+            nxt = min(n - 1, curPos + 1)
+            this.focusedId = rows[nxt].id
+            this.selectedId = this.focusedId
+            return "focus:" + this.focusedId
+        }
+        if k == "arrowup" {
+            prv = max(0, curPos - 1)
+            this.focusedId = rows[prv].id
+            this.selectedId = this.focusedId
+            return "focus:" + this.focusedId
+        }
+        if k == "home" {
+            this.focusedId = rows[0].id
+            this.selectedId = this.focusedId
+            return "focus:" + this.focusedId
+        }
+        if k == "end" {
+            this.focusedId = rows[n - 1].id
+            this.selectedId = this.focusedId
+            return "focus:" + this.focusedId
+        }
+        curIt = this.items[rows[curPos].itemIdx]
+        if k == "arrowright" {
+            if curIt.hasChildren && !curIt.expanded {
+                curIt.expanded = true
+                return "expand:" + curIt.id
+            }
+            if curIt.hasChildren && curIt.expanded && curPos + 1 < n && rows[curPos + 1].depth > rows[curPos].depth {
+                this.focusedId = rows[curPos + 1].id
+                this.selectedId = this.focusedId
+                return "focus:" + this.focusedId
+            }
+            return ""
+        }
+        if k == "arrowleft" {
+            if curIt.hasChildren && curIt.expanded {
+                curIt.expanded = false
+                return "collapse:" + curIt.id
+            }
+            if curIt.parentId != "" {
+                this.focusedId = curIt.parentId
+                this.selectedId = this.focusedId
+                return "focus:" + this.focusedId
+            }
+            return ""
+        }
+        if k == "enter" || k == " " {
+            this.selectedId = curIt.id
+            if curIt.hasChildren { curIt.expanded = !curIt.expanded }
+            return "activate:" + curIt.id
+        }
+        return ""
+    }
+
+    func toNode(id: str, selectAction: str) -> UiNode {
+        tree = UiNode(id, NodeKind.Tree)
+        tree.setAria("role", "tree")
+        rows = this.visibleRows()
+        for i in range(len(rows)) {
+            vr = rows[i]
+            it = this.items[vr.itemIdx]
+            row = uiRow(id + "-item-" + it.id, 6)
+            row.setAria("role", "treeitem")
+            row.setAria("aria-level", str(vr.depth + 1))
+            if it.id == this.selectedId { row.setAria("aria-selected", "true") }
+            else { row.setAria("aria-selected", "false") }
+            if it.hasChildren {
+                if it.expanded { row.setAria("aria-expanded", "true") }
+                else { row.setAria("aria-expanded", "false") }
+            }
+            row.onEvent("click", selectAction + ":" + it.id)
+            if it.icon != "" { row.addChild(uiIcon(id + "-ic-" + it.id, it.icon, 14)) }
+            row.addChild(uiText(id + "-lbl-" + it.id, it.label, "primary"))
+            tree.addChild(row)
+        }
+        return tree
+    }
+}
+
+# --- 2. SplitPane (Interactive Drag Resize + Clamping) ---
+
+class SplitPaneModel {
+    id: str
+    axis: str
+    ratio: float
+    defaultRatio: float
+    minRatio: float
+    maxRatio: float
+    minPanePx: float
+    sashPx: float
+    dragging: bool
+    dragStartRatio: float
+
+    func init(id: str, axis: str, initialRatio: float, minPanePx: float, sashPx: float) {
+        this.id = id
+        this.axis = axis
+        this.minRatio = 0.1
+        this.maxRatio = 0.9
+        this.defaultRatio = clamp(initialRatio, 0.1, 0.9)
+        this.ratio = this.defaultRatio
+        this.minPanePx = max(24.0, minPanePx)
+        this.sashPx = max(2.0, sashPx)
+        this.dragging = false
+        this.dragStartRatio = this.ratio
+    }
+
+    func computeBounds(bounds: Rect) -> List<Rect> {
+        isH = this.axis == SplitAxis.Horizontal
+        total = bounds.height
+        if isH { total = bounds.width }
+        usable = max(0.0, total - this.sashPx)
+        minPx = min(this.minPanePx, usable * 0.5)
+        maxPx = max(usable * 0.5, usable - this.minPanePx)
+        firstPx = clamp(usable * clamp(this.ratio, this.minRatio, this.maxRatio), minPx, maxPx)
+        secondPx = max(0.0, usable - firstPx)
+        if isH {
+            r1 = Rect(bounds.x, bounds.y, firstPx, bounds.height)
+            sash = Rect(bounds.x + firstPx, bounds.y, this.sashPx, bounds.height)
+            r2 = Rect(bounds.x + firstPx + this.sashPx, bounds.y, secondPx, bounds.height)
+            return [r1, sash, r2]
+        }
+        r1 = Rect(bounds.x, bounds.y, bounds.width, firstPx)
+        sash = Rect(bounds.x, bounds.y + firstPx, bounds.width, this.sashPx)
+        r2 = Rect(bounds.x, bounds.y + firstPx + this.sashPx, bounds.width, secondPx)
+        return [r1, sash, r2]
+    }
+
+    func hitSash(bounds: Rect, px: float, py: float, hitSlop: float) -> bool {
+        parts = this.computeBounds(bounds)
+        s = parts[1]
+        slop = max(0.0, hitSlop)
+        return px >= s.x - slop && px <= s.right() + slop && py >= s.y - slop && py <= s.bottom() + slop
+    }
+
+    func startDrag(bounds: Rect, px: float, py: float, hitSlop: float) -> bool {
+        if !this.hitSash(bounds, px, py, hitSlop) { return false }
+        this.dragging = true
+        this.dragStartRatio = this.ratio
+        return true
+    }
+
+    func dragTo(bounds: Rect, px: float, py: float) -> float {
+        if !this.dragging { return this.ratio }
+        isH = this.axis == SplitAxis.Horizontal
+        total = bounds.height
+        offset = py - bounds.y
+        if isH {
+            total = bounds.width
+            offset = px - bounds.x
+        }
+        usable = max(1.0, total - this.sashPx)
+        minR = max(this.minRatio, min(0.45, this.minPanePx / usable))
+        maxR = min(this.maxRatio, max(0.55, 1.0 - (this.minPanePx / usable)))
+        raw = offset / usable
+        this.ratio = clamp(raw, minR, maxR)
+        return this.ratio
+    }
+
+    func endDrag() -> nil { this.dragging = false }
+
+    func cancelDrag() -> nil {
+        if this.dragging {
+            this.ratio = this.dragStartRatio
+            this.dragging = false
+        }
+    }
+
+    func resetRatio() -> float {
+        this.ratio = this.defaultRatio
+        return this.ratio
+    }
+}
+
+# --- 3. ContextMenu ---
+
+class MenuItem {
+    id: str
+    label: str
+    shortcut: str
+    icon: str
+    disabled: bool
+    separator: bool
+
+    func init(id: str, label: str, shortcut: str, icon: str, disabled: bool, separator: bool) {
+        this.id = id
+        this.label = label
+        this.shortcut = shortcut
+        this.icon = icon
+        this.disabled = disabled
+        this.separator = separator
+    }
+}
+
+class ContextMenuModel {
+    open: bool
+    x: float
+    y: float
+    width: float
+    itemHeight: float
+    items: List<MenuItem>
+    activeIdx: int
+
+    func init() {
+        this.open = false
+        this.x = 0.0
+        this.y = 0.0
+        this.width = 216.0
+        this.itemHeight = 30.0
+        this.items = List<MenuItem>()
+        this.activeIdx = -1
+    }
+
+    func isSelectable(idx: int) -> bool {
+        if idx < 0 || idx >= len(this.items) { return false }
+        it = this.items[idx]
+        return !it.disabled && !it.separator
+    }
+
+    func menuHeight() -> float {
+        h = 8.0
+        for i in range(len(this.items)) {
+            if this.items[i].separator { h += 9.0 } else { h += this.itemHeight }
+        }
+        return h
+    }
+
+    func openAt(px: float, py: float, viewportW: float, viewportH: float, items: List<MenuItem>) -> nil {
+        this.items = items
+        this.open = true
+        mh = this.menuHeight()
+        this.x = clamp(px, 4.0, max(4.0, viewportW - this.width - 4.0))
+        this.y = clamp(py, 4.0, max(4.0, viewportH - mh - 4.0))
+        this.activeIdx = -1
+        for i in range(len(this.items)) {
+            if this.isSelectable(i) {
+                this.activeIdx = i
+                break
+            }
+        }
+    }
+
+    func close() -> nil {
+        this.open = false
+        this.activeIdx = -1
+    }
+
+    func stepActive(delta: int) -> int {
+        n = len(this.items)
+        if !this.open || n == 0 { return -1 }
+        cur = this.activeIdx
+        if cur < 0 {
+            if delta > 0 { cur = -1 } else { cur = n }
+        }
+        for tries in range(n) {
+            cur = ((cur + delta) % n + n) % n
+            if this.isSelectable(cur) {
+                this.activeIdx = cur
+                return cur
+            }
+        }
+        return this.activeIdx
+    }
+
+    func handleKey(ev: UiEvent) -> str {
+        if !this.open { return "" }
+        k = ev.key.trim().toLower()
+        if k == "escape" { this.close(); return "dismiss" }
+        if k == "arrowdown" { _ = this.stepActive(1); return "nav" }
+        if k == "arrowup" { _ = this.stepActive(-1); return "nav" }
+        if k == "enter" || k == " " {
+            if this.isSelectable(this.activeIdx) {
+                chosen = this.items[this.activeIdx].id
+                this.close()
+                return "select:" + chosen
+            }
+        }
+        return ""
+    }
+
+    func toNode(id: str, actionPrefix: str) -> UiNode {
+        m = UiNode(id, NodeKind.Menu)
+        m.setAria("role", "menu")
+        if this.open { m.setProp("open", "true") } else { m.setProp("open", "false") }
+        m.setProp("x", formatFloat(this.x, 1))
+        m.setProp("y", formatFloat(this.y, 1))
+        for i in range(len(this.items)) {
+            it = this.items[i]
+            if it.separator {
+                sep = UiNode(id + "-sep-" + str(i), NodeKind.Divider)
+                sep.setAria("role", "separator")
+                m.addChild(sep)
+                continue
+            }
+            row = uiRow(id + "-mi-" + it.id, 8)
+            row.setAria("role", "menuitem")
+            if it.disabled { row.setAria("aria-disabled", "true") }
+            if i == this.activeIdx { row.setProp("active", "true") }
+            row.onEvent("click", actionPrefix + ":" + it.id)
+            if it.icon != "" { row.addChild(uiIcon(id + "-ic-" + it.id, it.icon, 14)) }
+            row.addChild(uiText(id + "-lbl-" + it.id, it.label, "primary"))
+            if it.shortcut != "" { row.addChild(uiKbd(id + "-k-" + it.id, it.shortcut)) }
+            m.addChild(row)
+        }
+        return m
+    }
+}
+
+# --- 4. ModalDialog ---
+
+class ModalDialogModel {
+    id: str
+    title: str
+    body: str
+    open: bool
+    dismissOnBackdrop: bool
+    dismissOnEscape: bool
+    confirmLabel: str
+    cancelLabel: str
+    focusedBtn: int
+
+    func init(id: str, title: str, body: str) {
+        this.id = id
+        this.title = title
+        this.body = body
+        this.open = false
+        this.dismissOnBackdrop = true
+        this.dismissOnEscape = true
+        this.confirmLabel = "Confirm"
+        this.cancelLabel = "Cancel"
+        this.focusedBtn = 0
+    }
+
+    func show() -> nil {
+        this.open = true
+        this.focusedBtn = 0
+    }
+
+    func close() -> nil {
+        this.open = false
+    }
+
+    func handleBackdropClick() -> str {
+        if this.open && this.dismissOnBackdrop {
+            this.close()
+            return "dismiss"
+        }
+        return ""
+    }
+
+    func handleKey(ev: UiEvent) -> str {
+        if !this.open { return "" }
+        k = ev.key.trim().toLower()
+        if k == "escape" && this.dismissOnEscape {
+            this.close()
+            return "dismiss"
+        }
+        if k == "tab" || k == "arrowleft" || k == "arrowright" {
+            this.focusedBtn = 1 - this.focusedBtn
+            return "focus"
+        }
+        if k == "enter" {
+            this.close()
+            if this.focusedBtn == 0 { return "confirm" }
+            return "cancel"
+        }
+        return ""
+    }
+
+    func toNode() -> UiNode {
+        m = UiNode(this.id, NodeKind.Modal)
+        if this.open { m.setProp("open", "true") } else { m.setProp("open", "false") }
+        m.setProp("title", this.title)
+        m.setAria("role", "dialog")
+        m.setAria("aria-modal", "true")
+        m.setAria("aria-label", this.title)
+        col = uiColumn(this.id + "-body", 12)
+        col.addChild(uiText(this.id + "-msg", this.body, "secondary"))
+        btns = uiRow(this.id + "-btns", 8)
+        btns.addChild(uiButton(this.id + "-ok", this.confirmLabel, "primary", this.id + ":confirm"))
+        btns.addChild(uiButton(this.id + "-cancel", this.cancelLabel, "ghost", this.id + ":cancel"))
+        col.addChild(btns)
+        m.addChild(col)
+        return m
+    }
+}
+
+# --- 5. ComboBox / Autocomplete ---
+
+class ComboBoxModel {
+    id: str
+    options: List<str>
+    query: str
+    selected: str
+    open: bool
+    activeIdx: int
+    allowCustom: bool
+
+    func init(id: str, options: List<str>) {
+        this.id = id
+        this.options = options.clone()
+        this.query = ""
+        this.selected = ""
+        this.open = false
+        this.activeIdx = 0
+        this.allowCustom = false
+    }
+
+    func filteredOptions() -> List<str> {
+        out = List<str>()
+        for i in range(len(this.options)) {
+            if fuzzyScore(this.query, this.options[i]) > 0 {
+                out.push(this.options[i])
+            }
+        }
+        return out
+    }
+
+    func setQuery(q: str) -> List<str> {
+        this.query = q
+        this.open = true
+        filt = this.filteredOptions()
+        if len(filt) == 0 { this.activeIdx = -1 }
+        else { this.activeIdx = clamp(this.activeIdx, 0, len(filt) - 1) }
+        return filt
+    }
+
+    func handleKey(ev: UiEvent) -> str {
+        filt = this.filteredOptions()
+        n = len(filt)
+        k = ev.key.trim().toLower()
+        if k == "arrowdown" {
+            this.open = true
+            if n > 0 { this.activeIdx = (max(-1, this.activeIdx) + 1) % n }
+            return "nav"
+        }
+        if k == "arrowup" {
+            this.open = true
+            if n > 0 { this.activeIdx = (max(0, this.activeIdx) - 1 + n) % n }
+            return "nav"
+        }
+        if k == "escape" {
+            this.open = false
+            return "dismiss"
+        }
+        if k == "enter" {
+            if this.open && this.activeIdx >= 0 && this.activeIdx < n {
+                this.selected = filt[this.activeIdx]
+                this.query = this.selected
+                this.open = false
+                return "select:" + this.selected
+            }
+            if this.allowCustom && this.query.trim() != "" {
+                this.selected = this.query.trim()
+                this.open = false
+                return "select:" + this.selected
+            }
+        }
+        return ""
+    }
+
+    func toNode(actionId: str) -> UiNode {
+        n = UiNode(this.id, NodeKind.Select)
+        n.setProp("value", this.selected)
+        n.setProp("query", this.query)
+        if this.open { n.setProp("open", "true") } else { n.setProp("open", "false") }
+        n.setProp("options", this.filteredOptions().join("|"))
+        n.setAria("role", "combobox")
+        if this.open { n.setAria("aria-expanded", "true") } else { n.setAria("aria-expanded", "false") }
+        n.onEvent("change", actionId)
+        return n
+    }
+}
+
+# --- 6. Slider / Toggle / Checkbox / RadioGroup ---
+
+class SliderModel {
+    id: str
+    minVal: float
+    maxVal: float
+    step: float
+    value: float
+
+    func init(id: str, minVal: float, maxVal: float, step: float, initial: float) {
+        this.id = id
+        this.minVal = minVal
+        this.maxVal = max(minVal + 0.001, maxVal)
+        this.step = max(0.001, step)
+        this.value = clamp(initial, this.minVal, this.maxVal)
+    }
+
+    func setValue(v: float) -> float {
+        clamped = clamp(v, this.minVal, this.maxVal)
+        steps = floor(((clamped - this.minVal) / this.step) + 0.5)
+        this.value = clamp(this.minVal + steps * this.step, this.minVal, this.maxVal)
+        return this.value
+    }
+
+    func setFromTrackRatio(ratio: float) -> float {
+        r = clamp(ratio, 0.0, 1.0)
+        return this.setValue(this.minVal + r * (this.maxVal - this.minVal))
+    }
+
+    func handleKey(ev: UiEvent) -> float {
+        k = ev.key.trim().toLower()
+        if k == "arrowright" || k == "arrowup" { return this.setValue(this.value + this.step) }
+        if k == "arrowleft" || k == "arrowdown" { return this.setValue(this.value - this.step) }
+        if k == "home" { return this.setValue(this.minVal) }
+        if k == "end" { return this.setValue(this.maxVal) }
+        if k == "pageup" { return this.setValue(this.value + this.step * 10.0) }
+        if k == "pagedown" { return this.setValue(this.value - this.step * 10.0) }
+        return this.value
+    }
+}
+
+class ToggleModel {
+    id: str
+    label: str
+    checked: bool
+    disabled: bool
+
+    func init(id: str, label: str, checked: bool) {
+        this.id = id
+        this.label = label
+        this.checked = checked
+        this.disabled = false
+    }
+
+    func toggle() -> bool {
+        if this.disabled { return this.checked }
+        this.checked = !this.checked
+        return this.checked
+    }
+}
+
+class CheckboxModel {
+    id: str
+    label: str
+    checked: bool
+    indeterminate: bool
+    disabled: bool
+
+    func init(id: str, label: str, checked: bool) {
+        this.id = id
+        this.label = label
+        this.checked = checked
+        this.indeterminate = false
+        this.disabled = false
+    }
+
+    func toggle() -> bool {
+        if this.disabled { return this.checked }
+        this.indeterminate = false
+        this.checked = !this.checked
+        return this.checked
+    }
+}
+
+class RadioGroupModel {
+    id: str
+    options: List<str>
+    labels: List<str>
+    selectedIdx: int
+
+    func init(id: str, options: List<str>, labels: List<str>, initialIdx: int) {
+        this.id = id
+        this.options = options.clone()
+        this.labels = labels.clone()
+        this.selectedIdx = clamp(initialIdx, 0, max(0, len(options) - 1))
+    }
+
+    func selectedValue() -> str {
+        if this.selectedIdx < 0 || this.selectedIdx >= len(this.options) { return "" }
+        return this.options[this.selectedIdx]
+    }
+
+    func handleKey(ev: UiEvent) -> str {
+        n = len(this.options)
+        if n == 0 { return "" }
+        k = ev.key.trim().toLower()
+        if k == "arrowdown" || k == "arrowright" {
+            this.selectedIdx = (this.selectedIdx + 1) % n
+            return this.selectedValue()
+        }
+        if k == "arrowup" || k == "arrowleft" {
+            this.selectedIdx = (this.selectedIdx - 1 + n) % n
+            return this.selectedValue()
+        }
+        return this.selectedValue()
+    }
+
+    func toNode(actionId: str) -> UiNode {
+        grp = uiColumn(this.id, 6)
+        grp.setAria("role", "radiogroup")
+        for i in range(len(this.options)) {
+            optId = this.options[i]
+            lbl = optId
+            if i < len(this.labels) { lbl = this.labels[i] }
+            r = uiRow(this.id + "-rad-" + optId, 6)
+            r.setAria("role", "radio")
+            if i == this.selectedIdx { r.setAria("aria-checked", "true") }
+            else { r.setAria("aria-checked", "false") }
+            r.onEvent("click", actionId + ":" + optId)
+            r.addChild(uiText(this.id + "-lbl-" + optId, lbl, "primary"))
+            grp.addChild(r)
+        }
+        return grp
+    }
+}
+
+# --- 7. Tooltip ---
+
+class TooltipModel {
+    visible: bool
+    hovering: bool
+    targetId: str
+    text: str
+    delayMs: int
+    elapsedMs: int
+    x: float
+    y: float
+    width: float
+    height: float
+
+    func init(delayMs: int) {
+        this.visible = false
+        this.hovering = false
+        this.targetId = ""
+        this.text = ""
+        this.delayMs = max(0, delayMs)
+        this.elapsedMs = 0
+        this.x = 0.0
+        this.y = 0.0
+        this.width = 180.0
+        this.height = 28.0
+    }
+
+    func beginHover(targetId: str, text: str, anchor: Rect, viewportW: float, viewportH: float) -> nil {
+        this.hovering = true
+        this.targetId = targetId
+        this.text = text
+        this.elapsedMs = 0
+        this.visible = (this.delayMs == 0)
+        estW = clamp(float(len(text)) * 7.5 + 16.0, 64.0, 320.0)
+        this.width = estW
+        this.x = clamp(anchor.x + (anchor.width - estW) / 2.0, 4.0, max(4.0, viewportW - estW - 4.0))
+        belowY = anchor.bottom() + 6.0
+        if belowY + this.height <= viewportH - 4.0 {
+            this.y = belowY
+        } else {
+            this.y = max(4.0, anchor.y - this.height - 6.0)
+        }
+    }
+
+    func tick(dtMs: int) -> bool {
+        if !this.hovering { return false }
+        this.elapsedMs += max(0, dtMs)
+        if this.elapsedMs >= this.delayMs {
+            this.visible = true
+        }
+        return this.visible
+    }
+
+    func dismiss() -> nil {
+        this.hovering = false
+        this.visible = false
+        this.elapsedMs = 0
+    }
+
+    func toNode(id: str) -> UiNode {
+        n = UiNode(id, NodeKind.Popover)
+        n.setAria("role", "tooltip")
+        if this.visible { n.setProp("visible", "true") } else { n.setProp("visible", "false") }
+        n.setText(this.text)
+        n.setProp("x", formatFloat(this.x, 1))
+        n.setProp("y", formatFloat(this.y, 1))
+        return n
+    }
+}
+
+# --- 8. Drag & Drop Controller (External File Drop + Tab/Panel Reordering) ---
+
+class DragDropController {
+    kind: str
+    active: bool
+    sourceIdx: int
+    targetIdx: int
+    startX: float
+    startY: float
+    curX: float
+    curY: float
+    thresholdPx: float
+    droppedFiles: List<str>
+    acceptedExts: List<str>
+
+    func init() {
+        this.kind = ""
+        this.active = false
+        this.sourceIdx = -1
+        this.targetIdx = -1
+        this.startX = 0.0
+        this.startY = 0.0
+        this.curX = 0.0
+        this.curY = 0.0
+        this.thresholdPx = 6.0
+        this.droppedFiles = List<str>()
+        this.acceptedExts = List<str>()
+    }
+
+    func beginReorder(kind: str, sourceIdx: int, px: float, py: float) -> nil {
+        this.kind = kind
+        this.active = false
+        this.sourceIdx = sourceIdx
+        this.targetIdx = sourceIdx
+        this.startX = px
+        this.startY = py
+        this.curX = px
+        this.curY = py
+    }
+
+    func updateReorder(px: float, py: float, itemCount: int, startCoord: float, stride: float, horizontal: bool) -> int {
+        this.curX = px
+        this.curY = py
+        dx = abs(px - this.startX)
+        dy = abs(py - this.startY)
+        if !this.active && (dx >= this.thresholdPx || dy >= this.thresholdPx) {
+            this.active = true
+        }
+        if !this.active || itemCount <= 0 { return this.sourceIdx }
+        coord = py
+        if horizontal { coord = px }
+        step = max(1.0, stride)
+        idx = int(floor((coord - startCoord + step * 0.5) / step))
+        this.targetIdx = clamp(idx, 0, itemCount - 1)
+        return this.targetIdx
+    }
+
+    func commitReorder(items: List<str>) -> List<str> {
+        out = items.clone()
+        n = len(out)
+        if !this.active || this.sourceIdx < 0 || this.sourceIdx >= n || this.targetIdx < 0 || this.targetIdx >= n {
+            this.cancel()
+            return out
+        }
+        if this.sourceIdx != this.targetIdx {
+            moved = out[this.sourceIdx]
+            tmp = List<str>()
+            for i in range(n) {
+                if i != this.sourceIdx { tmp.push(out[i]) }
+            }
+            rebuilt = List<str>()
+            for i in range(len(tmp) + 1) {
+                if i == this.targetIdx { rebuilt.push(moved) }
+                if i < len(tmp) { rebuilt.push(tmp[i]) }
+            }
+            out = rebuilt
+        }
+        this.cancel()
+        return out
+    }
+
+    func stageFileDrop(paths: List<str>) -> int {
+        this.kind = "files"
+        this.droppedFiles = List<str>()
+        for i in range(len(paths)) {
+            p = paths[i].trim()
+            if p == "" { continue }
+            if len(this.acceptedExts) == 0 {
+                this.droppedFiles.push(p)
+            } else {
+                pl = p.toLower()
+                ok = false
+                for ei in range(len(this.acceptedExts)) {
+                    if pl.endsWith(this.acceptedExts[ei].toLower()) {
+                        ok = true
+                        break
+                    }
+                }
+                if ok { this.droppedFiles.push(p) }
+            }
+        }
+        this.active = len(this.droppedFiles) > 0
+        return len(this.droppedFiles)
+    }
+
+    func acceptFileDrop() -> List<str> {
+        res = this.droppedFiles.clone()
+        this.cancel()
+        return res
+    }
+
+    func cancel() -> nil {
+        this.kind = ""
+        this.active = false
+        this.sourceIdx = -1
+        this.targetIdx = -1
+        this.droppedFiles = List<str>()
+    }
+}

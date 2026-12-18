@@ -1,0 +1,821 @@
+# upkit/src/native/shared_input.up - Platform-independent cross-OS EventDispatcher
+# Unifies keyboard shortcuts, VT100 key encoding, text inputs, settings, mouse hit-testing,
+# tab/sash drag, scrollback wheel, IME composition, and resize/DPI handling across macOS, Win32, and Linux.
+
+import gridEncodeUtf8Cp from native.term_grid
+import TermTextInput, colFromPixelX, detectCodeRefOnRow from native.term_select
+import TermPane, TermTab, TermWindow, computeTabDropIndex from native.term_workspace
+import TermAppState from native.term_state
+import GUI_FOCUS_TERMINAL, GUI_FOCUS_TABBAR, GUI_FOCUS_AGENT, GUI_FOCUS_SEARCH, GUI_FOCUS_HIST, guiCommitTabRename, guiStatusBarHeight, guiActiveAgentHeight, guiTabBounds, guiHitTitlebarZone, guiSyncDpiScale, guiApplyWindowLayout, guiInvalidateLayoutCache, guiClearPointerFocusRing, guiCycleFocus, guiStepTabBarFocus, guiActivateFocusedLandmark, guiDropModalClick, guiDropModalKey from native.gui_state
+import guiSettingsBounds from native.shared_paint
+
+class GuiKeyInput {
+    key: str
+    text: str
+    ctrl: bool
+    meta: bool
+    alt: bool
+    shift: bool
+    isMac: bool
+
+    func init(key: str, text: str, ctrl: bool, meta: bool, alt: bool, shift: bool, isMac: bool) {
+        this.key = key
+        this.text = text
+        this.ctrl = ctrl
+        this.meta = meta
+        this.alt = alt
+        this.shift = shift
+        this.isMac = isMac
+    }
+}
+
+class GuiMouseInput {
+    kind: str
+    x: int
+    y: int
+    deltaY: int
+    ctrl: bool
+    meta: bool
+    alt: bool
+    shift: bool
+    isMac: bool
+    ctrlW: int
+
+    func init(kind: str, x: int, y: int, deltaY: int, isMac: bool, ctrlW: int) {
+        this.kind = kind
+        this.x = x
+        this.y = y
+        this.deltaY = deltaY
+        this.ctrl = false
+        this.meta = false
+        this.alt = false
+        this.shift = false
+        this.isMac = isMac
+        this.ctrlW = ctrlW
+    }
+}
+
+class GuiDispatchResult {
+    handled: bool
+    needPaint: bool
+    needLayout: bool
+    needSyncFonts: bool
+    needSyncTheme: bool
+    needEnsureReaders: bool
+    syncIme: bool
+    flushIme: bool
+    copyText: str
+    requestPaste: bool
+    openUrl: str
+    startWindowDrag: bool
+    minimize: bool
+    toggleMaximize: bool
+    closeWindow: bool
+    quitApp: bool
+
+    func init() {
+        this.handled = false
+        this.needPaint = false
+        this.needLayout = false
+        this.needSyncFonts = false
+        this.needSyncTheme = false
+        this.needEnsureReaders = false
+        this.syncIme = false
+        this.flushIme = false
+        this.copyText = ""
+        this.requestPaste = false
+        this.openUrl = ""
+        this.startWindowDrag = false
+        this.minimize = false
+        this.toggleMaximize = false
+        this.closeWindow = false
+        this.quitApp = false
+    }
+}
+
+func guiPrimaryMod(ev: GuiKeyInput) -> bool {
+    if ev.isMac { return ev.meta }
+    return ev.ctrl
+}
+
+func guiEncodeTermKey(key: str, text: str, ctrl: bool, alt: bool, shift: bool) -> str {
+    k = key.trim().toLower()
+    if k == "enter" || k == "return" { return "\r" }
+    if k == "backspace" { return "\x7f" }
+    if k == "escape" { return "\x1b" }
+    if k == "tab" {
+        if shift { return "\x1b[Z" }
+        return "\t"
+    }
+    if k == "up" || k == "arrowup" { return "\x1b[A" }
+    if k == "down" || k == "arrowdown" { return "\x1b[B" }
+    if k == "right" || k == "arrowright" { return "\x1b[C" }
+    if k == "left" || k == "arrowleft" { return "\x1b[D" }
+    if k == "home" { return "\x1b[H" }
+    if k == "end" { return "\x1b[F" }
+    if k == "delete" { return "\x1b[3~" }
+    if k == "insert" { return "\x1b[2~" }
+    if k == "pageup" { return "\x1b[5~" }
+    if k == "pagedown" { return "\x1b[6~" }
+    if k == "f1" { return "\x1bOP" }
+    if k == "f2" { return "\x1bOQ" }
+    if k == "f3" { return "\x1bOR" }
+    if k == "f4" { return "\x1bOS" }
+    if k == "f5" { return "\x1b[15~" }
+    if k == "f6" { return "\x1b[17~" }
+    if k == "f7" { return "\x1b[18~" }
+    if k == "f8" { return "\x1b[19~" }
+    if k == "f9" { return "\x1b[20~" }
+    if k == "f10" { return "\x1b[21~" }
+    if k == "f11" { return "\x1b[23~" }
+    if k == "f12" { return "\x1b[24~" }
+    if ctrl && len(k) == 1 {
+        b = k.byteAt(0)
+        if b >= 97 && b <= 122 {
+            return gridEncodeUtf8Cp(b - 96)
+        }
+    }
+    if text != "" {
+        if alt { return "\x1b" + text }
+        return text
+    }
+    return ""
+}
+
+func guiInputSelectedText(inp: TermTextInput) -> str {
+    if !inp.hasSelection() { return "" }
+    a = clamp(min(inp.cursor, inp.selAnchor), 0, len(inp.buf))
+    b = clamp(max(inp.cursor, inp.selAnchor), 0, len(inp.buf))
+    if b <= a { return "" }
+    return inp.buf.readN(a, b - a).toStr()
+}
+
+func guiHandleTextInputKey(inp: TermTextInput, ev: GuiKeyInput) -> str {
+    k = ev.key.trim().toLower()
+    mod = guiPrimaryMod(ev)
+    if mod && k == "a" { inp.selectAll(); return "sel" }
+    if mod && k == "c" { return "copy:" + guiInputSelectedText(inp) }
+    if mod && k == "x" {
+        sel = guiInputSelectedText(inp)
+        if sel != "" { _ = inp.deleteSelection() }
+        return "copy:" + sel
+    }
+    if mod && k == "v" { return "paste" }
+    if k == "backspace" { inp.backspace(); return "edit" }
+    if k == "delete" { inp.delForward(); return "edit" }
+    if k == "left" || k == "arrowleft" { inp.moveLeft(ev.shift); return "move" }
+    if k == "right" || k == "arrowright" { inp.moveRight(ev.shift); return "move" }
+    if k == "home" {
+        inp.cursor = 0
+        if !ev.shift { inp.selAnchor = 0 }
+        return "move"
+    }
+    if k == "end" {
+        inp.cursor = len(inp.buf)
+        if !ev.shift { inp.selAnchor = inp.cursor }
+        return "move"
+    }
+    if !mod && !ev.alt && ev.text != "" {
+        inp.insertText(ev.text)
+        return "edit"
+    }
+    return ""
+}
+
+# --- 1. Modal & Overlay Keyboard Handlers ---
+
+func guiDispatchOverlayKey(app: TermAppState, win: TermWindow, ev: GuiKeyInput, res: GuiDispatchResult) -> bool {
+    k = ev.key.trim().toLower()
+    if win.lightboxPath != "" {
+        if k == "escape" {
+            win.lightboxPath = ""
+            res.handled = true; res.needPaint = true
+            return true
+        }
+        if k == "+" || k == "=" {
+            win.lightboxZoom = clamp(win.lightboxZoom + 0.25, 0.25, 4.0)
+            res.handled = true; res.needPaint = true
+            return true
+        }
+        if k == "-" {
+            win.lightboxZoom = clamp(win.lightboxZoom - 0.25, 0.25, 4.0)
+            res.handled = true; res.needPaint = true
+            return true
+        }
+        if k == "0" {
+            win.lightboxZoom = 1.0
+            res.handled = true; res.needPaint = true
+            return true
+        }
+        return false
+    }
+    if win.dropConfirmOpen {
+        act = k
+        if k == "tab" && ev.shift { act = "shift_tab" }
+        if k == "arrowleft" { act = "left" }
+        if k == "arrowright" { act = "right" }
+        if guiDropModalKey(app, win, act) {
+            res.handled = true; res.needPaint = true
+            return true
+        }
+    }
+    if win.settingsOpen {
+        if k == "escape" {
+            win.settingsOpen = false
+            win.settingsDropdownOpen = 0
+            res.handled = true; res.needPaint = true
+            return true
+        }
+        if k == "tab" || k == "f6" {
+            _ = guiCycleFocus(app, win, ev.shift)
+            res.handled = true; res.needPaint = true
+            return true
+        }
+        if k == "arrowdown" || k == "down" {
+            win.settingsTab = (win.settingsTab + 1) % 5
+            res.handled = true; res.needPaint = true
+            return true
+        }
+        if k == "arrowup" || k == "up" {
+            win.settingsTab = (win.settingsTab + 4) % 5
+            res.handled = true; res.needPaint = true
+            return true
+        }
+        return true
+    }
+    return false
+}
+
+func guiDispatchActiveInputKey(app: TermAppState, win: TermWindow, ev: GuiKeyInput, res: GuiDispatchResult) -> bool {
+    k = ev.key.trim().toLower()
+    if win.renameTabIdx >= 0 {
+        if k == "enter" || k == "return" {
+            guiCommitTabRename(win)
+            res.handled = true; res.needPaint = true; res.flushIme = true
+            return true
+        }
+        if k == "escape" {
+            win.renameTabIdx = -1
+            res.handled = true; res.needPaint = true; res.flushIme = true
+            return true
+        }
+        act = guiHandleTextInputKey(win.renameInput, ev)
+        if act != "" {
+            if act.startsWith("copy:") { res.copyText = act.readN(5, len(act) - 5).toStr() }
+            else if act == "paste" { res.requestPaste = true }
+            res.handled = true; res.needPaint = true; res.syncIme = true
+            return true
+        }
+        return false
+    }
+    if win.searchOpen && (win.focusZone == GUI_FOCUS_SEARCH || !win.agentFocused) {
+        if k == "escape" {
+            win.searchOpen = false
+            win.focusZone = GUI_FOCUS_TERMINAL
+            res.handled = true; res.needPaint = true; res.flushIme = true
+            return true
+        }
+        if k == "enter" || k == "return" {
+            if len(win.searchHits) > 0 {
+                if ev.shift { win.searchCur = (win.searchCur - 1 + len(win.searchHits)) % len(win.searchHits) }
+                else { win.searchCur = (win.searchCur + 1) % len(win.searchHits) }
+            }
+            res.handled = true; res.needPaint = true
+            return true
+        }
+        act = guiHandleTextInputKey(win.searchInput, ev)
+        if act != "" {
+            if act == "edit" { app.runSearch(win) }
+            else if act.startsWith("copy:") { res.copyText = act.readN(5, len(act) - 5).toStr() }
+            else if act == "paste" { res.requestPaste = true }
+            res.handled = true; res.needPaint = true; res.syncIme = true
+            return true
+        }
+    }
+    if win.histOpen {
+        if k == "escape" {
+            win.histOpen = false
+            win.focusZone = GUI_FOCUS_TERMINAL
+            res.handled = true; res.needPaint = true; res.needLayout = true
+            return true
+        }
+        if k == "arrowup" || k == "up" { win.histSel = max(0, win.histSel - 1); res.handled = true; res.needPaint = true; return true }
+        if k == "arrowdown" || k == "down" { win.histSel = min(max(0, len(app.cmdHistory) - 1), win.histSel + 1); res.handled = true; res.needPaint = true; return true }
+        if k == "enter" || k == "return" {
+            if win.histSel >= 0 && win.histSel < len(app.cmdHistory) {
+                _ = app.routeImeCommit(win, app.cmdHistory[win.histSel])
+            }
+            win.histOpen = false
+            win.focusZone = GUI_FOCUS_TERMINAL
+            res.handled = true; res.needPaint = true; res.needLayout = true
+            return true
+        }
+        act = guiHandleTextInputKey(win.histInput, ev)
+        if act != "" { res.handled = true; res.needPaint = true; res.syncIme = true; return true }
+    }
+    if win.agentFocused && (win.agentSplitOpen || app.agentHudOpen) {
+        if k == "escape" {
+            win.agentFocused = false
+            win.focusZone = GUI_FOCUS_TERMINAL
+            res.handled = true; res.needPaint = true
+            return true
+        }
+        if k == "enter" || k == "return" {
+            q = win.agentInput.buf.trim()
+            win.agentInput.setText("")
+            if q.startsWith("@") { app.handleAtCommand(win, q) }
+            else { app.submitAgentPrompt(win, q) }
+            res.handled = true; res.needPaint = true
+            return true
+        }
+        act = guiHandleTextInputKey(win.agentInput, ev)
+        if act != "" {
+            if act.startsWith("copy:") { res.copyText = act.readN(5, len(act) - 5).toStr() }
+            else if act == "paste" { res.requestPaste = true }
+            res.handled = true; res.needPaint = true; res.syncIme = true
+            return true
+        }
+    }
+    return false
+}
+
+# --- 2. Global Shortcuts & Terminal Key Routing ---
+
+func guiDispatchGlobalShortcut(app: TermAppState, win: TermWindow, ev: GuiKeyInput, res: GuiDispatchResult) -> bool {
+    k = ev.key.trim().toLower()
+    mod = guiPrimaryMod(ev)
+    if k == "f6" {
+        _ = guiCycleFocus(app, win, ev.shift)
+        res.handled = true; res.needPaint = true
+        return true
+    }
+    if win.focusZone == GUI_FOCUS_TABBAR {
+        if k == "left" || k == "arrowleft" { _ = guiStepTabBarFocus(win, -1); res.handled = true; res.needPaint = true; return true }
+        if k == "right" || k == "arrowright" { _ = guiStepTabBarFocus(win, 1); res.handled = true; res.needPaint = true; return true }
+        if k == "enter" || k == "return" { _ = guiActivateFocusedLandmark(win); res.handled = true; res.needPaint = true; res.needLayout = true; return true }
+        if k == "escape" { win.focusZone = GUI_FOCUS_TERMINAL; win.focusRingVisible = false; res.handled = true; res.needPaint = true; return true }
+    }
+    if ev.alt && ev.shift && k == "h" {
+        _ = app.toggleHighContrast()
+        res.handled = true; res.needPaint = true; res.needSyncTheme = true
+        return true
+    }
+    if !mod { return false }
+    if k == "t" && ev.shift {
+        if app.reopenLastClosed(win) { res.needLayout = true; res.needEnsureReaders = true }
+        res.handled = true; res.needPaint = true
+        return true
+    }
+    if k == "t" {
+        _ = app.createTabInWindow(win, app.defaultShell, 100, 30, false)
+        guiInvalidateLayoutCache(win)
+        res.handled = true; res.needPaint = true; res.needLayout = true; res.needEnsureReaders = true
+        return true
+    }
+    if k == "w" {
+        if app.closeActivePaneInWindow(win) {
+            if len(win.tabs) == 0 { res.closeWindow = true }
+        }
+        guiInvalidateLayoutCache(win)
+        res.handled = true; res.needPaint = true; res.needLayout = true
+        return true
+    }
+    if k == "d" {
+        ax = 0
+        if ev.shift { ax = 1 }
+        _ = app.splitActivePaneInWindow(win, ax)
+        guiInvalidateLayoutCache(win)
+        res.handled = true; res.needPaint = true; res.needLayout = true; res.needEnsureReaders = true
+        return true
+    }
+    if k == "f" {
+        win.searchOpen = !win.searchOpen
+        if win.searchOpen { win.focusZone = GUI_FOCUS_SEARCH } else { win.focusZone = GUI_FOCUS_TERMINAL }
+        res.handled = true; res.needPaint = true; res.syncIme = true
+        return true
+    }
+    if k == "r" {
+        win.histOpen = !win.histOpen
+        if win.histOpen { win.focusZone = GUI_FOCUS_HIST } else { win.focusZone = GUI_FOCUS_TERMINAL }
+        guiInvalidateLayoutCache(win)
+        res.handled = true; res.needPaint = true; res.needLayout = true
+        return true
+    }
+    if k == "k" {
+        win.agentSplitOpen = !win.agentSplitOpen
+        app.agentHudOpen = win.agentSplitOpen
+        win.agentFocused = win.agentSplitOpen
+        if win.agentSplitOpen { win.focusZone = GUI_FOCUS_AGENT } else { win.focusZone = GUI_FOCUS_TERMINAL }
+        guiInvalidateLayoutCache(win)
+        res.handled = true; res.needPaint = true; res.needLayout = true
+        return true
+    }
+    if k == "," {
+        win.settingsOpen = !win.settingsOpen
+        res.handled = true; res.needPaint = true
+        return true
+    }
+    if k == "l" && ev.shift {
+        _ = app.toggleThemeMode()
+        res.handled = true; res.needPaint = true; res.needSyncTheme = true
+        return true
+    }
+    if k == "+" || k == "=" {
+        app.fontSize = clamp(app.fontSize + 1, 9, 36)
+        app.fontDirty = true
+        res.handled = true; res.needPaint = true; res.needSyncFonts = true; res.needLayout = true
+        return true
+    }
+    if k == "-" {
+        app.fontSize = clamp(app.fontSize - 1, 9, 36)
+        app.fontDirty = true
+        res.handled = true; res.needPaint = true; res.needSyncFonts = true; res.needLayout = true
+        return true
+    }
+    if k == "0" {
+        app.fontSize = 14
+        app.fontDirty = true
+        res.handled = true; res.needPaint = true; res.needSyncFonts = true; res.needLayout = true
+        return true
+    }
+    if k == "c" && (ev.isMac || ev.shift) {
+        po = win.activePaneObj()
+        if !isNil(po) {
+            p = expect(po, "pane")
+            sel = p.selectedText()
+            if sel != "" {
+                res.copyText = sel
+                res.handled = true
+                return true
+            }
+        }
+    }
+    if k == "v" && (ev.isMac || ev.shift) {
+        res.requestPaste = true
+        res.handled = true
+        return true
+    }
+    if len(k) == 1 && k.byteAt(0) >= 49 && k.byteAt(0) <= 57 {
+        idx = k.byteAt(0) - 49
+        if idx >= 0 && idx < len(win.tabs) {
+            win.activeTab = idx
+            guiInvalidateLayoutCache(win)
+            res.handled = true; res.needPaint = true; res.needLayout = true
+            return true
+        }
+    }
+    return false
+}
+
+func guiDispatchKey(app: TermAppState, win: TermWindow, ev: GuiKeyInput) -> GuiDispatchResult {
+    res = GuiDispatchResult()
+    if guiDispatchOverlayKey(app, win, ev, res) { return res }
+    if guiDispatchGlobalShortcut(app, win, ev, res) { return res }
+    if guiDispatchActiveInputKey(app, win, ev, res) { return res }
+
+    k = ev.key.trim().toLower()
+    po = win.activePaneObj()
+    if isNil(po) { return res }
+    p = expect(po, "pane")
+
+    if ev.shift && k == "pageup" {
+        p.vt.scrollOffset = clamp(p.vt.scrollOffset + max(3, p.vt.rows / 2), 0, len(p.vt.scrollback))
+        res.handled = true; res.needPaint = true
+        return res
+    }
+    if ev.shift && k == "pagedown" {
+        p.vt.scrollOffset = clamp(p.vt.scrollOffset - max(3, p.vt.rows / 2), 0, len(p.vt.scrollback))
+        res.handled = true; res.needPaint = true
+        return res
+    }
+    if p.hasStagedPaste() {
+        if k == "enter" || k == "return" {
+            _ = p.stagedFlushToPty(app.pty, true)
+            res.handled = true; res.needPaint = true
+            return res
+        }
+        if k == "escape" { p.stagedClear(); res.handled = true; res.needPaint = true; return res }
+        if k == "backspace" { _ = p.stagedBackspace(); res.handled = true; res.needPaint = true; return res }
+    }
+
+    seq = guiEncodeTermKey(ev.key, ev.text, ev.ctrl, ev.alt, ev.shift)
+    if seq != "" {
+        app.ensurePanePty(p)
+        if p.sid > 0 {
+            p.vt.scrollOffset = 0
+            app.pty.write(p.sid, seq)
+            p.clearSelection()
+        }
+        res.handled = true; res.needPaint = true; res.syncIme = true
+    }
+    return res
+}
+
+# --- 3. Pointer / Mouse / Wheel / IME / Resize Dispatchers ---
+
+func guiDispatchSettingsClick(app: TermAppState, win: TermWindow, mx: int, my: int, isMac: bool, res: GuiDispatchResult) -> bool {
+    if !win.settingsOpen { return false }
+    sb = guiSettingsBounds(win, isMac)
+    sx = sb[0]; sy = sb[1]; sw = sb[2]; sh = sb[3]
+    if mx < sx || mx > sx + sw || my < sy || my > sy + sh {
+        win.settingsOpen = false
+        res.handled = true; res.needPaint = true
+        return true
+    }
+    if mx >= sx + sw - 36 && my <= sy + 40 {
+        win.settingsOpen = false
+        res.handled = true; res.needPaint = true
+        return true
+    }
+    if isMac && mx >= sx + 12 && mx <= sx + 148 && my >= sy + 52 && my < sy + 52 + 5 * 34 {
+        win.settingsTab = clamp((my - (sy + 52)) / 34, 0, 4)
+        res.handled = true; res.needPaint = true
+        return true
+    }
+    if !isMac && my >= sy + 44 && my <= sy + 72 {
+        win.settingsTab = clamp((mx - (sx + 8)) / 56, 0, 4)
+        res.handled = true; res.needPaint = true
+        return true
+    }
+    cx = sx + 16; cy = sy + 82
+    if isMac { cx = sx + 164; cy = sy + 56 }
+    if win.settingsTab == 1 && mx >= cx && my >= cy {
+        row = (my - cy) / 28
+        idx = clamp(win.settingsThemeScroll, 0, max(0, len(app.themes) - 1)) + row
+        if idx >= 0 && idx < len(app.themes) {
+            app.activeTheme = idx
+            app.applyLiveTermColors()
+            res.handled = true; res.needPaint = true; res.needSyncTheme = true
+            return true
+        }
+    }
+    res.handled = true
+    return true
+}
+
+func guiDispatchTitlebarClick(app: TermAppState, win: TermWindow, ev: GuiMouseInput, res: GuiDispatchResult) -> bool {
+    zone = guiHitTitlebarZone(win, ev.x, ev.y, ev.isMac, ev.ctrlW)
+    if zone < 0 { return false }
+    if zone >= 2000 {
+        idx = zone - 2000
+        _ = app.closeTabInWindow(win, idx)
+        if len(win.tabs) == 0 { res.closeWindow = true }
+        guiInvalidateLayoutCache(win)
+        res.handled = true; res.needPaint = true; res.needLayout = true
+        return true
+    }
+    if zone >= 1000 {
+        idx = zone - 1000
+        if idx >= 0 && idx < len(win.tabs) {
+            win.activeTab = idx
+            if ev.kind == "dblclick" {
+                win.renameTabIdx = idx
+                win.renameInput.setText(win.tabs[idx].title)
+                res.syncIme = true
+            } else {
+                win.dragTabIdx = idx
+                win.dragTabStartX = ev.x
+                win.dragTabCurX = ev.x
+            }
+            guiInvalidateLayoutCache(win)
+            res.handled = true; res.needPaint = true; res.needLayout = true
+        }
+        return true
+    }
+    if zone == 1 {
+        _ = app.createTabInWindow(win, app.defaultShell, 100, 30, false)
+        guiInvalidateLayoutCache(win)
+        res.handled = true; res.needPaint = true; res.needLayout = true; res.needEnsureReaders = true
+        return true
+    }
+    if zone == 2 { win.shellMenuOpen = !win.shellMenuOpen; res.handled = true; res.needPaint = true; return true }
+    if zone == 3 { win.settingsOpen = !win.settingsOpen; res.handled = true; res.needPaint = true; return true }
+    if zone == 6 { _ = app.toggleThemeMode(); res.handled = true; res.needPaint = true; res.needSyncTheme = true; return true }
+    if zone == 7 { res.minimize = true; res.handled = true; return true }
+    if zone == 8 { res.toggleMaximize = true; res.handled = true; return true }
+    if zone == 9 { res.closeWindow = true; res.handled = true; return true }
+    if zone == 0 {
+        if ev.kind == "dblclick" { res.toggleMaximize = true } else { res.startWindowDrag = true }
+        res.handled = true
+        return true
+    }
+    return false
+}
+
+func guiDispatchMouseDown(app: TermAppState, win: TermWindow, ev: GuiMouseInput, cw: int, ch: int, padPx: int) -> GuiDispatchResult {
+    res = GuiDispatchResult()
+    guiClearPointerFocusRing(win)
+    if win.lightboxPath != "" {
+        win.lightboxPath = ""
+        res.handled = true; res.needPaint = true
+        return res
+    }
+    if win.dropConfirmOpen {
+        if guiDropModalClick(app, win, ev.x, ev.y, !ev.isMac) {
+            res.handled = true; res.needPaint = true
+            return res
+        }
+    }
+    if win.shellMenuOpen {
+        mx = 12
+        if ev.isMac { mx = 76 }
+        if ev.x >= mx && ev.x <= mx + 200 && ev.y >= 46 && ev.y < 46 + len(app.shells) * 28 {
+            shIdx = (ev.y - 46) / 28
+            _ = app.createTabInWindow(win, shIdx, 100, 30, false)
+            guiInvalidateLayoutCache(win)
+            res.needLayout = true; res.needEnsureReaders = true
+        }
+        win.shellMenuOpen = false
+        res.handled = true; res.needPaint = true
+        return res
+    }
+    if guiDispatchSettingsClick(app, win, ev.x, ev.y, ev.isMac, res) { return res }
+    if guiDispatchTitlebarClick(app, win, ev, res) { return res }
+
+    # Agent panel focus & divider drag
+    ah = guiActiveAgentHeight(win, app)
+    sh = guiStatusBarHeight(app)
+    if ah > 0 {
+        ay = win.winH - sh - ah
+        if abs(ev.y - ay) <= 5 {
+            win.agentSplitResizing = true
+            res.handled = true
+            return res
+        }
+        if ev.y >= ay && ev.y < win.winH - sh {
+            win.agentFocused = true
+            win.focusZone = GUI_FOCUS_AGENT
+            res.handled = true; res.needPaint = true; res.syncIme = true
+            return res
+        }
+    }
+
+    # Terminal pane click: focus, sash drag, thumb click, Cmd/Ctrl+Click link, selection start
+    win.agentFocused = false
+    win.focusZone = GUI_FOCUS_TERMINAL
+    tOpt = win.activeTabObj()
+    if isNil(tOpt) { return res }
+    tb = expect(tOpt, "tab")
+    pad = clamp(padPx, 4, 28)
+    for pi in range(len(tb.panes)) {
+        p = tb.panes[pi]
+        if !p.inUse { continue }
+        if ev.x >= p.rectX && ev.x < p.rectX + p.rectW && ev.y >= p.rectY && ev.y < p.rectY + p.rectH {
+            tb.activePane = pi
+            # Check thumbnail hits
+            for hi in range(len(p.thumbHits)) {
+                th = p.thumbHits[hi]
+                if ev.x >= th.x && ev.x < th.x + th.w && ev.y >= th.y && ev.y < th.y + th.h {
+                    if th.openUrl != "" && (ev.meta || ev.ctrl) { res.openUrl = th.openUrl }
+                    else { win.lightboxPath = th.filePath; win.lightboxZoom = 1.0 }
+                    res.handled = true; res.needPaint = true
+                    return res
+                }
+            }
+            rowIdx = clamp((ev.y - (p.rectY + 8)) / max(12, ch), 0, p.vt.rows - 1)
+            row = p.vt.visibleRow(rowIdx)
+            colIdx = clamp(colFromPixelX(row, p.rectX + pad, max(6, cw), max(12, ch), ev.x), 0, p.vt.cols - 1)
+            if (ev.meta || ev.ctrl) && row[colIdx].linkUrl != "" {
+                res.openUrl = row[colIdx].linkUrl
+                res.handled = true
+                return res
+            }
+            p.selActive = true
+            p.selDragging = true
+            p.selR0 = rowIdx; p.selC0 = colIdx
+            p.selR1 = rowIdx; p.selC1 = colIdx
+            res.handled = true; res.needPaint = true; res.syncIme = true
+            return res
+        }
+    }
+    return res
+}
+
+func guiDispatchMouseMove(app: TermAppState, win: TermWindow, ev: GuiMouseInput, cw: int, ch: int, padPx: int) -> GuiDispatchResult {
+    res = GuiDispatchResult()
+    win.hoverMouseX = ev.x
+    win.hoverMouseY = ev.y
+    if win.agentSplitResizing {
+        sh = guiStatusBarHeight(app)
+        win.agentSplitHeight = clamp(win.winH - sh - ev.y, 150, max(160, win.winH - sh - 180))
+        guiInvalidateLayoutCache(win)
+        res.handled = true; res.needPaint = true; res.needLayout = true
+        return res
+    }
+    if win.dragTabIdx >= 0 && abs(ev.x - win.dragTabStartX) > 6 {
+        win.dragTabCurX = ev.x
+        tb0 = guiTabBounds(win, 0, ev.isMac)
+        target = computeTabDropIndex(len(win.tabs), tb0[0], tb0[1], tb0[1] + 4, ev.x)
+        if target != win.dragTabIdx && app.moveTabInWindow(win, win.dragTabIdx, target) {
+            win.dragTabIdx = target
+            res.needPaint = true
+        }
+        res.handled = true
+        return res
+    }
+    hz = guiHitTitlebarZone(win, ev.x, ev.y, ev.isMac, ev.ctrlW)
+    if hz != win.hoverZone {
+        win.hoverZone = hz
+        res.needPaint = true
+    }
+    po = win.activePaneObj()
+    if !isNil(po) {
+        p = expect(po, "pane")
+        if p.selDragging {
+            pad = clamp(padPx, 4, 28)
+            rowIdx = clamp((ev.y - (p.rectY + 8)) / max(12, ch), 0, p.vt.rows - 1)
+            row = p.vt.visibleRow(rowIdx)
+            colIdx = clamp(colFromPixelX(row, p.rectX + pad, max(6, cw), max(12, ch), ev.x), 0, p.vt.cols - 1)
+            p.selR1 = rowIdx
+            p.selC1 = colIdx
+            res.handled = true; res.needPaint = true
+        }
+    }
+    return res
+}
+
+func guiDispatchMouseUp(win: TermWindow) -> GuiDispatchResult {
+    res = GuiDispatchResult()
+    if win.agentSplitResizing { win.agentSplitResizing = false; res.handled = true }
+    if win.dragTabIdx >= 0 { win.dragTabIdx = -1; res.handled = true; res.needPaint = true }
+    po = win.activePaneObj()
+    if !isNil(po) {
+        p = expect(po, "pane")
+        if p.selDragging {
+            p.selDragging = false
+            if p.selR0 == p.selR1 && p.selC0 == p.selC1 { p.selActive = false }
+            res.handled = true; res.needPaint = true
+        }
+    }
+    return res
+}
+
+func guiDispatchWheel(app: TermAppState, win: TermWindow, ev: GuiMouseInput) -> GuiDispatchResult {
+    res = GuiDispatchResult()
+    if win.lightboxPath != "" {
+        step = 0.15
+        if ev.deltaY < 0 { step = -0.15 }
+        win.lightboxZoom = clamp(win.lightboxZoom + step, 0.25, 4.0)
+        res.handled = true; res.needPaint = true
+        return res
+    }
+    if win.settingsOpen && win.settingsTab == 1 {
+        step = -2
+        if ev.deltaY < 0 { step = 2 }
+        win.settingsThemeScroll = clamp(win.settingsThemeScroll + step, 0, max(0, len(app.themes) - 1))
+        res.handled = true; res.needPaint = true
+        return res
+    }
+    po = win.activePaneObj()
+    if !isNil(po) {
+        p = expect(po, "pane")
+        delta = ev.deltaY * 3
+        p.vt.scrollOffset = clamp(p.vt.scrollOffset + delta, 0, len(p.vt.scrollback))
+        res.handled = true; res.needPaint = true
+    }
+    return res
+}
+
+func guiDispatchIme(app: TermAppState, win: TermWindow, kind: str, text: str) -> GuiDispatchResult {
+    res = GuiDispatchResult()
+    if kind == "preedit" {
+        win.imeComposing = (text != "")
+        win.imePreedit = text
+        res.handled = true; res.needPaint = true; res.syncIme = true
+        return res
+    }
+    if kind == "commit" {
+        win.imeComposing = false
+        win.imePreedit = ""
+        if text != "" {
+            _ = app.routeImeCommit(win, text)
+            if win.searchOpen && app.imeTargetKind(win) == "search" { app.runSearch(win) }
+        }
+        res.handled = true; res.needPaint = true; res.syncIme = true
+        return res
+    }
+    if kind == "end" {
+        win.imeComposing = false
+        win.imePreedit = ""
+        res.handled = true; res.needPaint = true
+        return res
+    }
+    return res
+}
+
+func guiDispatchResize(app: TermAppState, win: TermWindow, newW: int, newH: int, cw: int, ch: int, padPx: int, newDpi: int) -> GuiDispatchResult {
+    res = GuiDispatchResult()
+    if newDpi > 0 && guiSyncDpiScale(win, newDpi) {
+        res.needSyncFonts = true
+    }
+    if newW > 0 && newH > 0 {
+        win.winW = newW
+        win.winH = newH
+        if guiApplyWindowLayout(app, win, cw, ch, padPx, true) {
+            res.needLayout = true
+            res.needPaint = true
+        }
+    }
+    res.handled = true
+    return res
+}

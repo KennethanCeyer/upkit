@@ -1,0 +1,590 @@
+# upkit/src/widgets/text_input.up - Multi-line TextInput / TextArea model with UTF-8/Hangul IME, selection, word nav, clipboard & Undo/Redo
+
+import NodeKind, UiNode from core.node
+import UiEvent from core.events
+
+func tiIsUtf8Cont(b: int) -> bool {
+    return (b & 0xC0) == 0x80
+}
+
+func tiPrevCp(s: str, idx: int) -> int {
+    n = len(s)
+    p = clamp(idx, 0, n)
+    if p <= 0 { return 0 }
+    p -= 1
+    while p > 0 && tiIsUtf8Cont(s.byteAt(p)) {
+        p -= 1
+    }
+    return p
+}
+
+func tiNextCp(s: str, idx: int) -> int {
+    n = len(s)
+    p = clamp(idx, 0, n)
+    if p >= n { return n }
+    p += 1
+    while p < n && tiIsUtf8Cont(s.byteAt(p)) {
+        p += 1
+    }
+    return p
+}
+
+func tiIsWordByte(b: int) -> bool {
+    if b >= 0x80 { return true }
+    if b >= 48 && b <= 57 { return true }
+    if b >= 65 && b <= 90 { return true }
+    if b >= 97 && b <= 122 { return true }
+    return b == 95
+}
+
+func tiIsWideCodepoint(cp: int) -> bool {
+    if cp >= 0x1100 && cp <= 0x115F { return true }
+    if cp >= 0x2E80 && cp <= 0xA4CF { return true }
+    if cp >= 0xAC00 && cp <= 0xD7A3 { return true }
+    if cp >= 0xF900 && cp <= 0xFAFF { return true }
+    if cp >= 0xFE10 && cp <= 0xFE6F { return true }
+    if cp >= 0xFF00 && cp <= 0xFF60 { return true }
+    if cp >= 0xFFE0 && cp <= 0xFFE6 { return true }
+    if cp >= 0x1F300 && cp <= 0x1FAFF { return true }
+    return false
+}
+
+func tiDisplayCols(s: str) -> int {
+    n = len(s)
+    cols = 0
+    i = 0
+    while i < n {
+        b0 = s.byteAt(i)
+        cp = b0
+        step = 1
+        if b0 < 0x80 {
+            cp = b0
+            step = 1
+        } else if (b0 & 0xE0) == 0xC0 && i + 1 < n {
+            cp = ((b0 & 0x1F) << 6) | (s.byteAt(i + 1) & 0x3F)
+            step = 2
+        } else if (b0 & 0xF0) == 0xE0 && i + 2 < n {
+            cp = ((b0 & 0x0F) << 12) | ((s.byteAt(i + 1) & 0x3F) << 6) | (s.byteAt(i + 2) & 0x3F)
+            step = 3
+        } else if (b0 & 0xF8) == 0xF0 && i + 3 < n {
+            cp = ((b0 & 0x07) << 18) | ((s.byteAt(i + 1) & 0x3F) << 12) | ((s.byteAt(i + 2) & 0x3F) << 6) | (s.byteAt(i + 3) & 0x3F)
+            step = 4
+        }
+        if tiIsWideCodepoint(cp) { cols += 2 } else { cols += 1 }
+        i += step
+    }
+    return cols
+}
+
+func tiSlice(s: str, start: int, count: int) -> str {
+    n = len(s)
+    st = clamp(start, 0, n)
+    cnt = clamp(count, 0, n - st)
+    if cnt <= 0 { return "" }
+    return s.readN(st, cnt).toStr()
+}
+
+class TextSnapshot {
+    text: str
+    cursor: int
+    selAnchor: int
+
+    func init(text: str, cursor: int, selAnchor: int) {
+        this.text = text
+        this.cursor = cursor
+        this.selAnchor = selAnchor
+    }
+}
+
+class TextInputModel {
+    text: str
+    cursor: int
+    selAnchor: int
+    multiline: bool
+    readOnly: bool
+    maxLength: int
+    imeComposing: bool
+    imePreedit: str
+    imeCaretBytes: int
+    undoStack: List<TextSnapshot>
+    redoStack: List<TextSnapshot>
+    maxUndo: int
+    clipboard: str
+
+    func init(initialText: str, multiline: bool) {
+        this.text = initialText
+        this.cursor = len(initialText)
+        this.selAnchor = -1
+        this.multiline = multiline
+        this.readOnly = false
+        this.maxLength = 0
+        this.imeComposing = false
+        this.imePreedit = ""
+        this.imeCaretBytes = 0
+        this.undoStack = List<TextSnapshot>()
+        this.redoStack = List<TextSnapshot>()
+        this.maxUndo = 128
+        this.clipboard = ""
+    }
+
+    func pushUndo() -> nil {
+        this.undoStack.push(TextSnapshot(this.text, this.cursor, this.selAnchor))
+        if len(this.undoStack) > this.maxUndo {
+            next = List<TextSnapshot>()
+            for i in range(1, len(this.undoStack)) {
+                next.push(this.undoStack[i])
+            }
+            this.undoStack = next
+        }
+        this.redoStack = List<TextSnapshot>()
+    }
+
+    func canUndo() -> bool { return len(this.undoStack) > 0 }
+    func canRedo() -> bool { return len(this.redoStack) > 0 }
+
+    func undo() -> bool {
+        if this.readOnly || len(this.undoStack) == 0 { return false }
+        this.imeCancel()
+        this.redoStack.push(TextSnapshot(this.text, this.cursor, this.selAnchor))
+        snap = this.undoStack.pop()
+        this.text = snap.text
+        this.cursor = clamp(snap.cursor, 0, len(this.text))
+        this.selAnchor = snap.selAnchor
+        return true
+    }
+
+    func redo() -> bool {
+        if this.readOnly || len(this.redoStack) == 0 { return false }
+        this.imeCancel()
+        this.undoStack.push(TextSnapshot(this.text, this.cursor, this.selAnchor))
+        snap = this.redoStack.pop()
+        this.text = snap.text
+        this.cursor = clamp(snap.cursor, 0, len(this.text))
+        this.selAnchor = snap.selAnchor
+        return true
+    }
+
+    func hasSelection() -> bool {
+        return this.selAnchor >= 0 && this.selAnchor != this.cursor
+    }
+
+    func selStart() -> int {
+        if !this.hasSelection() { return this.cursor }
+        return min(this.cursor, this.selAnchor)
+    }
+
+    func selEnd() -> int {
+        if !this.hasSelection() { return this.cursor }
+        return max(this.cursor, this.selAnchor)
+    }
+
+    func selectedText() -> str {
+        if !this.hasSelection() { return "" }
+        a = this.selStart()
+        b = this.selEnd()
+        return tiSlice(this.text, a, b - a)
+    }
+
+    func clearSelection() -> nil {
+        this.selAnchor = -1
+    }
+
+    func selectAll() -> nil {
+        this.selAnchor = 0
+        this.cursor = len(this.text)
+    }
+
+    func selectRange(anchorPos: int, cursorPos: int) -> nil {
+        n = len(this.text)
+        this.selAnchor = clamp(anchorPos, 0, n)
+        this.cursor = clamp(cursorPos, 0, n)
+        if this.selAnchor == this.cursor { this.selAnchor = -1 }
+    }
+
+    func sanitizeInsert(raw: str) -> str {
+        if this.multiline { return raw }
+        return raw.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+    }
+
+    func replaceRangeInternal(a: int, b: int, insertStr: str) -> nil {
+        clean = this.sanitizeInsert(insertStr)
+        pre = tiSlice(this.text, 0, a)
+        suf = tiSlice(this.text, b, len(this.text) - b)
+        cand = pre + clean + suf
+        if this.maxLength > 0 && len(cand) > this.maxLength {
+            allow = max(0, this.maxLength - len(pre) - len(suf))
+            cut = allow
+            while cut > 0 && cut < len(clean) && tiIsUtf8Cont(clean.byteAt(cut)) {
+                cut -= 1
+            }
+            clean = tiSlice(clean, 0, cut)
+            cand = pre + clean + suf
+        }
+        this.text = cand
+        this.cursor = len(pre) + len(clean)
+        this.selAnchor = -1
+    }
+
+    func insertText(raw: str) -> bool {
+        if this.readOnly { return false }
+        this.pushUndo()
+        a = this.selStart()
+        b = this.selEnd()
+        this.replaceRangeInternal(a, b, raw)
+        return true
+    }
+
+    func insertNewline() -> bool {
+        if this.readOnly || !this.multiline { return false }
+        return this.insertText("\n")
+    }
+
+    func backspace() -> bool {
+        if this.readOnly { return false }
+        if this.hasSelection() {
+            this.pushUndo()
+            this.replaceRangeInternal(this.selStart(), this.selEnd(), "")
+            return true
+        }
+        if this.cursor <= 0 { return false }
+        this.pushUndo()
+        prev = tiPrevCp(this.text, this.cursor)
+        this.replaceRangeInternal(prev, this.cursor, "")
+        return true
+    }
+
+    func deleteForward() -> bool {
+        if this.readOnly { return false }
+        if this.hasSelection() {
+            this.pushUndo()
+            this.replaceRangeInternal(this.selStart(), this.selEnd(), "")
+            return true
+        }
+        if this.cursor >= len(this.text) { return false }
+        this.pushUndo()
+        nxt = tiNextCp(this.text, this.cursor)
+        this.replaceRangeInternal(this.cursor, nxt, "")
+        return true
+    }
+
+    func findWordLeft(pos: int) -> int {
+        p = clamp(pos, 0, len(this.text))
+        while p > 0 {
+            prev = tiPrevCp(this.text, p)
+            if tiIsWordByte(this.text.byteAt(prev)) { break }
+            p = prev
+        }
+        while p > 0 {
+            prev = tiPrevCp(this.text, p)
+            if !tiIsWordByte(this.text.byteAt(prev)) { break }
+            p = prev
+        }
+        return p
+    }
+
+    func findWordRight(pos: int) -> int {
+        n = len(this.text)
+        p = clamp(pos, 0, n)
+        while p < n && !tiIsWordByte(this.text.byteAt(p)) {
+            p = tiNextCp(this.text, p)
+        }
+        while p < n && tiIsWordByte(this.text.byteAt(p)) {
+            p = tiNextCp(this.text, p)
+        }
+        return p
+    }
+
+    func deleteWordLeft() -> bool {
+        if this.readOnly { return false }
+        if this.hasSelection() { return this.backspace() }
+        if this.cursor <= 0 { return false }
+        this.pushUndo()
+        target = this.findWordLeft(this.cursor)
+        this.replaceRangeInternal(target, this.cursor, "")
+        return true
+    }
+
+    func deleteWordRight() -> bool {
+        if this.readOnly { return false }
+        if this.hasSelection() { return this.deleteForward() }
+        if this.cursor >= len(this.text) { return false }
+        this.pushUndo()
+        target = this.findWordRight(this.cursor)
+        this.replaceRangeInternal(this.cursor, target, "")
+        return true
+    }
+
+    func copy() -> str {
+        sel = this.selectedText()
+        if sel != "" { this.clipboard = sel }
+        return sel
+    }
+
+    func cut() -> str {
+        sel = this.copy()
+        if sel != "" && !this.readOnly {
+            this.pushUndo()
+            this.replaceRangeInternal(this.selStart(), this.selEnd(), "")
+        }
+        return sel
+    }
+
+    func paste(clipText: str) -> bool {
+        payload = clipText
+        if payload == "" { payload = this.clipboard }
+        if payload == "" || this.readOnly { return false }
+        return this.insertText(payload)
+    }
+
+    func setCursorWithSel(newPos: int, extendSel: bool) -> nil {
+        pos = clamp(newPos, 0, len(this.text))
+        if extendSel {
+            if this.selAnchor < 0 { this.selAnchor = this.cursor }
+            this.cursor = pos
+            if this.selAnchor == this.cursor { this.selAnchor = -1 }
+        } else {
+            this.cursor = pos
+            this.selAnchor = -1
+        }
+    }
+
+    func moveLeft(extendSel: bool) -> nil {
+        if !extendSel && this.hasSelection() {
+            this.setCursorWithSel(this.selStart(), false)
+            return
+        }
+        this.setCursorWithSel(tiPrevCp(this.text, this.cursor), extendSel)
+    }
+
+    func moveRight(extendSel: bool) -> nil {
+        if !extendSel && this.hasSelection() {
+            this.setCursorWithSel(this.selEnd(), false)
+            return
+        }
+        this.setCursorWithSel(tiNextCp(this.text, this.cursor), extendSel)
+    }
+
+    func moveWordLeft(extendSel: bool) -> nil {
+        this.setCursorWithSel(this.findWordLeft(this.cursor), extendSel)
+    }
+
+    func moveWordRight(extendSel: bool) -> nil {
+        this.setCursorWithSel(this.findWordRight(this.cursor), extendSel)
+    }
+
+    func lineStartAt(pos: int) -> int {
+        p = clamp(pos, 0, len(this.text))
+        while p > 0 && this.text.byteAt(p - 1) != 10 {
+            p -= 1
+        }
+        return p
+    }
+
+    func lineEndAt(pos: int) -> int {
+        n = len(this.text)
+        p = clamp(pos, 0, n)
+        while p < n && this.text.byteAt(p) != 10 {
+            p += 1
+        }
+        return p
+    }
+
+    func moveLineStart(extendSel: bool) -> nil {
+        this.setCursorWithSel(this.lineStartAt(this.cursor), extendSel)
+    }
+
+    func moveLineEnd(extendSel: bool) -> nil {
+        this.setCursorWithSel(this.lineEndAt(this.cursor), extendSel)
+    }
+
+    func moveDocStart(extendSel: bool) -> nil {
+        this.setCursorWithSel(0, extendSel)
+    }
+
+    func moveDocEnd(extendSel: bool) -> nil {
+        this.setCursorWithSel(len(this.text), extendSel)
+    }
+
+    func cursorLineCol() -> List<int> {
+        line = 0
+        lineStart = 0
+        lim = clamp(this.cursor, 0, len(this.text))
+        for i in range(lim) {
+            if this.text.byteAt(i) == 10 {
+                line += 1
+                lineStart = i + 1
+            }
+        }
+        col = tiDisplayCols(tiSlice(this.text, lineStart, lim - lineStart))
+        return [line, col]
+    }
+
+    func lineCount() -> int {
+        c = 1
+        for i in range(len(this.text)) {
+            if this.text.byteAt(i) == 10 { c += 1 }
+        }
+        return c
+    }
+
+    func bytePosForDisplayCol(lineStart: int, lineEnd: int, targetCols: int) -> int {
+        cols = 0
+        p = lineStart
+        while p < lineEnd {
+            nxt = tiNextCp(this.text, p)
+            w = tiDisplayCols(tiSlice(this.text, p, nxt - p))
+            if cols + w > targetCols { break }
+            cols += w
+            p = nxt
+        }
+        return p
+    }
+
+    func moveUp(extendSel: bool) -> nil {
+        ls = this.lineStartAt(this.cursor)
+        if ls <= 0 {
+            this.setCursorWithSel(0, extendSel)
+            return
+        }
+        curCols = tiDisplayCols(tiSlice(this.text, ls, this.cursor - ls))
+        prevEnd = ls - 1
+        prevStart = this.lineStartAt(prevEnd)
+        this.setCursorWithSel(this.bytePosForDisplayCol(prevStart, prevEnd, curCols), extendSel)
+    }
+
+    func moveDown(extendSel: bool) -> nil {
+        le = this.lineEndAt(this.cursor)
+        if le >= len(this.text) {
+            this.setCursorWithSel(len(this.text), extendSel)
+            return
+        }
+        ls = this.lineStartAt(this.cursor)
+        curCols = tiDisplayCols(tiSlice(this.text, ls, this.cursor - ls))
+        nextStart = le + 1
+        nextEnd = this.lineEndAt(nextStart)
+        this.setCursorWithSel(this.bytePosForDisplayCol(nextStart, nextEnd, curCols), extendSel)
+    }
+
+    # --- Hangul / CJK IME Composition ---
+
+    func imeStart() -> nil {
+        if this.readOnly { return }
+        if this.hasSelection() {
+            this.pushUndo()
+            this.replaceRangeInternal(this.selStart(), this.selEnd(), "")
+        }
+        this.imeComposing = true
+        this.imePreedit = ""
+        this.imeCaretBytes = 0
+    }
+
+    func imeUpdate(preedit: str, caretBytes: int) -> nil {
+        if this.readOnly { return }
+        if !this.imeComposing { this.imeStart() }
+        this.imePreedit = this.sanitizeInsert(preedit)
+        if caretBytes < 0 {
+            this.imeCaretBytes = len(this.imePreedit)
+        } else {
+            this.imeCaretBytes = clamp(caretBytes, 0, len(this.imePreedit))
+        }
+    }
+
+    func imeCommit(finalText: str) -> bool {
+        if this.readOnly { return false }
+        committed = finalText
+        if committed == "" { committed = this.imePreedit }
+        this.imeComposing = false
+        this.imePreedit = ""
+        this.imeCaretBytes = 0
+        if committed == "" { return false }
+        return this.insertText(committed)
+    }
+
+    func imeCancel() -> nil {
+        this.imeComposing = false
+        this.imePreedit = ""
+        this.imeCaretBytes = 0
+    }
+
+    func displayTextWithIme() -> str {
+        if !this.imeComposing || this.imePreedit == "" { return this.text }
+        pre = tiSlice(this.text, 0, this.cursor)
+        suf = tiSlice(this.text, this.cursor, len(this.text) - this.cursor)
+        return pre + this.imePreedit + suf
+    }
+
+    func imeCaretCols() -> int {
+        lc = this.cursorLineCol()
+        if !this.imeComposing || this.imePreedit == "" { return lc[1] }
+        return lc[1] + tiDisplayCols(tiSlice(this.imePreedit, 0, this.imeCaretBytes))
+    }
+
+    func handleKey(ev: UiEvent) -> str {
+        k = ev.key.trim().toLower()
+        mod = ev.ctrl || ev.meta
+        wordMod = ev.ctrl || ev.alt
+        if mod && k == "a" { this.selectAll(); return "select-all" }
+        if mod && k == "c" { _ = this.copy(); return "copy" }
+        if mod && k == "x" { _ = this.cut(); return "cut" }
+        if mod && k == "v" { _ = this.paste(ev.value); return "paste" }
+        if mod && k == "z" && ev.shift { if this.redo() { return "redo" } return "noop" }
+        if mod && k == "z" { if this.undo() { return "undo" } return "noop" }
+        if mod && k == "y" { if this.redo() { return "redo" } return "noop" }
+        if k == "arrowleft" {
+            if wordMod { this.moveWordLeft(ev.shift) } else { this.moveLeft(ev.shift) }
+            return "move"
+        }
+        if k == "arrowright" {
+            if wordMod { this.moveWordRight(ev.shift) } else { this.moveRight(ev.shift) }
+            return "move"
+        }
+        if k == "arrowup" { this.moveUp(ev.shift); return "move" }
+        if k == "arrowdown" { this.moveDown(ev.shift); return "move" }
+        if k == "home" {
+            if mod { this.moveDocStart(ev.shift) } else { this.moveLineStart(ev.shift) }
+            return "move"
+        }
+        if k == "end" {
+            if mod { this.moveDocEnd(ev.shift) } else { this.moveLineEnd(ev.shift) }
+            return "move"
+        }
+        if k == "backspace" {
+            if wordMod { _ = this.deleteWordLeft() } else { _ = this.backspace() }
+            return "edit"
+        }
+        if k == "delete" {
+            if wordMod { _ = this.deleteWordRight() } else { _ = this.deleteForward() }
+            return "edit"
+        }
+        if k == "enter" {
+            if this.multiline { _ = this.insertNewline(); return "edit" }
+            return "submit"
+        }
+        if !mod && !ev.alt && ev.value != "" {
+            _ = this.insertText(ev.value)
+            return "edit"
+        }
+        return "noop"
+    }
+
+    func toNode(id: str, placeholder: str, actionId: str) -> UiNode {
+        kind = NodeKind.Input
+        if this.multiline { kind = NodeKind.TextArea }
+        n = UiNode(id, kind)
+        n.setProp("value", this.displayTextWithIme())
+        n.setProp("placeholder", placeholder)
+        n.setProp("cursor", str(this.cursor))
+        if this.hasSelection() {
+            n.setProp("selStart", str(this.selStart()))
+            n.setProp("selEnd", str(this.selEnd()))
+        }
+        if this.imeComposing {
+            n.setProp("imePreedit", this.imePreedit)
+            n.setProp("imeCaret", str(this.imeCaretBytes))
+        }
+        n.setAria("role", "textbox")
+        if this.multiline { n.setAria("aria-multiline", "true") }
+        n.onEvent("input", actionId)
+        return n
+    }
+}

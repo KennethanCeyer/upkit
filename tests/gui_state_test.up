@@ -2,7 +2,9 @@
 # focus ring cycling, high-contrast themes, DPI/resize caching, Korean/CJK IME, and drop modal.
 
 import NativePtyManager from src.native.pty_native
-import TermAppState, TermWindow, TermTheme, encodeUtf8Cp from src.native.term_state
+import TermTheme from src.native.term_grid
+import TermWindow from src.native.term_workspace
+import TermAppState, writeRgbaPng, encodeUtf8Cp, utf8PopLastChar from src.native.term_state
 import GUI_FOCUS_TERMINAL, GUI_FOCUS_TABBAR, GUI_FOCUS_AGENT, GUI_FOCUS_SEARCH, GUI_FOCUS_SETTINGS, GUI_FOCUS_DROP_MODAL, GUI_FOCUS_HIST, guiUtf8DisplayCols, guiTruncateUtf8, guiCommitTabRename, guiBorderColor, guiFocusRingColor, guiFocusRingWidth, guiStatusBarHeight, guiActiveAgentHeight, guiTabBounds, guiHitTitlebarZone, guiComputeDpiFontPx, guiSyncDpiScale, guiApplyWindowLayout, guiInvalidateLayoutCache, guiClearPointerFocusRing, guiCycleFocus, guiStepTabBarFocus, guiActivateFocusedLandmark, guiComputeFocusRing, guiComputeTerminalImeBox, guiComputeInputImeBox, guiComputeImeCaretRect, guiComputeDropModalLayout, guiDropModalClick, guiDropModalKey from src.native.gui_state
 
 test "shared gui_state: UTF-8 CJK/Hangul display cols, safe truncation, titlebar zones, and DPI/layout caching" {

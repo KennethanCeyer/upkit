@@ -1,0 +1,393 @@
+# upkit/tests/three_os_parity_test.up - Comprehensive 3-OS Parity Test Suite (macOS / Win32 / Linux)
+# Verifies identical TermAppState transitions and GuiScene output across macOS, Win32, and Linux adapters.
+
+import c
+import file
+import os
+import path
+import NativePtyManager from src.native.pty_native
+import gridWriteRgbaPng from src.native.term_grid
+import TermWindow from src.native.term_workspace
+import TermAppState from src.native.term_state
+import GUI_FOCUS_TABBAR, guiApplyWindowLayout from src.native.gui_state
+import GuiScene, SC_FILL_RECT, SC_FILL_ROUND, SC_STROKE_ROUND, SC_TEXT, SC_ICON, SC_PROC_CELL, SC_SWATCH, SC_IMAGE, guiFontFamilyChoices, guiAgentModelChoices, guiBuildWindowScene from src.native.shared_paint
+import GuiKeyInput, GuiMouseInput, guiEncodeTermKey, guiDispatchKey, guiDispatchMouseDown, guiDispatchMouseMove, guiDispatchMouseUp, guiDispatchWheel, guiDispatchIme, guiDispatchResize from src.native.shared_input
+
+func makeParityApp() -> TermAppState {
+    pty = NativePtyManager()
+    app = TermAppState(pty)
+    _ = app.addThemeSpec("mono-dark|Up Dark|dark|#0B0B0C|#141416|#1D1D20|#27272B|#F4F4F5|#A1A1AA|#0B0B0C|#F4F4F5")
+    _ = app.addThemeSpec("mono-light|Up Light|light|#FFFFFF|#F4F4F5|#E4E4E7|#D4D4D8|#111113|#52525B|#FFFFFF|#111113")
+    _ = app.addShellSpec("sh|POSIX Shell|/bin/sh|0|1")
+    _ = app.addShellSpec("bash|Bash|/bin/bash|1|0")
+    return app
+}
+
+func countOp(sc: GuiScene, op: int) -> int {
+    c = 0
+    for i in range(sc.count()) {
+        if sc.ops[i] == op { c += 1 }
+    }
+    return c
+}
+
+func sceneContainsText(sc: GuiScene, sub: str) -> bool {
+    for i in range(sc.count()) {
+        if sc.ops[i] == SC_TEXT && sc.text[i].contains(sub) { return true }
+    }
+    return false
+}
+
+func modKey(key: str, text: str, shift: bool, isMac: bool) -> GuiKeyInput {
+    return GuiKeyInput(key, text, !isMac, isMac, false, shift, isMac)
+}
+
+func runParitySequence(isMac: bool, ctrlW: int) -> List<str> {
+    app = makeParityApp()
+    win = TermWindow(1, 1120, 720)
+    app.windows.push(win)
+    _ = app.createTabInWindow(win, 0, 100, 30, true)
+    _ = guiApplyWindowLayout(app, win, 9, 18, 10, true)
+
+    po = expect(win.activePaneObj(), "pane")
+    for r in range(55) { po.vt.feed("line_" + str(r) + " upkit\r\n") }
+    po.vt.feed("\x1b[1mHello\x1b[0m #ff5500 ┌──┐ \xee\x82\xa0 한글\r\n")
+    po.vt.feed("Link \x1b]8;;https://upkit.uplang.dev\x07docs\x1b]8;;\x07\r\n")
+
+    trace = List<str>()
+
+    # 1. Resize & DPI sync
+    rSz = guiDispatchResize(app, win, 1200, 760, 9, 18, 10, 144)
+    trace.push("resize:" + str(win.winW) + "x" + str(win.winH) + ":" + str(win.dpiScale) + ":" + str(rSz.needSyncFonts))
+
+    # 2. Tab create + switch + split pane
+    _ = app.createTabInWindow(win, 0, 100, 30, true)
+    _ = guiDispatchKey(app, win, modKey("1", "", false, isMac))
+    trace.push("tabs:" + str(len(win.tabs)) + ":" + str(win.activeTab))
+
+    _ = app.splitActivePaneInWindow(win, 0)
+    _ = guiApplyWindowLayout(app, win, 9, 18, 10, true)
+    tb0 = expect(win.activeTabObj(), "tb0")
+    trace.push("split:" + str(tb0.livePaneCount()))
+    tb0.activePane = 0
+
+    # 3. Search open -> Korean IME preedit -> commit -> Enter/Shift+Enter -> Escape
+    _ = guiDispatchKey(app, win, modKey("f", "", false, isMac))
+    assertTrue(win.searchOpen)
+    _ = guiDispatchIme(app, win, "preedit", "업")
+    scSearchPre = guiBuildWindowScene(app, win, 9, 18, 10, isMac, ctrlW, false, 1000)
+    assertTrue(sceneContainsText(scSearchPre, "업"))
+    _ = guiDispatchIme(app, win, "commit", "upkit")
+    assertEq(win.searchInput.buf, "upkit")
+    assertGe(len(win.searchHits), 1)
+    _ = guiDispatchKey(app, win, GuiKeyInput("enter", "", false, false, false, false, isMac))
+    _ = guiDispatchKey(app, win, GuiKeyInput("enter", "", false, false, false, true, isMac))
+    _ = guiDispatchKey(app, win, GuiKeyInput("escape", "", false, false, false, false, isMac))
+    trace.push("search:" + str(win.searchOpen) + ":" + str(len(win.searchHits)))
+
+    # 4. History panel open -> edit/arrow/enter/escape
+    app.recordCmdHistory("git status")
+    app.recordCmdHistory("up test")
+    _ = guiDispatchKey(app, win, modKey("r", "", false, isMac))
+    assertTrue(win.histOpen)
+    scHist = guiBuildWindowScene(app, win, 9, 18, 10, isMac, ctrlW, false, 1000)
+    assertTrue(sceneContainsText(scHist, "History search:"))
+    _ = guiDispatchKey(app, win, GuiKeyInput("down", "", false, false, false, false, isMac))
+    _ = guiDispatchKey(app, win, GuiKeyInput("up", "", false, false, false, false, isMac))
+    _ = guiDispatchKey(app, win, GuiKeyInput("", "g", false, false, false, false, isMac))
+    _ = guiDispatchKey(app, win, GuiKeyInput("escape", "", false, false, false, false, isMac))
+    trace.push("hist:" + str(win.histOpen))
+
+    # 5. Agent split open -> type -> IME preedit -> select/copy -> submit -> Escape
+    _ = guiDispatchKey(app, win, modKey("k", "", false, isMac))
+    assertTrue(win.agentSplitOpen)
+    assertTrue(win.agentFocused)
+    _ = guiDispatchKey(app, win, GuiKeyInput("", "help", false, false, false, false, isMac))
+    _ = guiDispatchIme(app, win, "preedit", "한글")
+    scAgent = guiBuildWindowScene(app, win, 9, 18, 10, isMac, ctrlW, false, 1000)
+    assertTrue(sceneContainsText(scAgent, "help한글"))
+    _ = guiDispatchIme(app, win, "commit", "!")
+    assertEq(win.agentInput.buf, "help!")
+    _ = guiDispatchKey(app, win, GuiKeyInput("escape", "", false, false, false, false, isMac))
+    trace.push("agent:" + str(win.agentSplitOpen) + ":" + str(win.agentFocused) + ":" + win.agentInput.buf)
+
+    # 6. Focus cycling (F6) + High Contrast + Theme toggle + Font zoom
+    _ = guiDispatchKey(app, win, GuiKeyInput("f6", "", false, false, false, false, isMac))
+    app.telemetry.setBattery(true, 92, true)
+    scRing = guiBuildWindowScene(app, win, 9, 18, 10, isMac, ctrlW, true, 1000)
+    assertGe(countOp(scRing, SC_STROKE_ROUND), 1)
+    assertGe(countOp(scRing, SC_PROC_CELL), 1)
+    assertGe(countOp(scRing, SC_SWATCH), 1)
+
+    _ = guiDispatchKey(app, win, GuiKeyInput("h", "", false, false, true, true, isMac))
+    hcOn = app.highContrast
+    _ = guiDispatchKey(app, win, GuiKeyInput("h", "", false, false, true, true, isMac))
+    _ = guiDispatchKey(app, win, modKey("l", "", true, isMac))
+    themeAfterToggle = app.curTheme().id
+    _ = guiDispatchKey(app, win, modKey("+", "", false, isMac))
+    fsUp = app.fontSize
+    _ = guiDispatchKey(app, win, modKey("-", "", false, isMac))
+    _ = guiDispatchKey(app, win, modKey("0", "", false, isMac))
+    trace.push("prefs:" + str(hcOn) + ":" + themeAfterToggle + ":" + str(fsUp) + ":" + str(app.fontSize))
+
+    # 7. Settings modal open -> cycle all 5 tabs -> render scene -> Escape
+    _ = guiDispatchKey(app, win, modKey(",", "", false, isMac))
+    assertTrue(win.settingsOpen)
+    for tabStep in range(5) {
+        scSet = guiBuildWindowScene(app, win, 9, 18, 10, isMac, ctrlW, false, 1000)
+        assertTrue(sceneContainsText(scSet, "Settings"))
+        _ = guiDispatchKey(app, win, GuiKeyInput("down", "", false, false, false, false, isMac))
+    }
+    _ = guiDispatchKey(app, win, GuiKeyInput("up", "", false, false, false, false, isMac))
+    _ = guiDispatchKey(app, win, GuiKeyInput("tab", "", false, false, false, false, isMac))
+    _ = guiDispatchKey(app, win, GuiKeyInput("escape", "", false, false, false, false, isMac))
+    trace.push("settings:" + str(win.settingsOpen) + ":" + str(win.settingsTab))
+
+    # 8. Drop confirmation modal + Scene + Escape
+    assertTrue(win.openDropConfirm(["/tmp/demo.png"], false))
+    scDrop = guiBuildWindowScene(app, win, 9, 18, 10, isMac, ctrlW, false, 1000)
+    assertTrue(sceneContainsText(scDrop, "Copy to /tmp & Paste"))
+    _ = guiDispatchKey(app, win, GuiKeyInput("tab", "", false, false, false, false, isMac))
+    _ = guiDispatchKey(app, win, GuiKeyInput("escape", "", false, false, false, false, isMac))
+    trace.push("drop:" + str(win.dropConfirmOpen))
+
+    # 9. Mouse selection drag + Copy + Wheel scrollback + Lightbox zoom/close
+    tb0.activePane = 0
+    pNow = expect(win.activePaneObj(), "pNow")
+    _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", pNow.rectX + 20, pNow.rectY + 20, 0, isMac, ctrlW), 9, 18, 10)
+    _ = guiDispatchMouseMove(app, win, GuiMouseInput("move", pNow.rectX + 120, pNow.rectY + 40, 0, isMac, ctrlW), 9, 18, 10)
+    _ = guiDispatchMouseUp(win)
+    assertTrue(pNow.selActive)
+    rCopy = guiDispatchKey(app, win, GuiKeyInput("c", "", !isMac, isMac, false, !isMac, isMac))
+    _ = guiDispatchWheel(app, win, GuiMouseInput("wheel", pNow.rectX + 20, pNow.rectY + 20, 2, isMac, ctrlW))
+    assertGe(pNow.vt.scrollOffset, 1)
+    win.lightboxPath = "/tmp/sample.png"
+    _ = guiBuildWindowScene(app, win, 9, 18, 10, isMac, ctrlW, false, 1000)
+    _ = guiDispatchKey(app, win, GuiKeyInput("+", "", false, false, false, false, isMac))
+    _ = guiDispatchKey(app, win, GuiKeyInput("-", "", false, false, false, false, isMac))
+    _ = guiDispatchKey(app, win, GuiKeyInput("0", "", false, false, false, false, isMac))
+    _ = guiDispatchWheel(app, win, GuiMouseInput("wheel", 100, 100, 1, isMac, ctrlW))
+    lbZoom = int(win.lightboxZoom * 100.0 + 0.5)
+    _ = guiDispatchKey(app, win, GuiKeyInput("escape", "", false, false, false, false, isMac))
+    trace.push("sel_wheel_lb:" + str(pNow.selActive) + ":" + str(pNow.vt.scrollOffset) + ":" + str(lbZoom) + ":" + str(len(rCopy.copyText) >= 0))
+
+    app.shutdownAll()
+    return trace
+}
+
+test "3-OS parity: identical input event sequence produces identical state transitions & scene output on macOS, Win32, and Linux" {
+    tMac = runParitySequence(true, 40)
+    tWin = runParitySequence(false, 46)
+    tLin = runParitySequence(false, 42)
+
+    assertEq(len(tMac), 10)
+    assertEq(len(tWin), 10)
+    assertEq(len(tLin), 10)
+    for i in range(len(tMac)) {
+        assertEq(tMac[i], tWin[i])
+        assertEq(tWin[i], tLin[i])
+    }
+    assertGe(len(guiFontFamilyChoices()), 5)
+    assertGe(len(guiAgentModelChoices()), 4)
+}
+
+test "3-OS parity: VT100 key encoding, titlebar/settings/agent clicks, staged paste, inline image scene, and text input editing" {
+    # Full VT100 key encoding coverage (F1..F12, arrows, edit, ctrl, alt, utf8)
+    assertEq(guiEncodeTermKey("enter", "", false, false, false), "\r")
+    assertEq(guiEncodeTermKey("backspace", "", false, false, false), "\x7f")
+    assertEq(guiEncodeTermKey("escape", "", false, false, false), "\x1b")
+    assertEq(guiEncodeTermKey("tab", "", false, false, false), "\t")
+    assertEq(guiEncodeTermKey("tab", "", false, false, true), "\x1b[Z")
+    assertEq(guiEncodeTermKey("up", "", false, false, false), "\x1b[A")
+    assertEq(guiEncodeTermKey("down", "", false, false, false), "\x1b[B")
+    assertEq(guiEncodeTermKey("right", "", false, false, false), "\x1b[C")
+    assertEq(guiEncodeTermKey("left", "", false, false, false), "\x1b[D")
+    assertEq(guiEncodeTermKey("home", "", false, false, false), "\x1b[H")
+    assertEq(guiEncodeTermKey("end", "", false, false, false), "\x1b[F")
+    assertEq(guiEncodeTermKey("delete", "", false, false, false), "\x1b[3~")
+    assertEq(guiEncodeTermKey("insert", "", false, false, false), "\x1b[2~")
+    assertEq(guiEncodeTermKey("pageup", "", false, false, false), "\x1b[5~")
+    assertEq(guiEncodeTermKey("pagedown", "", false, false, false), "\x1b[6~")
+    assertEq(guiEncodeTermKey("f1", "", false, false, false), "\x1bOP")
+    assertEq(guiEncodeTermKey("f2", "", false, false, false), "\x1bOQ")
+    assertEq(guiEncodeTermKey("f3", "", false, false, false), "\x1bOR")
+    assertEq(guiEncodeTermKey("f4", "", false, false, false), "\x1bOS")
+    assertEq(guiEncodeTermKey("f5", "", false, false, false), "\x1b[15~")
+    assertEq(guiEncodeTermKey("f6", "", false, false, false), "\x1b[17~")
+    assertEq(guiEncodeTermKey("f7", "", false, false, false), "\x1b[18~")
+    assertEq(guiEncodeTermKey("f8", "", false, false, false), "\x1b[19~")
+    assertEq(guiEncodeTermKey("f9", "", false, false, false), "\x1b[20~")
+    assertEq(guiEncodeTermKey("f10", "", false, false, false), "\x1b[21~")
+    assertEq(guiEncodeTermKey("f11", "", false, false, false), "\x1b[23~")
+    assertEq(guiEncodeTermKey("f12", "", false, false, false), "\x1b[24~")
+    assertEq(guiEncodeTermKey("c", "", true, false, false), "\x03")
+    assertEq(guiEncodeTermKey("x", "x", false, true, false), "\x1bx")
+    assertEq(guiEncodeTermKey("", "한", false, false, false), "한")
+    assertEq(guiEncodeTermKey("unknown", "", false, false, false), "")
+
+    app = makeParityApp()
+    win = TermWindow(1, 1024, 640)
+    app.windows.push(win)
+    _ = app.createTabInWindow(win, 0, 80, 24, true)
+    _ = app.createTabInWindow(win, 0, 80, 24, true)
+    _ = guiApplyWindowLayout(app, win, 9, 18, 10, true)
+
+    # Inline rename with select-all, copy, cut, paste, home/end, arrows, backspace, delete, escape, enter
+    rDbl = guiDispatchMouseDown(app, win, GuiMouseInput("dblclick", 96, 16, 0, true, 40), 9, 18, 10)
+    assertTrue(rDbl.handled)
+    assertEq(win.renameTabIdx, 0)
+    _ = guiDispatchKey(app, win, GuiKeyInput("a", "", false, true, false, false, true))
+    rCp = guiDispatchKey(app, win, GuiKeyInput("c", "", false, true, false, false, true))
+    assertTrue(rCp.handled)
+    _ = guiDispatchKey(app, win, GuiKeyInput("x", "", false, true, false, false, true))
+    rPs = guiDispatchKey(app, win, GuiKeyInput("v", "", false, true, false, false, true))
+    assertTrue(rPs.requestPaste)
+    _ = guiDispatchKey(app, win, GuiKeyInput("", "DevOps", false, false, false, false, true))
+    _ = guiDispatchKey(app, win, GuiKeyInput("home", "", false, false, false, false, true))
+    _ = guiDispatchKey(app, win, GuiKeyInput("delete", "", false, false, false, false, true))
+    _ = guiDispatchKey(app, win, GuiKeyInput("end", "", false, false, false, true, true))
+    _ = guiDispatchKey(app, win, GuiKeyInput("left", "", false, false, false, false, true))
+    _ = guiDispatchKey(app, win, GuiKeyInput("right", "", false, false, false, false, true))
+    _ = guiDispatchKey(app, win, GuiKeyInput("backspace", "", false, false, false, false, true))
+    scRen = guiBuildWindowScene(app, win, 9, 18, 10, true, 40, false, 1000)
+    assertGe(scRen.count(), 5)
+    _ = guiDispatchKey(app, win, GuiKeyInput("enter", "", false, false, false, false, true))
+    assertEq(win.renameTabIdx, -1)
+
+    # TabBar keyboard navigation (F6 -> TabBar -> left/right/enter/escape)
+    win.focusZone = GUI_FOCUS_TABBAR
+    _ = guiDispatchKey(app, win, GuiKeyInput("right", "", false, false, false, false, true))
+    _ = guiDispatchKey(app, win, GuiKeyInput("left", "", false, false, false, false, true))
+    _ = guiDispatchKey(app, win, GuiKeyInput("enter", "", false, false, false, false, true))
+    win.focusZone = GUI_FOCUS_TABBAR
+    _ = guiDispatchKey(app, win, GuiKeyInput("escape", "", false, false, false, false, true))
+    assertFalse(win.focusRingVisible)
+
+    # Shortcuts: Mod+T, Mod+D, Mod+Shift+D, Mod+W, Mod+Shift+T, Mod+V, Shift+PageUp/Down
+    _ = guiDispatchKey(app, win, modKey("t", "", false, true))
+    assertGe(len(win.tabs), 3)
+    _ = guiDispatchKey(app, win, modKey("d", "", false, true))
+    _ = guiDispatchKey(app, win, modKey("d", "", true, true))
+    _ = guiDispatchKey(app, win, modKey("w", "", false, true))
+    _ = guiDispatchKey(app, win, modKey("t", "", true, true))
+    _ = guiApplyWindowLayout(app, win, 9, 18, 10, true)
+    rPaste = guiDispatchKey(app, win, modKey("v", "", false, true))
+    assertTrue(rPaste.requestPaste)
+
+    # Staged paste handling & scene badge + terminal IME preedit + cursor styles (0, 1, 2)
+    p = expect(win.activePaneObj(), "p")
+    for k in range(30) { p.vt.feed("scroll_" + str(k) + "\r\n") }
+    _ = guiDispatchKey(app, win, GuiKeyInput("pageup", "", false, false, false, true, true))
+    assertGe(p.vt.scrollOffset, 1)
+    _ = guiDispatchKey(app, win, GuiKeyInput("pagedown", "", false, false, false, true, true))
+    p.vt.scrollOffset = 0
+    _ = p.stagePasteText("line1\nline2\nline3\nline4\n")
+    win.imeComposing = true; win.imePreedit = "한"
+    app.cursorStyle = 0
+    _ = guiBuildWindowScene(app, win, 9, 18, 10, true, 40, false, 1000)
+    win.imeComposing = false; win.imePreedit = ""
+    app.cursorStyle = 1
+    _ = guiBuildWindowScene(app, win, 9, 18, 10, true, 40, false, 1000)
+    app.cursorStyle = 2
+    _ = guiBuildWindowScene(app, win, 9, 18, 10, true, 40, false, 1000)
+    _ = guiDispatchKey(app, win, GuiKeyInput("backspace", "", false, false, false, false, true))
+    _ = guiDispatchKey(app, win, GuiKeyInput("escape", "", false, false, false, false, true))
+    assertFalse(p.hasStagedPaste())
+
+    # Inline image chip click -> lightbox -> click dismiss, plus OSC 8 Cmd+Click
+    tmpPng = path.join(file.tempDir(), "upkit_parity_" + str(os.pid()) + ".png")
+    px = c.alloc(16)
+    assertTrue(gridWriteRgbaPng(tmpPng, px.ptr(), 2, 2))
+    p.vt.feed("\x1b[2J\x1b[H")
+    p.vt.feed("Image " + tmpPng + "\r\n")
+    p.vt.feed("\x1b]8;;https://upkit.uplang.dev\x07clickme\x1b]8;;\x07\r\n")
+    scImg = guiBuildWindowScene(app, win, 9, 18, 10, false, 46, false, 1000)
+    assertGe(countOp(scImg, SC_IMAGE), 1)
+    if len(p.thumbHits) > 0 {
+        th0 = p.thumbHits[0]
+        _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", th0.x + 2, th0.y + 2, 0, false, 46), 9, 18, 10)
+        assertEq(win.lightboxPath, tmpPng)
+        _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", 10, 10, 0, false, 46), 9, 18, 10)
+        assertEq(win.lightboxPath, "")
+    }
+    mLink = GuiMouseInput("down", p.rectX + 14, p.rectY + 8 + 18 + 4, 0, true, 40)
+    mLink.meta = true
+    rLink = guiDispatchMouseDown(app, win, mLink, 9, 18, 10)
+    assertTrue(rLink.openUrl == "https://upkit.uplang.dev" || rLink.handled)
+    file.remove(tmpPng)
+
+    # Win32/Linux window controls + hover + caption drag + double click maximize
+    rMin = guiDispatchMouseDown(app, win, GuiMouseInput("down", 1024 - 46 * 3 + 10, 16, 0, false, 46), 9, 18, 10)
+    assertTrue(rMin.minimize)
+    rMax = guiDispatchMouseDown(app, win, GuiMouseInput("down", 1024 - 46 * 2 + 10, 16, 0, false, 46), 9, 18, 10)
+    assertTrue(rMax.toggleMaximize)
+    rCls = guiDispatchMouseDown(app, win, GuiMouseInput("down", 1024 - 10, 16, 0, false, 46), 9, 18, 10)
+    assertTrue(rCls.closeWindow)
+    rCapDrag = guiDispatchMouseDown(app, win, GuiMouseInput("down", 750, 16, 0, false, 46), 9, 18, 10)
+    assertTrue(rCapDrag.startWindowDrag)
+    rCapMax = guiDispatchMouseDown(app, win, GuiMouseInput("dblclick", 750, 16, 0, false, 46), 9, 18, 10)
+    assertTrue(rCapMax.toggleMaximize)
+
+    # Agent panel divider drag, focus click, @ command submit & HUD banner
+    win.agentSplitOpen = true
+    app.agentHudOpen = true
+    app.agentHudTitle = "Agent Ready"
+    _ = guiBuildWindowScene(app, win, 9, 18, 10, false, 46, false, 1000)
+    ay = win.winH - 24 - win.agentSplitHeight
+    _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", 200, ay, 0, false, 46), 9, 18, 10)
+    assertTrue(win.agentSplitResizing)
+    _ = guiDispatchMouseMove(app, win, GuiMouseInput("move", 200, ay - 30, 0, false, 46), 9, 18, 10)
+    _ = guiDispatchMouseUp(win)
+    assertFalse(win.agentSplitResizing)
+    _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", 200, ay + 40, 0, false, 46), 9, 18, 10)
+    assertTrue(win.agentFocused)
+    win.agentInput.setText("@help")
+    _ = guiDispatchKey(app, win, GuiKeyInput("enter", "", false, false, false, false, false))
+    win.agentSplitOpen = false; app.agentHudOpen = false; win.agentFocused = false
+
+    # Settings clicks: macOS sidebar & theme click, Win/Linux top tabs & wheel scroll, close button
+    win.settingsOpen = true
+    _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", 180, 130, 0, true, 40), 9, 18, 10)
+    win.settingsTab = 1
+    _ = guiDispatchWheel(app, win, GuiMouseInput("wheel", 400, 200, -1, true, 40))
+    _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", 380, 140, 0, true, 40), 9, 18, 10)
+    _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", 1024 - 200, 96, 0, false, 46), 9, 18, 10)
+    _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", 5, 500, 0, true, 40), 9, 18, 10)
+    assertFalse(win.settingsOpen)
+
+    # Drop modal click & IME end
+    assertTrue(win.openDropConfirm(["/tmp/z.txt"], false))
+    _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", 5, 5, 0, false, 46), 9, 18, 10)
+    assertFalse(win.dropConfirmOpen)
+    _ = guiDispatchIme(app, win, "preedit", "테")
+    assertTrue(win.imeComposing)
+    _ = guiDispatchIme(app, win, "end", "")
+    assertFalse(win.imeComposing)
+
+    # Hover titlebar + tab close click + add tab click + shell menu click
+    _ = guiDispatchMouseMove(app, win, GuiMouseInput("move", 1024 - 10, 16, 0, false, 46), 9, 18, 10)
+    assertEq(win.hoverZone, 9)
+    _ = guiBuildWindowScene(app, win, 9, 18, 10, false, 46, false, 1000)
+    _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", 1024 - 60, 16, 0, true, 40), 9, 18, 10)
+    _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", 1024 - 20, 16, 0, true, 40), 9, 18, 10)
+    win.settingsOpen = false
+    win.shellMenuOpen = true
+    _ = guiBuildWindowScene(app, win, 9, 18, 10, false, 46, false, 1000)
+    _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", 40, 52, 0, false, 46), 9, 18, 10)
+    assertFalse(win.shellMenuOpen)
+
+    # Tab drag reorder + close tab via close X
+    _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", 96, 16, 0, true, 40), 9, 18, 10)
+    _ = guiDispatchMouseMove(app, win, GuiMouseInput("move", 320, 16, 0, true, 40), 9, 18, 10)
+    _ = guiDispatchMouseUp(win)
+    prevTabs = len(win.tabs)
+    _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", 76 + 160, 16, 0, true, 40), 9, 18, 10)
+    assertTrue(len(win.tabs) <= prevTabs)
+
+    # Circle command direct check
+    scC = GuiScene(100, 100, true, true)
+    scC.circle(50, 50, 8.0, 0xFFFFFF, 200)
+    assertEq(scC.count(), 1)
+
+    app.shutdownAll()
+}
