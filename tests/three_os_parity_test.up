@@ -311,7 +311,7 @@ test "3-OS parity: VT100 key encoding, titlebar/settings/agent clicks, staged pa
     if len(pImg.thumbHits) > 0 {
         th0 = pImg.thumbHits[0]
         _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", th0.x + 2, th0.y + 2, 0, false, 46), 9, 18, 10)
-        assertEq(win.lightboxPath, tmpPng)
+        assertEq(win.lightboxPath.replace("\\", "/"), tmpPng.replace("\\", "/"))
         _ = guiDispatchMouseDown(app, win, GuiMouseInput("down", 10, 10, 0, false, 46), 9, 18, 10)
         assertEq(win.lightboxPath, "")
     }
