@@ -722,7 +722,10 @@ func wMeasureTextWidth(hdc: Ptr, font: Ptr, text: str) -> int {
     of = wSelectObject(hdc, font)
     ws = c.utf16(text)
     sz = WinSize()
-    wGetTextExtentPoint32W(hdc, ws.ptr(), len(ws) / 2 - 1, sz.cPtr())
+    wchars = (ws.len() / 2) - 1
+    if wchars > 0 {
+        wGetTextExtentPoint32W(hdc, ws.ptr(), wchars, sz.cPtr())
+    }
     wSelectObject(hdc, of)
     if sz.cx > 0 { return sz.cx }
     return len(text) * 8
