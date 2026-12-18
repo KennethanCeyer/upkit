@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  UP_VERSION: "0.3.0"
+  UP_VERSION: "0.4.1"
 
 jobs:
   release-native:
@@ -18,7 +18,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install standalone up v0.3.0
+      - name: Install standalone up v0.4.1
         shell: bash
         run: |
           set -euo pipefail
