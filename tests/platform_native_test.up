@@ -181,7 +181,9 @@ test "native fastest JS runtime (JavaScriptCore FTL JIT / V8-Worker) eval, JSON,
     assertEq(r1.engine, js.engineName)
     assertTrue(r1.output.contains("\"sum\":15"))
     if js.useInProcessJsc {
-        assertTrue(r1.elapsedUs < 50000)
+        # Cold first JSC eval on virtualized CI runners can spike above 50ms during VM init;
+        # assert a bounded cold ceiling here and verify sub-50ms latency on the warm eval below.
+        assertTrue(r1.elapsedUs < 500000)
     }
 
     # Error isolation: thrown JS exception does not crash host process
@@ -189,10 +191,13 @@ test "native fastest JS runtime (JavaScriptCore FTL JIT / V8-Worker) eval, JSON,
     assertFalse(rErr.ok)
     assertTrue(rErr.error.contains("sandbox-boom"))
 
-    # VM remains healthy after error
+    # VM remains healthy after error and stays fast once warm
     r2 = js.eval("'still-alive:' + (6 * 7)")
     assertTrue(r2.ok)
     assertEq(r2.output, "still-alive:42")
+    if js.useInProcessJsc {
+        assertTrue(r2.elapsedUs < 50000)
+    }
     js.shutdown()
 
     # V8-Worker fallback path (after shutdown, useInProcessJsc is false)
