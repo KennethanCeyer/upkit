@@ -6,7 +6,7 @@
 <h1 align="center">upkit</h1>
 
 <p align="center">
-  A cross-platform desktop GUI toolkit for <a href="https://uplang.dev">up</a> on Linux, macOS, and Windows.
+  Desktop GUI toolkit for <a href="https://uplang.dev">up</a> (macOS, Linux, Windows).
 </p>
 
 <p align="center">
@@ -17,21 +17,29 @@
 </p>
 
 <p align="center">
-  <img src="./docs/assets/sample_app_dark.png#gh-dark-mode-only" width="800" alt="Native GTK3 window capture of examples/notes_app.up in dark mode" />
-  <img src="./docs/assets/sample_app_light.png#gh-light-mode-only" width="800" alt="Native GTK3 window capture of examples/notes_app.up in light mode" />
+  <img src="./docs/assets/sample_app_dark.png#gh-dark-mode-only" width="800" alt="examples/notes_app.up running on macOS in dark mode" />
+  <img src="./docs/assets/sample_app_light.png#gh-light-mode-only" width="800" alt="examples/notes_app.up running on macOS in light mode" />
 </p>
 
-`upkit` renders directly through OS desktop frameworks (X11/Cairo with GTK3 fallback on Linux, Win32 + DWM on Windows, AppKit on macOS) via `up` C bindings, with no C wrapper build step, no bundled browser engine, and no garbage-collection pauses. Apps compile into a single executable (from `82 KB` stripped up to `~405 KB` with all optional modules) with window and tray icons, declarative widgets, 88 Light/Dark themes, and optional PTY and embedded JS modules.
+`upkit` calls OS windowing and drawing APIs directly through `up`'s C FFI (AppKit and CoreGraphics on macOS, X11/Cairo or GTK3 on Linux, Win32 and DWM on Windows). Apps build into a standalone executable without bundling a browser engine.
+
+Included modules:
+- Layout solvers: Flexbox, Grid, nested split panes, and virtual lists
+- Widgets, form validation, keyboard navigation, and command palette
+- Window and system tray icons
+- 88 Light/Dark themes and `.colortheme` import
+- Headless UI test driver for CI
+- Optional PTY (`forkpty` / ConPTY) and embedded JS modules
 
 ## Install
 
-Requires [`up` v0.3.0](https://github.com/KennethanCeyer/up/releases/tag/v0.3.0) or newer:
+Requires [`up` v0.3.0](https://github.com/KennethanCeyer/up/releases/tag/v0.3.0) or later:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.3.0/install.sh | UP_VERSION=0.3.0 sh
 ```
 
-Add `upkit` to your `up` project with [upkg](https://upkg.uplang.dev):
+Add `upkit` with [upkg](https://upkg.uplang.dev):
 
 ```bash
 up pkg add upkit
@@ -48,7 +56,7 @@ upkit = "^0.1.0"
 ```
 
 <details>
-<summary>Local development from source</summary>
+<summary>Run from a local clone</summary>
 
 ```bash
 git clone https://github.com/KennethanCeyer/upkit.git
@@ -60,8 +68,6 @@ up run examples/notes_app.up
 
 ## Quick Start
 
-Open a desktop window with a custom app icon, system tray icon, split sidebar, and monospace editor:
-
 ```up
 import NativeHost from upkit.platform.native_host
 
@@ -71,15 +77,15 @@ func main() {
     tray = host.trayCreate("upkit-notes", "docs/assets/app_icon.png", "upkit Notes")
 
     host.desktopReset()
-    host.desktopAddItem("release-notes.md", "docs/   1.4 KB", "# upkit 0.1\nNative desktop UI in up.\n")
+    host.desktopAddItem("release-notes.md", "docs/   1.4 KB", "# upkit 0.1\nDesktop UI in up.\n")
     host.desktopAddItem("upkg.toml", "root/   112 B", "[dependencies]\nupkit = \"^0.1.0\"\n")
 
-    host.desktopRun("Notes - upkit", "~/workspace/my-app", "dark", 920, 560, 0, "GTK3 Native   Tray Ready")
+    host.desktopRun("Notes - upkit", "~/workspace/my-app", "dark", 920, 560, 0, "Mono Dark   Tray Ready")
     if tray > 0 { host.trayDestroy(tray) }
 }
 ```
 
-Run directly or compile into a single executable:
+Run it directly or compile a release binary:
 
 ```bash
 up run main.up
@@ -88,13 +94,13 @@ up build -O3 -o dist/notes-app main.up
 
 ## Benchmarks
 
-Measured on an isolated **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04.5 LTS under Xvfb, OS page caches dropped; [run 50098335964](https://github.com/KennethanCeyer/up/actions/runs/50098335964))** across 7 desktop GUI frameworks opening an identical `800x520` split-pane window (1 warmup + median of 5 cold starts, median of 5 x 60 frame redraws, and full process-tree Peak RSS; sources and methodology in [benchmarks/](./benchmarks/README.md)):
+Each toolkit opens the same `800x520` split-pane window on an isolated GCP `n2-standard-8` VM (Ubuntu 24.04.5 LTS, Xvfb, page caches dropped; [CI run 50098335964](https://github.com/KennethanCeyer/up/actions/runs/50098335964)). Numbers are medians of 5 runs after 1 warmup. Benchmark sources and scripts are in [benchmarks/](./benchmarks/README.md).
 
 ![GUI Toolkit Benchmarks](./docs/assets/bench_gui_dark.svg#gh-dark-mode-only)
 ![GUI Toolkit Benchmarks](./docs/assets/bench_gui_light.svg#gh-light-mode-only)
 
 <details>
-<summary>Full measured results table on GCP n2-standard-8 (lower is better)</summary>
+<summary>Results table (lower is better)</summary>
 
 | Framework | Cold Start (1f) | 60 Frame Render | Peak Tree RSS | App + Runtime Size |
 | --- | ---: | ---: | ---: | ---: |
@@ -108,27 +114,27 @@ Measured on an isolated **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8
 
 </details>
 
-## Showcase (`upterm`)
+## Built with `upkit`
 
-[`upterm`](https://upterm.uplang.dev) is a cross-platform terminal built on `upkit` with nested splits, 88 themes, inline media, and IME support:
+[`upterm`](https://upterm.uplang.dev) is a terminal emulator built on `upkit` with split panes, 88 themes, inline media previews, and IME support. Captured on macOS:
 
 <p align="center">
-  <img src="./docs/assets/usecase_upterm_dark.png#gh-dark-mode-only" width="800" alt="Desktop window capture of upterm in dark mode" />
-  <img src="./docs/assets/usecase_upterm_light.png#gh-light-mode-only" width="800" alt="Desktop window capture of upterm in light mode" />
+  <img src="./docs/assets/usecase_upterm_dark.png#gh-dark-mode-only" width="800" alt="upterm running on macOS in dark mode" />
+  <img src="./docs/assets/usecase_upterm_light.png#gh-light-mode-only" width="800" alt="upterm running on macOS in light mode" />
 </p>
 
-## Documentation
+## Docs
 
-| Guide | What it covers |
+| Guide | Topic |
 | --- | --- |
-| [Sample App Tutorial](./docs/guides/sample_app.md) | Build and package a Light/Dark desktop app |
-| [App Icons & System Tray](./docs/guides/icons_and_tray.md) | Window icons, tray icons, and `.png`/`.ico`/`.icns` packaging |
-| [Developer Guide](./docs/GUIDE.md) | Reactive state, undo/redo, shortcuts, routing, and theming |
-| [Layout & Widgets](./docs/guides/layout_and_widgets.md) | Flexbox, Grid, split panes, virtual scrolling, and command palette |
-| [Theming & Media](./docs/guides/theming_and_media.md) | 88 palettes, `.colortheme` files, clipboard media, and lightbox |
-| [Native Host & Testing](./docs/guides/native_and_testing.md) | Single-binary builds, optional PTY/JS modules, and headless E2E tests |
-| [API Reference](./docs/REFERENCE.md) | Exported modules, classes, enums, and functions |
+| [Sample App](./docs/guides/sample_app.md) | Build and package the Notes example |
+| [Icons & System Tray](./docs/guides/icons_and_tray.md) | Window icons, tray icons, and OS icon files |
+| [Developer Guide](./docs/GUIDE.md) | State store, undo/redo, shortcuts, routing, theming |
+| [Layout & Widgets](./docs/guides/layout_and_widgets.md) | Flexbox, Grid, splits, virtual lists, command palette |
+| [Theming & Media](./docs/guides/theming_and_media.md) | 88 themes, `.colortheme`, inline media, lightbox |
+| [Native Host & Testing](./docs/guides/native_and_testing.md) | Single-binary builds, PTY/JS modules, headless tests |
+| [API Reference](./docs/REFERENCE.md) | Exported modules, classes, and functions |
 
 ## License
 
-Released under the [Apache License 2.0](./LICENSE).
+Apache License 2.0. See [LICENSE](./LICENSE).

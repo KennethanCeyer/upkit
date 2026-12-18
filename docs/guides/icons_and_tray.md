@@ -27,11 +27,11 @@ func main() {
 
 ### What Appears on Screen
 
-On Linux (GTK3), `setWindowIcon` loads the PNG into both the OS taskbar/Alt+Tab switcher (`gtk_window_set_icon_from_file`) and the left side of the native `GtkHeaderBar` titlebar. Below is a real close-up capture of the window bar created by the snippet above:
+On macOS (AppKit), `setWindowIcon` renders the PNG into the unified window titlebar alongside the native traffic lights. On Linux (GTK3), it loads the PNG into both the OS taskbar/Alt+Tab switcher (`gtk_window_set_icon_from_file`) and the left side of `GtkHeaderBar`. Below is a close-up capture of the macOS titlebar created by `examples/notes_app.up`:
 
 <p align="center">
-  <img src="../assets/guide_icon_header_dark.png#gh-dark-mode-only" width="820" alt="Real GTK3 HeaderBar capture showing the app icon on the left in dark mode" />
-  <img src="../assets/guide_icon_header_light.png#gh-light-mode-only" width="820" alt="Real GTK3 HeaderBar capture showing the app icon on the left in light mode" />
+  <img src="../assets/guide_icon_header_dark.png#gh-dark-mode-only" width="820" alt="macOS window titlebar capture showing the app icon in dark mode" />
+  <img src="../assets/guide_icon_header_light.png#gh-light-mode-only" width="820" alt="macOS window titlebar capture showing the app icon in light mode" />
 </p>
 
 On Windows (Win32), the same call loads an `.ico` file via `LoadImage` and applies both `ICON_SMALL` (titlebar) and `ICON_BIG` (taskbar and Alt+Tab) through `WM_SETICON`.

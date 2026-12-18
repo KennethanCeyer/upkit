@@ -6,11 +6,11 @@ The complete runnable file is included in this repository at [examples/notes_app
 
 ## What You Will Build
 
-Running the finished app opens a native OS window (GTK3 on Linux, Win32 on Windows). Every element you see below, the window bar, minimize/maximize/close buttons, search field, sidebar list, text editor, and status bar, is rendered natively without a browser engine.
+Running the finished app opens a desktop OS window (AppKit on macOS, GTK3/X11 on Linux, Win32 on Windows). Every element below, including the window bar, traffic lights or window controls, search field, sidebar list, text editor, and status bar, is rendered directly without a browser engine.
 
 <p align="center">
-  <img src="../assets/sample_app_dark.png#gh-dark-mode-only" width="820" alt="Real native GTK3 window capture of examples/notes_app.up in dark mode" />
-  <img src="../assets/sample_app_light.png#gh-light-mode-only" width="820" alt="Real native GTK3 window capture of examples/notes_app.up in light mode" />
+  <img src="../assets/sample_app_dark.png#gh-dark-mode-only" width="820" alt="examples/notes_app.up running on macOS in dark mode" />
+  <img src="../assets/sample_app_light.png#gh-light-mode-only" width="820" alt="examples/notes_app.up running on macOS in light mode" />
 </p>
 
 ## Prerequisites
@@ -112,8 +112,8 @@ func main() {
 When the window is open, clicking any row in the left sidebar automatically loads that document's text into the right editor pane and updates the active filename in the bottom status bar. Here is the real native window after selecting the fourth item (`tray-config.up`):
 
 <p align="center">
-  <img src="../assets/guide_sample_selected_dark.png#gh-dark-mode-only" width="820" alt="Native GTK3 Notes window with tray-config.up selected in dark mode" />
-  <img src="../assets/guide_sample_selected_light.png#gh-light-mode-only" width="820" alt="Native GTK3 Notes window with tray-config.up selected in light mode" />
+  <img src="../assets/guide_sample_selected_dark.png#gh-dark-mode-only" width="820" alt="examples/notes_app.up running on macOS with tray-config.up selected in dark mode" />
+  <img src="../assets/guide_sample_selected_light.png#gh-light-mode-only" width="820" alt="examples/notes_app.up running on macOS with tray-config.up selected in light mode" />
 </p>
 
 Closing the window ends `desktopRun`, and `host.trayDestroy(tray)` removes the tray icon before the process exits.

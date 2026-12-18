@@ -105,16 +105,16 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
         <section className="container">
             <div className="metric-strip">
                 <div className="metric-item">
-                    <span className="metric-value tnum">0.40 MB</span>
-                    <span className="metric-label">Single binary (vs 265 MB Electron)</span>
+                    <span className="metric-value tnum">0.08 MB</span>
+                    <span className="metric-label">Stripped binary (vs 265 MB Electron)</span>
                 </div>
                 <div className="metric-item">
-                    <span className="metric-value tnum">42.0 MB</span>
-                    <span className="metric-label">Peak RSS (vs 481 MB Electron)</span>
+                    <span className="metric-value tnum">7.2 MB</span>
+                    <span className="metric-label">Peak RSS (vs 608 MB Electron)</span>
                 </div>
                 <div className="metric-item">
-                    <span className="metric-value tnum">310 ms</span>
-                    <span className="metric-label">60 frame redraw (matches C GTK3)</span>
+                    <span className="metric-value tnum">43.5 ms</span>
+                    <span className="metric-label">60 frame redraw (29.8 ms cold start)</span>
                 </div>
                 <div className="metric-item">
                     <span className="metric-value tnum">88</span>
@@ -142,7 +142,7 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
         <section className="section section-muted">
             <div className="container">
                 <p className="section-eyebrow">Benchmarks</p>
-                <h2 className="section-title">405 KB instead of a browser.</h2>
+                <h2 className="section-title">82 KB instead of a browser.</h2>
                 <BenchmarkChart compact={false} />
                 <div style={{ marginTop: "24px" }}>
                     <a href="/benchmarks" className="btn-secondary" onClick={(e) => go(e, "/benchmarks")}>
@@ -200,7 +200,7 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
                             />
                         </div>
                         <div className="real-shot-caption">
-                            <span className="tnum">Actual GTK3 + Cairo window capture</span>
+                            <span className="tnum">Captured on macOS (AppKit + CoreGraphics)</span>
                             <div className="real-shot-switcher" role="group" aria-label="Screenshot theme preview">
                                 <button
                                     type="button"
