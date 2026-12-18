@@ -352,7 +352,8 @@ func macPaintNotesWindow(
     macSetHexStroke(cg, borderStrong, 1.0)
     macCgSetLineWidth(cg, 1.0)
     macStrokeRoundRectTd(cg, fh, btnStartX, 9.0, 62.0, 26.0, 6.0)
-    ctx.drawText(fh, ctx.fontUiSm, "+ New", btnStartX + 13.0, 15.0, 10.5, fgPrimary)
+    newW = ctx.measureText(ctx.fontUiSm, "+ New")
+    ctx.drawText(fh, ctx.fontUiSm, "+ New", btnStartX + (62.0 - newW) * 0.5, 15.0, 10.5, fgPrimary)
 
     # Centered title + subtitle in macOS titlebar
     tw = ctx.measureText(ctx.fontUiMed, title)
@@ -446,11 +447,13 @@ func macPaintNotesWindow(
     macSetHexStroke(cg, borderStrong, 1.0)
     macCgSetLineWidth(cg, 1.0)
     macStrokeRoundRectTd(cg, fh, fmtX, headerH + 8.0, fmtW, 26.0, 6.0)
-    ctx.drawText(fh, ctx.fontUiSm, "Format", fmtX + 14.0, headerH + 14.0, 10.5, fgPrimary)
+    fmtTextW = ctx.measureText(ctx.fontUiSm, "Format")
+    ctx.drawText(fh, ctx.fontUiSm, "Format", fmtX + (fmtW - fmtTextW) * 0.5, headerH + 14.0, 10.5, fgPrimary)
 
     macSetHexFill(cg, bgPrimary, 1.0)
     macFillRoundRectTd(cg, fh, saveX, headerH + 8.0, saveW, 26.0, 6.0)
-    ctx.drawText(fh, ctx.fontUiSm, "Save", saveX + 15.0, headerH + 14.0, 10.5, fgPrimaryBtn)
+    saveTextW = ctx.measureText(ctx.fontUiSm, "Save")
+    ctx.drawText(fh, ctx.fontUiSm, "Save", saveX + (saveW - saveTextW) * 0.5, headerH + 14.0, 10.5, fgPrimaryBtn)
 
     # Monospace editor content (clipped cleanly above status bar)
     bodyTop = headerH + edBarH + 16.0
@@ -826,13 +829,15 @@ func macPaintWidgetsScene(ctx: MacDeskCtx, isDark: bool, w: int, h: int) -> nil 
     by = ty + 64.0
     macSetHexFill(cg, bgPrimary, 1.0)
     macFillRoundRectTd(cg, fh, lx, by, 128.0, 34.0, 6.0)
-    ctx.drawText(fh, ctx.fontUiMed, "Save Settings", lx + 20.0, by + 10.0, 11.5, fgPrimaryBtn)
+    saveSetW = ctx.measureText(ctx.fontUiMed, "Save Settings")
+    ctx.drawText(fh, ctx.fontUiMed, "Save Settings", lx + (128.0 - saveSetW) * 0.5, by + 10.0, 11.5, fgPrimaryBtn)
     macSetHexFill(cg, bgElevated, 1.0)
     macFillRoundRectTd(cg, fh, lx + 138.0, by, 84.0, 34.0, 6.0)
     macSetHexStroke(cg, borderStrong, 1.0)
     macCgSetLineWidth(cg, 1.0)
     macStrokeRoundRectTd(cg, fh, lx + 138.0, by, 84.0, 34.0, 6.0)
-    ctx.drawText(fh, ctx.fontUiMed, "Reset", lx + 162.0, by + 10.0, 11.5, fgPrimary)
+    resetW = ctx.measureText(ctx.fontUiMed, "Reset")
+    ctx.drawText(fh, ctx.fontUiMed, "Reset", lx + 138.0 + (84.0 - resetW) * 0.5, by + 10.0, 11.5, fgPrimary)
 
     # Right pane: Cmd+K Quick Actions Popup filtered by real fuzzyScore("split", ...)
     rx = midX + 28.0
@@ -954,9 +959,10 @@ func macPaintThemesScene(ctx: MacDeskCtx, isDark: bool, w: int, h: int) -> nil {
         macCgSetLineWidth(cg, 1.0)
         macStrokeRoundRectTd(cg, fh, cx, cy, cardW, cardH, 8.0)
 
-        # Mini header bar inside theme card
+        # Mini header bar inside theme card (rounded top, flush bottom at divider)
         macSetHexFill(cg, tSub, 1.0)
         macFillRoundRectTd(cg, fh, cx + 1.0, cy + 1.0, cardW - 2.0, 34.0, 7.0)
+        macFillRectTd(cg, fh, cx + 1.0, cy + 16.0, cardW - 2.0, 19.0)
         ctx.drawLine(fh, cx + 1.0, cy + 35.0, cx + cardW - 1.0, cy + 35.0, cardBorder, 1.0)
         ctx.drawText(fh, ctx.fontUiMed, spec.name, cx + 12.0, cy + 11.0, 11.5, tFg1)
         mW = ctx.measureText(ctx.fontMonoSm, spec.mode)
@@ -1007,7 +1013,7 @@ func macPaintMediaScene(ctx: MacDeskCtx, iconImg: MacBitmapImage?, isDark: bool,
     if !isDark {
         bgCanvas = 0xFFFFFF
         bgPanel = 0xFAFAFB
-        bgElevated = 0xFFFFFF
+        bgElevated = 0xF2F2F5
         bgPrimary = 0x111113
         fgPrimaryBtn = 0xFFFFFF
         fgPrimary = 0x111113
@@ -1063,6 +1069,12 @@ func macPaintMediaScene(ctx: MacDeskCtx, iconImg: MacBitmapImage?, isDark: bool,
     macFillRoundRectTd(cg, fh, px + 18.0, py + 56.0, 96.0, ph - 74.0, 4.0)
     macFillRoundRectTd(cg, fh, px + 124.0, py + 56.0, pw - 142.0, (ph - 84.0) * 0.52, 4.0)
     macFillRoundRectTd(cg, fh, px + 124.0, py + 66.0 + (ph - 84.0) * 0.52, pw - 142.0, (ph - 84.0) * 0.48, 4.0)
+    macSetHexStroke(cg, border, 1.0)
+    macCgSetLineWidth(cg, 1.0)
+    macStrokeRoundRectTd(cg, fh, px + 18.0, py + 18.0, pw - 36.0, 28.0, 4.0)
+    macStrokeRoundRectTd(cg, fh, px + 18.0, py + 56.0, 96.0, ph - 74.0, 4.0)
+    macStrokeRoundRectTd(cg, fh, px + 124.0, py + 56.0, pw - 142.0, (ph - 84.0) * 0.52, 4.0)
+    macStrokeRoundRectTd(cg, fh, px + 124.0, py + 66.0 + (ph - 84.0) * 0.52, pw - 142.0, (ph - 84.0) * 0.48, 4.0)
     ctx.drawText(fh, ctx.fontMonoSm, "HeaderBar   44px", px + 28.0, py + 26.0, 10.0, fgSecondary)
     ctx.drawText(fh, ctx.fontMonoSm, "Sidebar", px + 28.0, py + 72.0, 10.0, fgSecondary)
     ctx.drawText(fh, ctx.fontMonoSm, "SplitView  0.55", px + 136.0, py + 72.0, 10.0, fgPrimary)
@@ -1074,7 +1086,8 @@ func macPaintMediaScene(ctx: MacDeskCtx, iconImg: MacBitmapImage?, isDark: bool,
     ctx.drawText(fh, ctx.fontMonoSm, "25%   100%   150%   400%", lx + 16.0, zy + 10.0, 10.0, fgSecondary)
     macSetHexFill(cg, bgPrimary, 1.0)
     macFillRoundRectTd(cg, fh, lx + cardW - 102.0, zy + 2.0, 86.0, 26.0, 5.0)
-    ctx.drawText(fh, ctx.fontUiXs, "Zoom 150%", lx + cardW - 88.0, zy + 10.0, 9.5, fgPrimaryBtn)
+    zoomTextW = ctx.measureText(ctx.fontUiXs, "Zoom 150%")
+    ctx.drawText(fh, ctx.fontUiXs, "Zoom 150%", lx + cardW - 102.0 + (86.0 - zoomTextW) * 0.5, zy + 10.0, 9.5, fgPrimaryBtn)
 
     # Right card: uiAudioPlayer
     rx = pad + cardW + gap
@@ -1118,7 +1131,8 @@ func macPaintMediaScene(ctx: MacDeskCtx, iconImg: MacBitmapImage?, isDark: bool,
     ctx.drawLine(fh, rx + 1.0, zy - 6.0, rx + cardW - 1.0, zy - 6.0, border, 1.0)
     macSetHexFill(cg, bgPrimary, 1.0)
     macFillRoundRectTd(cg, fh, rx + 16.0, zy + 2.0, 62.0, 26.0, 5.0)
-    ctx.drawText(fh, ctx.fontUiXs, "Play", rx + 35.0, zy + 10.0, 9.5, fgPrimaryBtn)
+    playTextW = ctx.measureText(ctx.fontUiXs, "Play")
+    ctx.drawText(fh, ctx.fontUiXs, "Play", rx + 16.0 + (62.0 - playTextW) * 0.5, zy + 10.0, 9.5, fgPrimaryBtn)
     ctx.drawText(fh, ctx.fontMonoSm, "0:02.3 / 0:04.0   48 kHz PCM", rx + 92.0, zy + 10.0, 10.0, fgSecondary)
 
     macCgRestore(cg)

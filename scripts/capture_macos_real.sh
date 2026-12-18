@@ -12,7 +12,7 @@ if [ "$(uname -s)" != "Darwin" ]; then
   exit 1
 fi
 
-export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"
 mkdir -p /tmp/upkit_mac_shots dist
 
 echo "[upkit-mac] 1/5 compiling real macOS AppKit binaries..."
@@ -103,10 +103,10 @@ for mode in ("dark", "light"):
         src = os.path.join(shots, f"{name}_{mode}.png")
         save_clean(src, f"docs/assets/{name}_{mode}.png", f"website/public/images/{name}_{mode}.png", max_w=1600)
 
-    # Crop real titlebar close-up directly from the captured live macOS Notes window
+    # Crop real titlebar + editor bar close-up directly from the captured live macOS Notes window
     full = Image.open(os.path.join(shots, f"sample_app_{mode}.png")).convert("RGBA")
-    # Include the macOS window top frame + 44pt unified titlebar (approx top 16% of window capture including Aqua shadow padding)
-    crop_h = max(140, int(full.height * 0.21))
+    # Include the macOS window top frame + 44pt unified titlebar + 42pt editor toolbar cleanly above editor body
+    crop_h = max(140, int(full.height * 0.1845))
     hdr = full.crop((0, 0, full.width, crop_h))
     if hdr.width > 1600:
         nh = int(round(hdr.height * (1600 / hdr.width)))
