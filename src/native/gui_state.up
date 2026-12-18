@@ -1,0 +1,780 @@
+# upkit/src/native/gui_state.up - Shared cross-OS native GUI state machine
+#
+# Consolidates duplicated titlebar/tab geometry, flicker-free resize & DPI scaling,
+# keyboard focus-ring cycling, high-contrast theme accents, Korean/CJK IME caret &
+# selection geometry, and drag-and-drop modal logic across macOS, Win32, and Linux.
+
+import TermTheme, TermPane, TermWindow, TermAppState, isWideCp, isCombiningCp from native.term_state
+
+# Focus zone identifiers shared across macOS, Win32, and Linux backends
+const GUI_FOCUS_TERMINAL = 0
+const GUI_FOCUS_TABBAR = 1
+const GUI_FOCUS_AGENT = 2
+const GUI_FOCUS_SEARCH = 3
+const GUI_FOCUS_SETTINGS = 4
+const GUI_FOCUS_DROP_MODAL = 5
+const GUI_FOCUS_HIST = 6
+
+# --- 1. UTF-8 / CJK / Hangul Display Width & Safe Truncation ---
+
+func guiUtf8DisplayCols(s: str) -> int {
+    n = len(s)
+    if n == 0 { return 0 }
+    cols = 0
+    i = 0
+    while i < n {
+        b0 = s.byteAt(i)
+        cp = b0
+        step = 1
+        if b0 < 0x80 {
+            cp = b0
+            step = 1
+        } else if (b0 & 0xE0) == 0xC0 && i + 1 < n {
+            cp = ((b0 & 0x1F) << 6) | (s.byteAt(i + 1) & 0x3F)
+            step = 2
+        } else if (b0 & 0xF0) == 0xE0 && i + 2 < n {
+            cp = ((b0 & 0x0F) << 12) | ((s.byteAt(i + 1) & 0x3F) << 6) | (s.byteAt(i + 2) & 0x3F)
+            step = 3
+        } else if (b0 & 0xF8) == 0xF0 && i + 3 < n {
+            cp = ((b0 & 0x07) << 18) | ((s.byteAt(i + 1) & 0x3F) << 12) | ((s.byteAt(i + 2) & 0x3F) << 6) | (s.byteAt(i + 3) & 0x3F)
+            step = 4
+        }
+        if !isCombiningCp(cp) {
+            if isWideCp(cp) { cols += 2 } else { cols += 1 }
+        }
+        i += step
+    }
+    return cols
+}
+
+func guiTruncateUtf8(s: str, maxBytes: int) -> str {
+    if len(s) <= maxBytes { return s }
+    cut = maxBytes
+    while cut > 0 && (s.byteAt(cut) & 192) == 128 {
+        cut -= 1
+    }
+    if cut <= 0 { return "…" }
+    return s.readN(0, cut).toStr() + "…"
+}
+
+func guiCommitTabRename(win: TermWindow) -> nil {
+    if win.renameTabIdx >= 0 && win.renameTabIdx < len(win.tabs) {
+        nm = win.renameInput.buf.trim()
+        if nm != "" {
+            win.tabs[win.renameTabIdx].title = nm
+        }
+    }
+    win.renameTabIdx = -1
+}
+
+# --- 2. High-Contrast & Accessible Theme Tokens ---
+
+func guiBorderColor(t: TermTheme, highContrast: bool) -> int {
+    if highContrast {
+        if t.isDark { return 0xFFFFFF }
+        return 0x000000
+    }
+    if t.isDark { return 0x2A2A2E }
+    return 0xD4D4D8
+}
+
+func guiFocusRingColor(t: TermTheme, highContrast: bool) -> int {
+    if highContrast {
+        if t.isDark { return 0xFACC15 }
+        return 0x1D4ED8
+    }
+    if t.isDark { return 0xFFFFFF }
+    return 0x111113
+}
+
+func guiFocusRingWidth(highContrast: bool) -> float {
+    if highContrast { return 2.5 }
+    return 2.0
+}
+
+# --- 3. Shared Titlebar, Tab Geometry & Status/Agent Metrics ---
+
+func guiStatusBarHeight(app: TermAppState) -> int {
+    if !app.showStatusBar { return 0 }
+    return 24
+}
+
+func guiActiveAgentHeight(win: TermWindow, app: TermAppState) -> int {
+    if !win.agentSplitOpen && !app.agentHudOpen { return 0 }
+    sh = guiStatusBarHeight(app)
+    return clamp(win.agentSplitHeight, 150, max(160, win.winH - sh - 180))
+}
+
+func guiTabBounds(win: TermWindow, idx: int, isMac: bool) -> List<int> {
+    visTabs = len(win.tabs)
+    tw = 168
+    startX = 12
+    avail = win.winW - 260
+    minW = 104
+    if isMac {
+        startX = 76
+        avail = win.winW - 200
+        minW = 96
+    }
+    if visTabs > 0 && visTabs * tw > avail {
+        tw = avail / visTabs
+        if tw < minW { tw = minW }
+    }
+    tx = startX + idx * (tw + 4)
+    return [tx, tw]
+}
+
+func guiHitTitlebarZone(win: TermWindow, x: int, y: int, isMac: bool, ctrlW: int) -> int {
+    if y < 0 || y >= 40 { return -1 }
+    w = win.winW
+    if isMac {
+        if x >= w - 40 { return 3 }
+        if x >= w - 76 { return 6 }
+        tx = 76
+        visTabs = len(win.tabs)
+        tw = 168
+        avail = w - 200
+        if visTabs > 0 && visTabs * tw > avail {
+            tw = avail / visTabs
+            if tw < 96 { tw = 96 }
+        }
+        for i in range(visTabs) {
+            if tx + tw > w - 116 { break }
+            if x >= tx && x < tx + tw {
+                if x >= tx + tw - 24 { return 2000 + i }
+                return 1000 + i
+            }
+            tx += tw + 4
+        }
+        if x >= tx && x < tx + 28 { return 1 }
+        return 0
+    }
+    cw = max(36, ctrlW)
+    if x >= w - cw { return 9 }
+    if x >= w - cw * 2 { return 8 }
+    if x >= w - cw * 3 { return 7 }
+    if x >= w - cw * 3 - 34 { return 3 }
+    tx = 12
+    visTabs = len(win.tabs)
+    tw = 168
+    rightReserve = cw * 3 + 132
+    avail = w - rightReserve
+    if visTabs > 0 && visTabs * tw > avail {
+        tw = avail / visTabs
+        if tw < 104 { tw = 104 }
+    }
+    maxTabRight = w - (cw * 3 + 82)
+    for i in range(visTabs) {
+        if tx + tw > maxTabRight { break }
+        if x >= tx && x < tx + tw {
+            if x >= tx + tw - 26 { return 2000 + i }
+            return 1000 + i
+        }
+        tx += tw + 4
+    }
+    if x >= tx && x < tx + 28 { return 1 }
+    if x >= tx + 30 && x < tx + 68 { return 2 }
+    return 0
+}
+
+# --- 4. Flicker-Free Resize & DPI Scaling State Machine ---
+
+func guiComputeDpiFontPx(basePt: int, dpiScale: int) -> int {
+    safeDpi = clamp(dpiScale, 72, 384)
+    return clamp((basePt * safeDpi + 48) / 96, 9, 48)
+}
+
+func guiSyncDpiScale(win: TermWindow, newDpi: int) -> bool {
+    safeDpi = clamp(newDpi, 72, 384)
+    if safeDpi == win.dpiScale { return false }
+    win.dpiScale = safeDpi
+    win.lastLayoutW = -1
+    win.paintPending = true
+    return true
+}
+
+func guiApplyWindowLayout(app: TermAppState, win: TermWindow, cellW: int, cellH: int, padPx: int, includeHist: bool) -> bool {
+    if win.winW <= 0 || win.winH <= 0 || cellW <= 0 || cellH <= 0 { return false }
+    tOpt = win.activeTabObj()
+    if isNil(tOpt) { return false }
+    tb = expect(tOpt, "tab")
+    topY = 40
+    paneW = max(240, win.winW)
+    agentH = guiActiveAgentHeight(win, app)
+    statusH = guiStatusBarHeight(app)
+    histActive = includeHist && win.histOpen
+    paneCount = 0
+    for i in range(len(tb.panes)) {
+        if tb.panes[i].inUse { paneCount += 1 }
+    }
+    # Skip redundant layout & PTY resize work when geometry inputs are unchanged
+    if win.lastLayoutW == win.winW && win.lastLayoutH == win.winH && win.lastLayoutCellW == cellW && win.lastLayoutCellH == cellH && win.lastLayoutStatusH == statusH && win.lastLayoutAgentH == agentH && win.lastLayoutHistOpen == histActive && win.lastLayoutTabId == tb.id && win.lastLayoutPaneCount == paneCount {
+        return false
+    }
+    botH = win.winH - topY - agentH - statusH
+    if histActive { botH -= 210 }
+    if botH < 80 { botH = 80 }
+    tb.layout(0, topY, paneW, botH)
+    pad = clamp(padPx, 4, 28)
+    for i in range(len(tb.panes)) {
+        p = tb.panes[i]
+        if !p.inUse { continue }
+        cols = clamp((p.rectW - pad * 2) / cellW, 20, 240)
+        rows = clamp((p.rectH - 16) / cellH, 4, 96)
+        if cols != p.vt.cols || rows != p.vt.rows {
+            p.vt.resize(cols, rows)
+            if p.sid > 0 { app.pty.resize(p.sid, cols, rows) }
+        }
+    }
+    win.lastLayoutW = win.winW
+    win.lastLayoutH = win.winH
+    win.lastLayoutCellW = cellW
+    win.lastLayoutCellH = cellH
+    win.lastLayoutStatusH = statusH
+    win.lastLayoutAgentH = agentH
+    win.lastLayoutHistOpen = histActive
+    win.lastLayoutTabId = tb.id
+    win.lastLayoutPaneCount = paneCount
+    return true
+}
+
+func guiInvalidateLayoutCache(win: TermWindow) -> nil {
+    win.lastLayoutW = -1
+    win.lastLayoutH = -1
+}
+
+# --- 5. Keyboard Focus Ring & Tab-Cycle State Machine ---
+
+class GuiFocusRing {
+    visible: bool
+    x: int
+    y: int
+    w: int
+    h: int
+    radius: float
+    color: int
+    thickness: float
+    zone: int
+    label: str
+
+    func init() {
+        this.visible = false
+        this.x = 0
+        this.y = 0
+        this.w = 0
+        this.h = 0
+        this.radius = 4.0
+        this.color = 0xFFFFFF
+        this.thickness = 2.0
+        this.zone = GUI_FOCUS_TERMINAL
+        this.label = ""
+    }
+}
+
+func guiClearPointerFocusRing(win: TermWindow) -> nil {
+    win.focusRingVisible = false
+}
+
+func guiCycleFocus(app: TermAppState, win: TermWindow, reverse: bool) -> int {
+    win.focusRingVisible = true
+    # Modal priority: drop confirmation modal
+    if win.dropConfirmOpen {
+        win.focusZone = GUI_FOCUS_DROP_MODAL
+        if reverse {
+            win.dropSelectedBtn = (win.dropSelectedBtn + 2) % 3
+            if win.dropAlreadyStaged && win.dropSelectedBtn == 1 { win.dropSelectedBtn = 0 }
+        } else {
+            win.dropSelectedBtn = (win.dropSelectedBtn + 1) % 3
+            if win.dropAlreadyStaged && win.dropSelectedBtn == 1 { win.dropSelectedBtn = 2 }
+        }
+        win.paintPending = true
+        return win.focusZone
+    }
+    # Modal priority: settings window tabs (0..4)
+    if win.settingsOpen {
+        win.focusZone = GUI_FOCUS_SETTINGS
+        if reverse {
+            win.settingsTab = (win.settingsTab + 4) % 5
+        } else {
+            win.settingsTab = (win.settingsTab + 1) % 5
+        }
+        win.settingsDropdownOpen = 0
+        win.settingsNumField = 0
+        win.paintPending = true
+        return win.focusZone
+    }
+    # Build ordered cycle of active top-level landmarks: TabBar -> Split Panes -> Agent -> Search -> Hist
+    zones = List<int>()
+    zones.push(GUI_FOCUS_TABBAR)
+    zones.push(GUI_FOCUS_TERMINAL)
+    if win.agentSplitOpen || app.agentHudOpen {
+        zones.push(GUI_FOCUS_AGENT)
+    }
+    if win.searchOpen {
+        zones.push(GUI_FOCUS_SEARCH)
+    }
+    if win.histOpen {
+        zones.push(GUI_FOCUS_HIST)
+    }
+    # If currently in terminal with multiple split panes, advance across split panes before leaving terminal
+    if win.focusZone == GUI_FOCUS_TERMINAL {
+        tOpt = win.activeTabObj()
+        if !isNil(tOpt) {
+            tb = expect(tOpt, "tab")
+            activePanes = List<int>()
+            curPos = -1
+            for pi in range(len(tb.panes)) {
+                if tb.panes[pi].inUse {
+                    if pi == tb.activePane { curPos = len(activePanes) }
+                    activePanes.push(pi)
+                }
+            }
+            if len(activePanes) > 1 && curPos >= 0 {
+                if !reverse && curPos + 1 < len(activePanes) {
+                    tb.activePane = activePanes[curPos + 1]
+                    win.agentFocused = false
+                    win.paintPending = true
+                    return GUI_FOCUS_TERMINAL
+                }
+                if reverse && curPos > 0 {
+                    tb.activePane = activePanes[curPos - 1]
+                    win.agentFocused = false
+                    win.paintPending = true
+                    return GUI_FOCUS_TERMINAL
+                }
+            }
+        }
+    }
+    curIdx = 0
+    for zi in range(len(zones)) {
+        if zones[zi] == win.focusZone {
+            curIdx = zi
+            break
+        }
+    }
+    nextIdx = (curIdx + 1) % len(zones)
+    if reverse {
+        nextIdx = (curIdx + len(zones) - 1) % len(zones)
+    }
+    nextZone = zones[nextIdx]
+    win.focusZone = nextZone
+    win.agentFocused = (nextZone == GUI_FOCUS_AGENT)
+    if nextZone == GUI_FOCUS_TABBAR {
+        win.focusTabIdx = clamp(win.activeTab, 0, max(0, len(win.tabs) - 1))
+    }
+    win.paintPending = true
+    return nextZone
+}
+
+func guiStepTabBarFocus(win: TermWindow, delta: int) -> bool {
+    if win.focusZone != GUI_FOCUS_TABBAR || len(win.tabs) == 0 { return false }
+    n = len(win.tabs)
+    win.focusTabIdx = ((win.focusTabIdx + delta) % n + n) % n
+    win.focusRingVisible = true
+    win.paintPending = true
+    return true
+}
+
+func guiActivateFocusedLandmark(win: TermWindow) -> bool {
+    if win.focusZone == GUI_FOCUS_TABBAR && win.focusTabIdx >= 0 && win.focusTabIdx < len(win.tabs) {
+        win.activeTab = win.focusTabIdx
+        win.focusZone = GUI_FOCUS_TERMINAL
+        win.paintPending = true
+        return true
+    }
+    return false
+}
+
+func guiComputeFocusRing(app: TermAppState, win: TermWindow, isMac: bool) -> GuiFocusRing {
+    ring = GuiFocusRing()
+    if !win.focusRingVisible { return ring }
+    t = app.curTheme()
+    ring.color = guiFocusRingColor(t, app.highContrast)
+    ring.thickness = guiFocusRingWidth(app.highContrast)
+    ring.zone = win.focusZone
+
+    if win.dropConfirmOpen {
+        dl = guiComputeDropModalLayout(win, !isMac)
+        ring.visible = true
+        ring.zone = GUI_FOCUS_DROP_MODAL
+        ring.radius = 6.0
+        ring.y = dl.btnY - 2
+        ring.h = 34
+        if win.dropSelectedBtn == 1 && !win.dropAlreadyStaged {
+            ring.x = dl.b1X - 2
+            ring.w = dl.b1W + 4
+            ring.label = "Original Path"
+        } else if win.dropSelectedBtn == 2 {
+            ring.x = dl.b2X - 2
+            ring.w = dl.b2W + 4
+            ring.label = "Cancel"
+        } else {
+            ring.x = dl.b0X - 2
+            ring.w = dl.b0W + 4
+            ring.label = "Copy to /tmp & Paste"
+        }
+        return ring
+    }
+
+    if win.settingsOpen {
+        sw = min(720, max(480, win.winW - 80))
+        sh = min(560, max(360, win.winH - 80))
+        sx = (win.winW - sw) / 2
+        sy = 40 + (win.winH - 40 - sh) / 2
+        ring.visible = true
+        ring.zone = GUI_FOCUS_SETTINGS
+        ring.radius = 6.0
+        if isMac {
+            ring.x = sx + 12
+            ring.y = sy + 52 + clamp(win.settingsTab, 0, 4) * 34
+            ring.w = 136
+            ring.h = 30
+        } else {
+            ring.x = max(0, win.winW - 292)
+            ring.y = 48
+            ring.w = 284
+            ring.h = 32
+        }
+        ring.label = "Settings"
+        return ring
+    }
+
+    if win.focusZone == GUI_FOCUS_TABBAR && len(win.tabs) > 0 {
+        idx = clamp(win.focusTabIdx, 0, len(win.tabs) - 1)
+        tb = guiTabBounds(win, idx, isMac)
+        ring.visible = true
+        ring.x = tb[0] - 1
+        ring.y = 5
+        ring.w = tb[1] + 2
+        ring.h = 30
+        ring.radius = 6.0
+        ring.label = "Tab " + str(idx + 1)
+        return ring
+    }
+
+    if win.focusZone == GUI_FOCUS_AGENT && (win.agentSplitOpen || app.agentHudOpen) {
+        sh = guiStatusBarHeight(app)
+        inY = win.winH - sh - 38
+        ring.visible = true
+        ring.x = 8
+        ring.y = inY + 2
+        ring.w = max(80, win.winW - 16)
+        ring.h = 34
+        ring.radius = 6.0
+        ring.label = "Agent Input"
+        return ring
+    }
+
+    if win.focusZone == GUI_FOCUS_SEARCH && win.searchOpen {
+        sw = min(384, max(260, win.winW - 32))
+        sx = max(12, win.winW - sw - 16)
+        ring.visible = true
+        ring.x = sx - 1
+        ring.y = 49
+        ring.w = sw + 2
+        ring.h = 38
+        ring.radius = 8.0
+        ring.label = "Search"
+        return ring
+    }
+
+    if win.focusZone == GUI_FOCUS_HIST && win.histOpen {
+        ring.visible = true
+        ring.x = 6
+        ring.y = max(44, win.winH - 208)
+        ring.w = max(80, win.winW - 12)
+        ring.h = 34
+        ring.radius = 6.0
+        ring.label = "History Search"
+        return ring
+    }
+
+    po = win.activePaneObj()
+    if !isNil(po) {
+        p = expect(po, "pane")
+        ring.visible = true
+        ring.zone = GUI_FOCUS_TERMINAL
+        ring.x = p.rectX + 1
+        ring.y = p.rectY + 1
+        ring.w = max(24, p.rectW - 2)
+        ring.h = max(24, p.rectH - 2)
+        ring.radius = 2.0
+        ring.label = "Terminal Pane"
+    }
+    return ring
+}
+
+# --- 6. Korean / CJK IME Preedit, Caret & Selection Precision ---
+
+class GuiImeBox {
+    x: int
+    y: int
+    w: int
+    h: int
+    caretX: int
+    underlineY: int
+    cols: int
+    hasPreedit: bool
+    selX: int
+    selW: int
+    hasSelection: bool
+
+    func init() {
+        this.x = 0
+        this.y = 0
+        this.w = 0
+        this.h = 0
+        this.caretX = 0
+        this.underlineY = 0
+        this.cols = 0
+        this.hasPreedit = false
+        this.selX = 0
+        this.selW = 0
+        this.hasSelection = false
+    }
+}
+
+func guiComputeTerminalImeBox(p: TermPane, curCol: int, curRow: int, ox: int, oy: int, cw: int, ch: int, preedit: str, measuredPx: int) -> GuiImeBox {
+    box = GuiImeBox()
+    cCol = clamp(curCol, 0, max(0, p.vt.cols - 1))
+    cRow = clamp(curRow, 0, max(0, p.vt.rows - 1))
+    box.x = ox + cCol * cw
+    box.y = oy + cRow * ch
+    box.h = max(12, ch)
+    box.underlineY = box.y + box.h - 2
+    if preedit == "" {
+        box.w = cw
+        box.caretX = box.x
+        box.cols = 0
+        box.hasPreedit = false
+        return box
+    }
+    cols = max(1, guiUtf8DisplayCols(preedit))
+    colPx = cols * cw
+    pw = max(colPx, measuredPx)
+    maxAvail = max(cw, (p.rectX + p.rectW - 4) - box.x)
+    if pw > maxAvail { pw = maxAvail }
+    box.w = pw
+    box.caretX = box.x + pw
+    box.cols = cols
+    box.hasPreedit = true
+    return box
+}
+
+func guiComputeInputImeBox(baseX: int, baseY: int, maxW: int, lineH: int, buf: str, cursor: int, selAnchor: int, preedit: str, prePx: int, preeditPx: int, selStartPx: int, selEndPx: int, avgCharPx: int) -> GuiImeBox {
+    box = GuiImeBox()
+    cur = clamp(cursor, 0, len(buf))
+    safeAvg = max(5, avgCharPx)
+    preW = prePx
+    if preW < 0 {
+        preW = guiUtf8DisplayCols(buf.readN(0, cur).toStr()) * safeAvg
+    }
+    imeW = preeditPx
+    if imeW < 0 {
+        imeW = guiUtf8DisplayCols(preedit) * safeAvg
+    }
+    limW = max(16, maxW)
+    box.x = baseX + min(limW, preW)
+    box.y = baseY
+    box.h = max(14, lineH)
+    box.underlineY = baseY + box.h - 2
+    box.cols = guiUtf8DisplayCols(preedit)
+    box.hasPreedit = (preedit != "")
+    if box.hasPreedit {
+        box.w = max(safeAvg, min(max(safeAvg, limW - min(limW, preW)), imeW))
+        box.caretX = min(baseX + limW, box.x + box.w)
+    } else {
+        box.w = 0
+        box.caretX = box.x
+    }
+    if selAnchor >= 0 && selAnchor != cur && !box.hasPreedit {
+        a0 = clamp(min(selAnchor, cur), 0, len(buf))
+        a1 = clamp(max(selAnchor, cur), 0, len(buf))
+        sx0 = selStartPx
+        sx1 = selEndPx
+        if sx0 < 0 { sx0 = guiUtf8DisplayCols(buf.readN(0, a0).toStr()) * safeAvg }
+        if sx1 < 0 { sx1 = guiUtf8DisplayCols(buf.readN(0, a1).toStr()) * safeAvg }
+        box.selX = baseX + min(limW, sx0)
+        box.selW = max(2, min(baseX + limW, baseX + sx1) - box.selX)
+        box.hasSelection = true
+    }
+    return box
+}
+
+func guiComputeImeCaretRect(app: TermAppState, win: TermWindow, cellW: int, cellH: int, padPx: int, isMac: bool, preTextPx: int, preeditPx: int) -> List<int> {
+    kind = app.imeTargetKind(win)
+    avgUi = max(6, cellW - 1)
+    if kind == "rename" {
+        tb = guiTabBounds(win, win.renameTabIdx, isMac)
+        tx = tb[0]
+        tw = tb[1]
+        b = guiComputeInputImeBox(tx + 10, 10, max(40, tw - 22), 22, win.renameInput.buf, win.renameInput.cursor, -1, win.imePreedit, preTextPx, preeditPx, -1, -1, avgUi)
+        return [b.caretX, b.y, b.h]
+    }
+    if kind == "search" {
+        sw = min(384, max(260, win.winW - 32))
+        sx = max(12, win.winW - sw - 16)
+        b = guiComputeInputImeBox(sx + 30, 56, max(40, sw - 170), 20, win.searchInput.buf, win.searchInput.cursor, -1, win.imePreedit, preTextPx, preeditPx, -1, -1, avgUi)
+        return [b.caretX, b.y, b.h]
+    }
+    if kind == "agent" {
+        sh = guiStatusBarHeight(app)
+        ah = guiActiveAgentHeight(win, app)
+        inY = win.winH - sh - 38
+        if ah <= 0 { inY = win.winH - 42 }
+        b = guiComputeInputImeBox(34, inY + 8, max(60, win.winW - 90), 22, win.agentInput.buf, win.agentInput.cursor, win.agentInput.selAnchor, win.imePreedit, preTextPx, preeditPx, -1, -1, avgUi)
+        return [b.caretX, b.y, b.h]
+    }
+    if kind == "hist" {
+        b = guiComputeInputImeBox(16, max(44, win.winH - 200), max(80, win.winW - 48), 24, win.histInput.buf, win.histInput.cursor, -1, win.imePreedit, preTextPx, preeditPx, -1, -1, avgUi)
+        return [b.caretX, b.y, b.h]
+    }
+    if kind == "settings_num" {
+        sw = min(720, max(480, win.winW - 80))
+        sh = min(560, max(360, win.winH - 80))
+        sx = (win.winW - sw) / 2
+        sy = 40 + (win.winH - 40 - sh) / 2
+        return [sx + sw - 96, sy + 180, 24]
+    }
+    po = win.activePaneObj()
+    if !isNil(po) {
+        p = expect(po, "pane")
+        pad = clamp(padPx, 4, 28)
+        tb = guiComputeTerminalImeBox(p, p.vt.curCol, p.vt.curRow, p.rectX + pad, p.rectY + 8, max(6, cellW), max(12, cellH), win.imePreedit, max(0, preeditPx))
+        return [tb.caretX, tb.y, tb.h]
+    }
+    return [24, 60, max(16, cellH)]
+}
+
+# --- 7. Shared Drag-and-Drop Confirmation Modal State Machine ---
+
+class GuiDropModalLayout {
+    mx: int
+    my: int
+    mw: int
+    mh: int
+    btnY: int
+    b0X: int
+    b0W: int
+    b1X: int
+    b1W: int
+    b2X: int
+    b2W: int
+    title: str
+    dstLabel: str
+    hasImgPrev: bool
+
+    func init() {
+        this.mx = 0
+        this.my = 0
+        this.mw = 560
+        this.mh = 196
+        this.btnY = 0
+        this.b0X = 0
+        this.b0W = 224
+        this.b1X = 0
+        this.b1W = 148
+        this.b2X = 0
+        this.b2W = 96
+        this.title = "Drop File"
+        this.dstLabel = ""
+        this.hasImgPrev = false
+    }
+}
+
+func guiComputeDropModalLayout(win: TermWindow, allowImgPreview: bool) -> GuiDropModalLayout {
+    dl = GuiDropModalLayout()
+    dl.hasImgPrev = allowImgPreview && (win.dropPreviewImg != "")
+    dl.mw = min(560, max(320, win.winW - 40))
+    dl.mh = 196
+    if dl.hasImgPrev { dl.mh = 296 }
+    dl.mx = (win.winW - dl.mw) / 2
+    dl.my = 40 + (win.winH - 40 - dl.mh) / 2
+    dl.btnY = dl.my + dl.mh - 46
+    dl.b0X = dl.mx + 20
+    dl.b0W = 224
+    dl.b1X = dl.b0X + dl.b0W + 10
+    dl.b1W = 148
+    dl.b2X = dl.mx + dl.mw - 20 - 96
+    dl.b2W = 96
+    nDrop = len(win.dropSrcPaths)
+    if nDrop > 1 {
+        dl.title = "Drop " + str(nDrop) + " Files"
+    } else if dl.hasImgPrev {
+        dl.title = "Drop Image"
+    } else {
+        dl.title = "Drop File"
+    }
+    if len(win.dropTmpPaths) > 0 {
+        rawDst = win.dropTmpPaths[0]
+        if len(rawDst) > 62 {
+            dl.dstLabel = "..." + rawDst.readN(len(rawDst) - 59, 59).toStr()
+        } else {
+            dl.dstLabel = rawDst
+        }
+    }
+    return dl
+}
+
+func guiDropModalClick(app: TermAppState, win: TermWindow, mx: int, my: int, allowImgPreview: bool) -> bool {
+    if !win.dropConfirmOpen { return false }
+    dl = guiComputeDropModalLayout(win, allowImgPreview)
+    if my >= dl.btnY && my <= dl.btnY + 30 {
+        if mx >= dl.b0X && mx <= dl.b0X + dl.b0W {
+            _ = app.confirmDropInWindow(win, true)
+            win.paintPending = true
+            return true
+        }
+        if !win.dropAlreadyStaged && mx >= dl.b1X && mx <= dl.b1X + dl.b1W {
+            _ = app.confirmDropInWindow(win, false)
+            win.paintPending = true
+            return true
+        }
+        if mx >= dl.b2X && mx <= dl.b2X + dl.b2W {
+            win.cancelDropConfirm()
+            win.paintPending = true
+            return true
+        }
+    }
+    if mx < dl.mx || mx > dl.mx + dl.mw || my < dl.my || my > dl.my + dl.mh {
+        win.cancelDropConfirm()
+        win.paintPending = true
+    }
+    return true
+}
+
+func guiDropModalKey(app: TermAppState, win: TermWindow, action: str) -> bool {
+    if !win.dropConfirmOpen { return false }
+    if action == "escape" {
+        win.cancelDropConfirm()
+        win.paintPending = true
+        return true
+    }
+    if action == "enter" {
+        if win.dropSelectedBtn == 2 { win.cancelDropConfirm() }
+        else if win.dropSelectedBtn == 1 && !win.dropAlreadyStaged { _ = app.confirmDropInWindow(win, false) }
+        else { _ = app.confirmDropInWindow(win, true) }
+        win.paintPending = true
+        return true
+    }
+    if action == "o" && !win.dropAlreadyStaged {
+        _ = app.confirmDropInWindow(win, false)
+        win.paintPending = true
+        return true
+    }
+    if action == "tab" || action == "right" {
+        win.focusRingVisible = true
+        win.dropSelectedBtn = (win.dropSelectedBtn + 1) % 3
+        if win.dropAlreadyStaged && win.dropSelectedBtn == 1 { win.dropSelectedBtn = 2 }
+        win.paintPending = true
+        return true
+    }
+    if action == "shift_tab" || action == "left" {
+        win.focusRingVisible = true
+        win.dropSelectedBtn = (win.dropSelectedBtn + 2) % 3
+        if win.dropAlreadyStaged && win.dropSelectedBtn == 1 { win.dropSelectedBtn = 0 }
+        win.paintPending = true
+        return true
+    }
+    return true
+}

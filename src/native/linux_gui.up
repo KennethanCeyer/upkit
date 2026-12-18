@@ -6,6 +6,7 @@ import file
 import path
 import time
 import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, StagedPasteSeg, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, computeTabDropIndex, detectCodeRefOnRow, saveClipboardRgbaToTempPng, decodeFileUriToPath, buildAtCompletions, encodeUtf8Cp, ytThumbFetchGen, ytReadCachedTitle, cPopen, cPclose from native.term_state
+import GUI_FOCUS_TABBAR, guiBorderColor, guiStatusBarHeight, guiHitTitlebarZone, guiSyncDpiScale, guiApplyWindowLayout, guiClearPointerFocusRing, guiCycleFocus, guiStepTabBarFocus, guiActivateFocusedLandmark, guiComputeFocusRing, guiComputeTerminalImeBox, guiComputeInputImeBox, guiComputeImeCaretRect, guiDropModalClick, guiDropModalKey from native.gui_state
 import tokenizeCodeLine, syntaxColor from native.syntax
 import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo, mpDrainAsyncThumbs from native.media_preview
 import decodeRemixIcon from native.remix_icons
@@ -213,8 +214,7 @@ func lxDrawRemixIconCentered(cr: Ptr, name: str, cx: float, cy: float, sz: float
 }
 
 func lxStatusBarHeight(app: TermAppState) -> int {
-    if app.showStatusBar { return 26 }
-    return 0
+    return guiStatusBarHeight(app)
 }
 
 func lxDrawStatusBar(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
@@ -769,56 +769,11 @@ func lxDrawInlineThumbChip(cr: Ptr, pb: Ptr, bw: int, bh: int, x: int, y: int, c
 }
 
 func lxHitTitlebarZone(win: TermWindow, x: int, y: int) -> int {
-    if y < 0 || y >= 40 { return -1 }
-    w = win.winW
-    if x >= w - 42 { return 9 }
-    if x >= w - 84 { return 8 }
-    if x >= w - 126 { return 7 }
-    if x >= w - 160 { return 3 }
-    tx = 12
-    visTabs = len(win.tabs)
-    tw = 168
-    avail = w - 260
-    if visTabs > 0 && visTabs * tw > avail {
-        tw = avail / visTabs
-        if tw < 104 { tw = 104 }
-    }
-    for i in range(visTabs) {
-        if tx + tw > w - 210 { break }
-        if x >= tx && x < tx + tw {
-            if x >= tx + tw - 26 { return 2000 + i }
-            return 1000 + i
-        }
-        tx += tw + 4
-    }
-    if x >= tx && x < tx + 28 { return 1 }
-    if x >= tx + 30 && x < tx + 68 { return 2 }
-    return 0
+    return guiHitTitlebarZone(win, x, y, false, 42)
 }
 
 func lxLayoutWindow(ctx: LxGuiCtx, win: TermWindow) -> nil {
-    tOpt = win.activeTabObj()
-    if isNil(tOpt) { return }
-    tb = expect(tOpt, "tab")
-    topY = 40
-    statusH = lxStatusBarHeight(ctx.app)
-    botH = win.winH - topY - statusH
-    if win.histOpen { botH -= 210 }
-    if win.agentSplitOpen || ctx.app.agentHudOpen {
-        botH -= clamp(win.agentSplitHeight, 150, max(160, win.winH - statusH - 180))
-    }
-    if botH < 80 { botH = 80 }
-    tb.layout(0, topY, win.winW, botH)
-    for i in range(len(tb.panes)) {
-        p = tb.panes[i]
-        if !p.inUse { continue }
-        cols = clamp((p.rectW - 20) / ctx.cellW, 20, 240)
-        rows = clamp((p.rectH - 16) / ctx.cellH, 4, 96)
-        if cols != p.vt.cols || rows != p.vt.rows {
-            p.vt.resize(cols, rows)
-            if p.sid > 0 { ctx.app.pty.resize(p.sid, cols, rows) }
-        }
-    }
+    _ = guiApplyWindowLayout(ctx.app, win, ctx.cellW, ctx.cellH, 10, true)
 }
 
 func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
@@ -1249,10 +1204,12 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
             } else if isActPane && p.vt.scrollOffset == 0 {
                 termPre = ctx.app.imePreeditFor(win, "terminal")
                 if termPre != "" {
-                    pw = max(cw, lxMeasureTextWidth(ctx, cr, ctx.pangoMono, termPre))
-                    lxFillBox(cr, curX, curY, pw, ch, t.bgActive)
-                    lxDrawText(ctx, cr, ctx.pangoMono, termPre, curX, curY, t.textPrimary)
-                    lxDrawLine(cr, curX, curY + ch - 1, curX + pw, curY + ch - 1, t.textPrimary, 1.0)
+                    mPx = lxMeasureTextWidth(ctx, cr, ctx.pangoMono, termPre)
+                    ib = guiComputeTerminalImeBox(p, p.vt.curCol, p.vt.curRow, ox, oy, cw, ch, termPre, mPx)
+                    lxFillBox(cr, ib.x, ib.y, ib.w, ib.h, t.bgActive)
+                    lxDrawText(ctx, cr, ctx.pangoMono, termPre, ib.x, ib.y, t.textPrimary)
+                    lxDrawLine(cr, ib.x, ib.underlineY, ib.caretX, ib.underlineY, t.textPrimary, 1.5)
+                    lxFillBox(cr, ib.caretX, ib.y + 1, 2, ib.h - 2, t.textPrimary)
                 } else if p.vt.showCursor && ctx.app.cursorBlinkOn && !win.agentFocused && !win.searchOpen && !win.histOpen && win.renameTabIdx < 0 {
                     lxFillBox(cr, curX, curY + 1, 2, ch - 2, t.textPrimary)
                 }
@@ -1565,13 +1522,29 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
             curA = clamp(win.agentInput.cursor, 0, len(win.agentInput.buf))
             preA = win.agentInput.buf.readN(0, curA).toStr()
             postA = win.agentInput.buf.readN(curA, len(win.agentInput.buf) - curA).toStr()
-            lxDrawText(ctx, cr, ctx.pangoUi, preA + agPre + postA, 34, inY + 10, t.textPrimary)
             wPreA = lxMeasureTextWidth(ctx, cr, ctx.pangoUi, preA)
-            wImeA = lxMeasureTextWidth(ctx, cr, ctx.pangoUi, agPre)
-            if agPre != "" {
-                lxDrawLine(cr, 34 + wPreA, inY + 28, 34 + wPreA + wImeA, inY + 28, t.textPrimary, 1.0)
+            wImeA = 0
+            if agPre != "" { wImeA = lxMeasureTextWidth(ctx, cr, ctx.pangoUi, agPre) }
+            sel0PxA = -1
+            sel1PxA = -1
+            if win.agentInput.hasSelection() && agPre == "" {
+                s0 = clamp(min(win.agentInput.selAnchor, curA), 0, len(win.agentInput.buf))
+                s1 = clamp(max(win.agentInput.selAnchor, curA), 0, len(win.agentInput.buf))
+                sel0PxA = lxMeasureTextWidth(ctx, cr, ctx.pangoUi, win.agentInput.buf.readN(0, s0).toStr())
+                sel1PxA = lxMeasureTextWidth(ctx, cr, ctx.pangoUi, win.agentInput.buf.readN(0, s1).toStr())
             }
-            if win.agentFocused { lxDrawLine(cr, 34 + wPreA + wImeA, inY + 9, 34 + wPreA + wImeA, inY + 29, t.textPrimary, 1.0) }
+            ab = guiComputeInputImeBox(34, inY + 8, max(80, w - 92), 22, win.agentInput.buf, curA, win.agentInput.selAnchor, agPre, wPreA, wImeA, sel0PxA, sel1PxA, 7)
+            if ab.hasSelection {
+                lxFillBox(cr, ab.selX, inY + 8, ab.selW, 20, t.bgActive)
+            }
+            if ab.hasPreedit {
+                lxFillBox(cr, ab.x, inY + 8, ab.w, 20, t.bgElevated)
+            }
+            lxDrawText(ctx, cr, ctx.pangoUi, preA + agPre + postA, 34, inY + 10, t.textPrimary)
+            if ab.hasPreedit {
+                lxDrawLine(cr, ab.x, ab.underlineY, ab.caretX, ab.underlineY, t.textPrimary, 1.5)
+            }
+            if win.agentFocused { lxDrawLine(cr, ab.caretX, inY + 9, ab.caretX, inY + 29, t.textPrimary, 1.0) }
         }
         sendColA = t.textSecondary
         if win.agentInput.buf.trim() != "" || agPre != "" { sendColA = t.textPrimary }
@@ -1851,6 +1824,16 @@ func lxPaintWindow(ctx: LxGuiCtx, win: TermWindow, cr: Ptr) -> nil {
             lxDrawText(ctx, cr, ctx.pangoUiSm, "Ctrl+Click to open in default OS app   Click or Esc to close", 44, h - 44, t.textSecondary)
         }
     }
+
+    # Accessible Keyboard Focus Ring (visible on Tab/F6 keyboard navigation)
+    ring = guiComputeFocusRing(ctx.app, win, false)
+    if ring.visible {
+        lxCairoSetHex(cr, ring.color, 1.0)
+        lxCairoLineWidth(cr, ring.thickness)
+        lxRoundedRectPath(cr, float(ring.x), float(ring.y), float(ring.w), float(ring.h), ring.radius)
+        lxCairoStroke(cr)
+        lxCairoLineWidth(cr, 1.0)
+    }
 }
 
 func lxClipboardCopy(text: str) -> nil {
@@ -2064,43 +2047,12 @@ func lxOnMotion(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
 
 func lxSyncImCursor(ctx: LxGuiCtx, win: TermWindow) -> nil {
     if win.imCtx.isNull() { return }
-    kind = ctx.app.imeTargetKind(win)
-    rx = 24
-    ry = 60
-    rh = max(16, ctx.cellH)
-    if kind == "rename" {
-        rx = clamp(12 + win.renameTabIdx * 170, 8, max(8, win.winW - 220)) + 8 + min(180, len(win.renameInput.buf) * 7)
-        ry = 8
-        rh = 24
-    } else if kind == "search" {
-        sw = 380
-        sx = max(12, win.winW - sw - 16)
-        rx = sx + 12 + min(sw - 128, (win.searchInput.cursor + len(win.imePreedit)) * 7)
-        ry = 56
-        rh = 22
-    } else if kind == "agent" {
-        sh = lxStatusBarHeight(ctx.app)
-        inY = win.winH - sh - 38
-        rx = 34 + min(max(80, win.winW - 92), (win.agentInput.cursor + len(win.imePreedit)) * 7)
-        ry = inY + 8
-        rh = 22
-    } else if kind == "hist" {
-        rx = 16 + min(max(80, win.winW - 48), len(win.histInput.buf) * 7)
-        ry = win.winH - 200
-        rh = 24
-    } else {
-        po = win.activePaneObj()
-        if !isNil(po) {
-            p = expect(po, "pane")
-            rx = p.rectX + 10 + clamp(p.vt.curCol, 0, max(0, p.vt.cols - 1)) * ctx.cellW
-            ry = p.rectY + 8 + clamp(p.vt.curRow, 0, max(0, p.vt.rows - 1)) * ctx.cellH
-        }
-    }
+    rc = guiComputeImeCaretRect(ctx.app, win, ctx.cellW, ctx.cellH, 10, false, -1, -1)
     rect = c.alloc(16)
-    rect.writeI32(0, rx)
-    rect.writeI32(4, ry)
+    rect.writeI32(0, rc[0])
+    rect.writeI32(4, rc[1])
     rect.writeI32(8, 2)
-    rect.writeI32(12, rh)
+    rect.writeI32(12, rc[2])
     lxGtkImSetCursor(win.imCtx, rect.ptr())
 }
 
@@ -2151,42 +2103,11 @@ func lxOnButton(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         return 1
     }
     if win.dropConfirmOpen {
-        hasImgPrev = (win.dropPreviewImg != "")
-        mw = min(560, win.winW - 40)
-        mh = 196
-        if hasImgPrev { mh = 296 }
-        mx0 = (win.winW - mw) / 2
-        my0 = 40 + (win.winH - 40 - mh) / 2
-        btnY = my0 + mh - 46
-        b0X = mx0 + 20
-        b0W = 224
-        b1X = b0X + b0W + 10
-        b1W = 148
-        b2X = mx0 + mw - 20 - 96
-        b2W = 96
-        if my >= btnY && my <= btnY + 30 {
-            if mx >= b0X && mx <= b0X + b0W {
-                _ = ctx.app.confirmDropInWindow(win, true)
-                lxGtkQueueDraw(widget)
-                return 1
-            }
-            if !win.dropAlreadyStaged && mx >= b1X && mx <= b1X + b1W {
-                _ = ctx.app.confirmDropInWindow(win, false)
-                lxGtkQueueDraw(widget)
-                return 1
-            }
-            if mx >= b2X && mx <= b2X + b2W {
-                win.cancelDropConfirm()
-                lxGtkQueueDraw(widget)
-                return 1
-            }
-        }
-        if mx < mx0 || mx > mx0 + mw || my < my0 || my > my0 + mh {
-            win.cancelDropConfirm()
-            lxGtkQueueDraw(widget)
-        }
+        _ = guiDropModalClick(ctx.app, win, mx, my, true)
+        lxGtkQueueDraw(widget)
         return 1
     }
+    guiClearPointerFocusRing(win)
     if win.shellMenuOpen {
         idx = (my - 73) / 32
         if idx >= 0 && idx < len(ctx.app.shells) {
@@ -2619,36 +2540,46 @@ func lxOnKey(widget: Ptr, evPtr: Ptr, userData: Ptr) -> int32 {
         lxGtkQueueDraw(widget)
         return 1
     }
+    # Accessible landmark focus cycling (F6 = 65475 / Shift+F6) & High-Contrast toggle (Alt+Shift+H)
+    if kv == 65475 {
+        _ = guiCycleFocus(ctx.app, win, shift)
+        lxGtkQueueDraw(widget)
+        return 1
+    }
+    if alt && shift && (kv == 72 || kv == 104) {
+        _ = ctx.app.toggleHighContrast()
+        lxGtkQueueDraw(widget)
+        return 1
+    }
+    if win.focusZone == GUI_FOCUS_TABBAR && !win.dropConfirmOpen && !win.settingsOpen && win.renameTabIdx < 0 {
+        if kv == 65363 { _ = guiStepTabBarFocus(win, 1); lxGtkQueueDraw(widget); return 1 }
+        if kv == 65361 { _ = guiStepTabBarFocus(win, -1); lxGtkQueueDraw(widget); return 1 }
+        if kv == 65293 || kv == 32 {
+            _ = guiActivateFocusedLandmark(win)
+            lxLayoutWindow(ctx, win)
+            lxGtkQueueDraw(widget)
+            return 1
+        }
+        if kv == 65289 || kv == 65056 {
+            _ = guiCycleFocus(ctx.app, win, shift || kv == 65056)
+            lxGtkQueueDraw(widget)
+            return 1
+        }
+    }
+
     if win.dropConfirmOpen {
-        if kv == 65307 {
-            win.cancelDropConfirm()
+        if kv == 65307 { _ = guiDropModalKey(ctx.app, win, "escape"); lxGtkQueueDraw(widget); return 1 }
+        if kv == 65293 { _ = guiDropModalKey(ctx.app, win, "enter"); lxGtkQueueDraw(widget); return 1 }
+        if kv == 111 || kv == 79 { _ = guiDropModalKey(ctx.app, win, "o"); lxGtkQueueDraw(widget); return 1 }
+        if kv == 65289 || kv == 65056 {
+            act = "tab"
+            if shift || kv == 65056 { act = "shift_tab" }
+            _ = guiDropModalKey(ctx.app, win, act)
             lxGtkQueueDraw(widget)
             return 1
         }
-        if kv == 65293 {
-            if win.dropSelectedBtn == 2 { win.cancelDropConfirm() }
-            else if win.dropSelectedBtn == 1 && !win.dropAlreadyStaged { _ = ctx.app.confirmDropInWindow(win, false) }
-            else { _ = ctx.app.confirmDropInWindow(win, true) }
-            lxGtkQueueDraw(widget)
-            return 1
-        }
-        if !win.dropAlreadyStaged && (kv == 111 || kv == 79) {
-            _ = ctx.app.confirmDropInWindow(win, false)
-            lxGtkQueueDraw(widget)
-            return 1
-        }
-        if kv == 65289 || kv == 65363 {
-            win.dropSelectedBtn = (win.dropSelectedBtn + 1) % 3
-            if win.dropAlreadyStaged && win.dropSelectedBtn == 1 { win.dropSelectedBtn = 2 }
-            lxGtkQueueDraw(widget)
-            return 1
-        }
-        if kv == 65361 {
-            win.dropSelectedBtn = (win.dropSelectedBtn + 2) % 3
-            if win.dropAlreadyStaged && win.dropSelectedBtn == 1 { win.dropSelectedBtn = 0 }
-            lxGtkQueueDraw(widget)
-            return 1
-        }
+        if kv == 65363 { _ = guiDropModalKey(ctx.app, win, "right"); lxGtkQueueDraw(widget); return 1 }
+        if kv == 65361 { _ = guiDropModalKey(ctx.app, win, "left"); lxGtkQueueDraw(widget); return 1 }
         return 1
     }
     if win.clipHistOpen {
@@ -2859,7 +2790,9 @@ func lxOnImPreeditChanged(im: Ptr, userData: Ptr) -> nil {
     if len(ctx.app.windows) == 0 { return }
     win = ctx.app.windows[0]
     strOut = c.alloc(8)
+    strOut.writePtr(0, c.null())
     posOut = c.alloc(8)
+    posOut.writeI32(0, 0)
     lxGtkImGetPreedit(im, strOut.ptr(), c.null(), posOut.ptr())
     sp = strOut.readPtr(0)
     pre = ""
@@ -3203,10 +3136,22 @@ func linuxSmokeTest(app: TermAppState) -> int {
     app.configPath = ""
     if !saved.contains("\"defaultShellId\"") { return -7 }
 
-    # Verify headless Cairo rendering
+    # Verify headless Cairo rendering + Korean IME + keyboard focus ring + high-contrast + DPI sync
     surf = lxCairoImgSurfCreate(0, 1024, 640)
     cr = lxCairoCreate(surf)
     lxPaintWindow(ctx, win, cr)
+    win.imeComposing = true
+    win.imePreedit = "한글"
+    _ = guiCycleFocus(app, win, false)
+    ringL = guiComputeFocusRing(app, win, false)
+    if !ringL.visible { return -8 }
+    _ = app.toggleHighContrast()
+    _ = guiSyncDpiScale(win, 144)
+    lxLayoutWindow(ctx, win)
+    lxPaintWindow(ctx, win, cr)
+    _ = app.toggleHighContrast()
+    app.clearImeState(win)
+    guiClearPointerFocusRing(win)
     lxCairoDestroy(cr)
     lxCairoSurfDestroy(surf)
 

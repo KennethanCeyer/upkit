@@ -6,6 +6,7 @@ import file
 import path
 import time
 import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, ColorSwatch, RowLayout, classifyProceduralGlyph, p10kFallbackIconName, boxDrawingMask, colFromPixelX, computeTabDropIndex, writeRgbaPng, decodeFileUriToPath, termWrapDisplayLine, utf8PopLastChar from native.term_state
+import GUI_FOCUS_TABBAR, guiTruncateUtf8, guiCommitTabRename, guiBorderColor, guiStatusBarHeight, guiActiveAgentHeight, guiTabBounds, guiHitTitlebarZone, guiSyncDpiScale, guiApplyWindowLayout, guiClearPointerFocusRing, guiCycleFocus, guiStepTabBarFocus, guiActivateFocusedLandmark, guiComputeFocusRing, guiComputeTerminalImeBox, guiComputeImeCaretRect, guiComputeDropModalLayout, guiDropModalClick, guiDropModalKey from native.gui_state
 import decodeRemixIcon from native.remix_icons
 import ideGenerateSamplePng from native.ide_viewers
 import IdeDockState, IdeDockScene, ideHandleClick, ideHandleKey, ideHandleScroll, ideCreateDemoWorkspace, ideAuditDesignCompliance from native.ide_dock
@@ -357,8 +358,7 @@ func macDrawRemixIconCentered(cg: Ptr, winH: float, name: str, cx: float, cy: fl
 }
 
 func macStatusBarHeight(app: TermAppState) -> int {
-    if app.showStatusBar { return 26 }
-    return 0
+    return guiStatusBarHeight(app)
 }
 
 func macSampleTelemetry(ctx: MacGuiCtx, win: TermWindow) -> bool {
@@ -973,9 +973,7 @@ func macSettingsBounds(win: TermWindow) -> List<int> {
 }
 
 func macActiveAgentHeight(win: TermWindow, app: TermAppState) -> int {
-    if !win.agentSplitOpen && !app.agentHudOpen { return 0 }
-    maxH = max(150, win.winH - 180)
-    return clamp(win.agentSplitHeight, 150, maxH)
+    return guiActiveAgentHeight(win, app)
 }
 
 func macCommitSettingsNum(ctx: MacGuiCtx, win: TermWindow) -> nil {
@@ -1583,85 +1581,23 @@ func macDrawSettingsWindow(ctx: MacGuiCtx, win: TermWindow, cg: Ptr, fh: float, 
 }
 
 func macHitTitlebarZone(win: TermWindow, x: int, y: int) -> int {
-    if y < 0 || y >= 40 { return -1 }
-    w = win.winW
-    if x >= w - 40 { return 3 }
-    if x >= w - 76 { return 6 }
-    # Leave 76px on the left for macOS native traffic-light window controls
-    tx = 76
-    visTabs = len(win.tabs)
-    tw = 168
-    avail = w - 200
-    if visTabs > 0 && visTabs * tw > avail {
-        tw = avail / visTabs
-        if tw < 96 { tw = 96 }
-    }
-    for i in range(visTabs) {
-        if tx + tw > w - 116 { break }
-        if x >= tx && x < tx + tw {
-            if x >= tx + tw - 24 { return 2000 + i }
-            return 1000 + i
-        }
-        tx += tw + 4
-    }
-    if x >= tx && x < tx + 28 { return 1 }
-    return 0
+    return guiHitTitlebarZone(win, x, y, true, 40)
 }
 
 func macLayoutWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
-    tOpt = win.activeTabObj()
-    if isNil(tOpt) { return }
-    tb = expect(tOpt, "tab")
-    topY = 40
-    paneW = max(240, win.winW)
-    agentH = macActiveAgentHeight(win, ctx.app)
-    statusH = macStatusBarHeight(ctx.app)
-    botH = win.winH - topY - agentH - statusH
-    if botH < 80 { botH = 80 }
-    tb.layout(0, topY, paneW, botH)
-    pad = clamp(ctx.app.paddingPx, 4, 28)
-    for i in range(len(tb.panes)) {
-        p = tb.panes[i]
-        if !p.inUse { continue }
-        cols = clamp((p.rectW - pad * 2) / ctx.cellW, 20, 240)
-        rows = clamp((p.rectH - 16) / ctx.cellH, 4, 96)
-        if cols != p.vt.cols || rows != p.vt.rows {
-            p.vt.resize(cols, rows)
-            if p.sid > 0 { ctx.app.pty.resize(p.sid, cols, rows) }
-        }
-    }
+    _ = guiApplyWindowLayout(ctx.app, win, ctx.cellW, ctx.cellH, ctx.app.paddingPx, false)
 }
 
 func macTabBounds(win: TermWindow, idx: int) -> List<int> {
-    visTabs = len(win.tabs)
-    tw = 168
-    avail = win.winW - 200
-    if visTabs > 0 && visTabs * tw > avail {
-        tw = avail / visTabs
-        if tw < 96 { tw = 96 }
-    }
-    tx = 76 + idx * (tw + 4)
-    return [tx, tw]
+    return guiTabBounds(win, idx, true)
 }
 
 func macTruncateUtf8(s: str, maxBytes: int) -> str {
-    if len(s) <= maxBytes { return s }
-    cut = maxBytes
-    while cut > 0 && (s.byteAt(cut) & 192) == 128 {
-        cut -= 1
-    }
-    if cut <= 0 { return "…" }
-    return s.readN(0, cut).toStr() + "…"
+    return guiTruncateUtf8(s, maxBytes)
 }
 
 func macCommitTabRename(win: TermWindow) -> nil {
-    if win.renameTabIdx >= 0 && win.renameTabIdx < len(win.tabs) {
-        nm = win.renameInput.buf.trim()
-        if nm != "" {
-            win.tabs[win.renameTabIdx].title = nm
-        }
-    }
-    win.renameTabIdx = -1
+    guiCommitTabRename(win)
 }
 
 func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
@@ -1687,8 +1623,7 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
     # Titlebar background (40px unified macOS chrome)
     macSetHexFill(cg, t.bgSubtle, 1.0)
     macFillRectTd(cg, fh, 0.0, 0.0, float(w), 40.0)
-    bcol = 0x27272A
-    if !t.isDark { bcol = 0xE4E4E7 }
+    bcol = guiBorderColor(t, ctx.app.highContrast)
     macDrawLineTd(cg, fh, 0.0, 39.5, float(w), 39.5, bcol, 1.0)
 
     # Tabs (starting at x = 76 to clear native macOS traffic lights)
@@ -2075,13 +2010,14 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
                 curY = oy + curR * ch
                 termPreedit = ctx.app.imePreeditFor(win, "terminal")
                 if termPreedit != "" {
-                    pw = max(float(cw), macMeasureTextWidth(ctx, ctx.fontMono, termPreedit))
+                    mPx = int(macMeasureTextWidth(ctx, ctx.fontMono, termPreedit) + 0.5)
+                    ib = guiComputeTerminalImeBox(p, curC, curR, ox, oy, cw, ch, termPreedit, mPx)
                     macSetHexFill(cg, t.bgElevated, 0.96)
-                    macFillRoundRectTd(cg, fh, float(curX) - 1.0, float(curY), pw + 2.0, float(ch), 3.0)
-                    macDrawTextTd(ctx, cg, fh, ctx.fontMono, termPreedit, float(curX), float(curY), ctx.monoAscent, t.textPrimary)
-                    macDrawLineTd(cg, fh, float(curX), float(curY + ch - 2), float(curX) + pw, float(curY + ch - 2), t.textPrimary, 1.0)
-                    macSetHexFill(cg, t.termFg, 0.85)
-                    macFillRectTd(cg, fh, float(curX) + pw + 1.0, float(curY + 1), 1.0, float(ch - 2))
+                    macFillRoundRectTd(cg, fh, float(ib.x) - 1.0, float(ib.y), float(ib.w) + 2.0, float(ib.h), 3.0)
+                    macDrawTextTd(ctx, cg, fh, ctx.fontMono, termPreedit, float(ib.x), float(ib.y), ctx.monoAscent, t.textPrimary)
+                    macDrawLineTd(cg, fh, float(ib.x), float(ib.underlineY), float(ib.caretX), float(ib.underlineY), t.textPrimary, 1.5)
+                    macSetHexFill(cg, t.termFg, 0.9)
+                    macFillRectTd(cg, fh, float(ib.caretX) + 1.0, float(ib.y + 1), 1.5, float(ib.h - 2))
                 } else if p.vt.showCursor {
                     if ctx.app.cursorStyle == 1 {
                         macSetHexFill(cg, t.termFg, 0.45)
@@ -2125,10 +2061,11 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
 
     # External File / Image Drag-and-Drop Confirmation Popup
     if win.dropConfirmOpen && len(win.dropSrcPaths) > 0 {
-        mw = min(560, w - 40)
-        mh = 196
-        mx = (w - mw) / 2
-        my = 40 + (h - 40 - mh) / 2
+        dl = guiComputeDropModalLayout(win, false)
+        mx = dl.mx
+        my = dl.my
+        mw = dl.mw
+        mh = dl.mh
         cardBg = 0x111111
         pillBg = 0x18181B
         priBg = 0xFFFFFF
@@ -2144,24 +2081,19 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
         macSetHexStroke(cg, bcol, 1.0)
         macCgSetLineWidth(cg, 1.0)
         macStrokeRoundRectTd(cg, fh, float(mx), float(my), float(mw), float(mh), 10.0)
-        nDrop = len(win.dropSrcPaths)
-        titleStr = "Drop File"
-        if nDrop > 1 { titleStr = "Drop " + str(nDrop) + " Files" }
-        macDrawTextTd(ctx, cg, fh, ctx.fontMonoBold, titleStr, float(mx + 20), float(my + 16), ctx.monoAscent, t.textPrimary)
+        macDrawTextTd(ctx, cg, fh, ctx.fontMonoBold, dl.title, float(mx + 20), float(my + 16), ctx.monoAscent, t.textPrimary)
         macDrawLineTd(cg, fh, float(mx + 1), float(my + 44), float(mx + mw - 1), float(my + 44), bcol, 1.0)
         macDrawTextTd(ctx, cg, fh, ctx.fontUiSm, "Copy to temp path and paste into terminal?", float(mx + 20), float(my + 58), ctx.uiSmAscent, t.textPrimary)
-        dstLabel = win.dropTmpPaths[0]
-        if len(dstLabel) > 62 { dstLabel = "..." + dstLabel.readN(len(dstLabel) - 59, 59).toStr() }
         macSetHexFill(cg, pillBg, 1.0)
         macFillRoundRectTd(cg, fh, float(mx + 20), float(my + 84), float(mw - 40), 28.0, 6.0)
-        macDrawTextTd(ctx, cg, fh, ctx.fontMono, dstLabel, float(mx + 30), float(my + 90), ctx.monoAscent, t.textSecondary)
-        btnY = my + mh - 46
-        b0X = mx + 20
-        b0W = 224
-        b1X = b0X + b0W + 10
-        b1W = 148
-        b2X = mx + mw - 20 - 96
-        b2W = 96
+        macDrawTextTd(ctx, cg, fh, ctx.fontMono, dl.dstLabel, float(mx + 30), float(my + 90), ctx.monoAscent, t.textSecondary)
+        btnY = dl.btnY
+        b0X = dl.b0X
+        b0W = dl.b0W
+        b1X = dl.b1X
+        b1W = dl.b1W
+        b2X = dl.b2X
+        b2W = dl.b2W
         if win.dropSelectedBtn == 0 {
             macSetHexFill(cg, priBg, 1.0)
             macFillRoundRectTd(cg, fh, float(b0X), float(btnY), float(b0W), 30.0, 6.0)
@@ -2193,57 +2125,41 @@ func macPaintWindow(ctx: MacGuiCtx, win: TermWindow) -> nil {
         }
     }
 
+    # Accessible Keyboard Focus Ring (visible on Tab/F6 keyboard navigation)
+    ring = guiComputeFocusRing(ctx.app, win, true)
+    if ring.visible {
+        macSetHexStroke(cg, ring.color, 1.0)
+        macCgSetLineWidth(cg, ring.thickness)
+        macStrokeRoundRectTd(cg, fh, float(ring.x), float(ring.y), float(ring.w), float(ring.h), ring.radius)
+    }
+
     macCgRestore(cg)
 }
 
 func macActiveImeCaretRect(ctx: MacGuiCtx, win: TermWindow) -> List<float> {
     kind = ctx.app.imeTargetKind(win)
+    prePx = -1
+    imePx = -1
     if kind == "rename" {
-        tb = macTabBounds(win, win.renameTabIdx)
-        tx = tb[0]
-        tw = tb[1]
         rBuf = win.renameInput.buf
         curPos = clamp(win.renameInput.cursor, 0, len(rBuf))
-        pre = rBuf.readN(0, curPos).toStr()
-        cx = float(tx + 10) + macMeasureTextWidth(ctx, ctx.fontUi, pre) + macMeasureTextWidth(ctx, ctx.fontUi, win.imePreedit)
-        return [min(cx, float(tx + tw - 12)), 10.0, 22.0]
-    }
-    if kind == "search" {
-        sw = min(384, max(260, win.winW - 32))
-        sx = max(12, win.winW - sw - 16)
-        inX = float(sx + 30)
+        prePx = int(macMeasureTextWidth(ctx, ctx.fontUi, rBuf.readN(0, curPos).toStr()) + 0.5)
+        imePx = int(macMeasureTextWidth(ctx, ctx.fontUi, win.imePreedit) + 0.5)
+    } else if kind == "search" {
         qBuf = win.searchInput.buf
         curPos = clamp(win.searchInput.cursor, 0, len(qBuf))
-        pre = qBuf.readN(0, curPos).toStr()
-        cx = inX + macMeasureTextWidth(ctx, ctx.fontUiSm, pre) + macMeasureTextWidth(ctx, ctx.fontUiSm, win.imePreedit)
-        return [min(cx, float(sx + sw - 140)), 56.0, 20.0]
-    }
-    if kind == "agent" {
-        sh = macStatusBarHeight(ctx.app)
-        ah = macActiveAgentHeight(win, ctx.app)
-        inY = win.winH - sh - 38
-        if ah <= 0 { inY = win.winH - 42 }
+        prePx = int(macMeasureTextWidth(ctx, ctx.fontUiSm, qBuf.readN(0, curPos).toStr()) + 0.5)
+        imePx = int(macMeasureTextWidth(ctx, ctx.fontUiSm, win.imePreedit) + 0.5)
+    } else if kind == "agent" {
         aBuf = win.agentInput.buf
         curPos = clamp(win.agentInput.cursor, 0, len(aBuf))
-        pre = aBuf.readN(0, curPos).toStr()
-        cx = 34.0 + macMeasureTextWidth(ctx, ctx.fontUi, pre) + macMeasureTextWidth(ctx, ctx.fontUi, win.imePreedit)
-        return [min(cx, float(max(60, win.winW - 56))), float(inY + 8), 22.0]
+        prePx = int(macMeasureTextWidth(ctx, ctx.fontUi, aBuf.readN(0, curPos).toStr()) + 0.5)
+        imePx = int(macMeasureTextWidth(ctx, ctx.fontUi, win.imePreedit) + 0.5)
+    } else if kind == "terminal" {
+        imePx = int(macMeasureTextWidth(ctx, ctx.fontMono, win.imePreedit) + 0.5)
     }
-    if kind == "settings_num" {
-        sb = macSettingsBounds(win)
-        return [float(sb[0] + sb[2] - 96), float(sb[1] + 180), 24.0]
-    }
-    po = win.activePaneObj()
-    if !isNil(po) {
-        p = expect(po, "pane")
-        pad = clamp(ctx.app.paddingPx, 4, 28)
-        curR = clamp(p.vt.curRow, 0, max(0, p.vt.rows - 1))
-        curC = clamp(p.vt.curCol, 0, max(0, p.vt.cols - 1))
-        cx = float(p.rectX + pad + curC * ctx.cellW) + macMeasureTextWidth(ctx, ctx.fontMono, win.imePreedit)
-        cy = float(p.rectY + 8 + curR * ctx.cellH)
-        return [cx, cy, float(ctx.cellH)]
-    }
-    return [24.0, 60.0, 20.0]
+    rc = guiComputeImeCaretRect(ctx.app, win, ctx.cellW, ctx.cellH, ctx.app.paddingPx, true, prePx, imePx)
+    return [float(rc[0]), float(rc[1]), float(rc[2])]
 }
 
 func macSyncImeCaret(ime: MacImeHost, ctx: MacGuiCtx, win: TermWindow) -> nil {
@@ -2590,37 +2506,49 @@ func macHandleKeyEvent(ctx: MacGuiCtx, win: TermWindow, ev: Ptr, allowRawChars: 
         return false
     }
 
-    # Drop confirmation popup keyboard navigation
-    if win.dropConfirmOpen {
-        if keyCode == 53 {
-            win.cancelDropConfirm()
-            win.paintPending = true
-            return false
-        }
-        if keyCode == 36 || keyCode == 76 {
-            if win.dropSelectedBtn == 2 { win.cancelDropConfirm() }
-            else if win.dropSelectedBtn == 1 && !win.dropAlreadyStaged { _ = ctx.app.confirmDropInWindow(win, false) }
-            else { _ = ctx.app.confirmDropInWindow(win, true) }
-            win.paintPending = true
-            return false
-        }
-        if !win.dropAlreadyStaged && charsNoMod.toLower() == "o" {
-            _ = ctx.app.confirmDropInWindow(win, false)
-            win.paintPending = true
-            return false
-        }
-        if keyCode == 48 || keyCode == 124 {
-            win.dropSelectedBtn = (win.dropSelectedBtn + 1) % 3
-            if win.dropAlreadyStaged && win.dropSelectedBtn == 1 { win.dropSelectedBtn = 2 }
-            win.paintPending = true
+    # Accessible landmark focus cycling (F6 / Shift+F6) & High-Contrast toggle (Option+Shift+H)
+    if keyCode == 97 {
+        _ = guiCycleFocus(ctx.app, win, isShift)
+        return false
+    }
+    if isOpt && isShift && (keyCode == 4 || charsNoMod.toLower() == "h") {
+        _ = ctx.app.toggleHighContrast()
+        win.paintPending = true
+        return false
+    }
+    if win.focusZone == GUI_FOCUS_TABBAR && !win.dropConfirmOpen && !win.settingsOpen && win.renameTabIdx < 0 {
+        if keyCode == 124 {
+            _ = guiStepTabBarFocus(win, 1)
             return false
         }
         if keyCode == 123 {
-            win.dropSelectedBtn = (win.dropSelectedBtn + 2) % 3
-            if win.dropAlreadyStaged && win.dropSelectedBtn == 1 { win.dropSelectedBtn = 0 }
-            win.paintPending = true
+            _ = guiStepTabBarFocus(win, -1)
             return false
         }
+        if keyCode == 36 || keyCode == 76 || keyCode == 49 {
+            _ = guiActivateFocusedLandmark(win)
+            macLayoutWindow(ctx, win)
+            return false
+        }
+        if keyCode == 48 {
+            _ = guiCycleFocus(ctx.app, win, isShift)
+            return false
+        }
+    }
+
+    # Drop confirmation popup keyboard navigation (delegated to shared gui_state)
+    if win.dropConfirmOpen {
+        if keyCode == 53 { _ = guiDropModalKey(ctx.app, win, "escape"); return false }
+        if keyCode == 36 || keyCode == 76 { _ = guiDropModalKey(ctx.app, win, "enter"); return false }
+        if charsNoMod.toLower() == "o" { _ = guiDropModalKey(ctx.app, win, "o"); return false }
+        if keyCode == 48 {
+            act = "tab"
+            if isShift { act = "shift_tab" }
+            _ = guiDropModalKey(ctx.app, win, act)
+            return false
+        }
+        if keyCode == 124 { _ = guiDropModalKey(ctx.app, win, "right"); return false }
+        if keyCode == 123 { _ = guiDropModalKey(ctx.app, win, "left"); return false }
         return false
     }
 
@@ -2874,40 +2802,10 @@ func macHandleMouseDown(ctx: MacGuiCtx, win: TermWindow, nsWin: Ptr, ev: Ptr, mx
         }
     }
     if win.dropConfirmOpen {
-        mw = min(560, win.winW - 40)
-        mh = 196
-        mx0 = (win.winW - mw) / 2
-        my0 = 40 + (win.winH - 40 - mh) / 2
-        btnY = my0 + mh - 46
-        b0X = mx0 + 20
-        b0W = 224
-        b1X = b0X + b0W + 10
-        b1W = 148
-        b2X = mx0 + mw - 20 - 96
-        b2W = 96
-        if my >= btnY && my <= btnY + 30 {
-            if mx >= b0X && mx <= b0X + b0W {
-                _ = ctx.app.confirmDropInWindow(win, true)
-                win.paintPending = true
-                return false
-            }
-            if !win.dropAlreadyStaged && mx >= b1X && mx <= b1X + b1W {
-                _ = ctx.app.confirmDropInWindow(win, false)
-                win.paintPending = true
-                return false
-            }
-            if mx >= b2X && mx <= b2X + b2W {
-                win.cancelDropConfirm()
-                win.paintPending = true
-                return false
-            }
-        }
-        if mx < mx0 || mx > mx0 + mw || my < my0 || my > my0 + mh {
-            win.cancelDropConfirm()
-            win.paintPending = true
-        }
+        _ = guiDropModalClick(ctx.app, win, mx, my, false)
         return false
     }
+    guiClearPointerFocusRing(win)
     if my < 40 {
         z = macHitTitlebarZone(win, mx, my)
         if z == 1 {
@@ -3408,6 +3306,9 @@ func macRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
         }
         sc = macInvokeGetF64(nsWin, "backingScaleFactor", 1.0)
         if sc < 1.0 || sc > 3.0 { sc = 1.0 }
+        if guiSyncDpiScale(win, int(sc * 96.0 + 0.5)) {
+            macLayoutWindow(ctx, win)
+        }
 
         # Pump all pending AppKit events
         hadEv = false
@@ -3874,6 +3775,22 @@ func macSmokeTest(app: TermAppState) -> int {
     win.settingsTab = 2
     win.settingsDropdownOpen = 0
     macPaintWindow(ctx, win)
+    win.settingsOpen = false
+
+    # Exercise keyboard focus ring cycling, high-contrast theme mode, and DPI scale sync
+    _ = guiCycleFocus(app, win, false)
+    ring1 = guiComputeFocusRing(app, win, true)
+    if !ring1.visible {
+        app.shutdownAll()
+        ctx.cleanup()
+        return -16
+    }
+    _ = app.toggleHighContrast()
+    _ = guiSyncDpiScale(win, 192)
+    macLayoutWindow(ctx, win)
+    macPaintWindow(ctx, win)
+    _ = app.toggleHighContrast()
+    guiClearPointerFocusRing(win)
 
     app.shutdownAll()
     ctx.cleanup()

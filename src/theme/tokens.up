@@ -441,6 +441,64 @@ func themeGithubLight() -> ThemeSpec {
     return t
 }
 
+func themeHighContrastDark() -> ThemeSpec {
+    t = ThemeSpec("high-contrast-dark", "High Contrast Dark", ThemeMode.Dark)
+    t.bgCanvas = "#000000"
+    t.bgSubtle = "#09090B"
+    t.bgElevated = "#141418"
+    t.bgActive = "#26262E"
+    t.textPrimary = "#FFFFFF"
+    t.textSecondary = "#E4E4E7"
+    t.textTertiary = "#D4D4D8"
+    t.borderSubtle = "#A1A1AA"
+    t.borderFocus = "#FFFFFF"
+    t.accent = "#FFFFFF"
+    t.accentSoft = "rgba(255, 255, 255, 0.24)"
+    t.accentContrast = "#000000"
+    t.statusSuccess = "#4ADE80"
+    t.statusWarning = "#FACC15"
+    t.statusDanger = "#FF5C5C"
+    t.statusDangerSoft = "rgba(255, 92, 92, 0.25)"
+    t.termBg = "#000000"
+    t.termFg = "#FFFFFF"
+    t.termCursor = "#FFFFFF"
+    t.termSelection = "rgba(255, 255, 255, 0.34)"
+    t.ansiPalette = [
+        "#000000", "#FF5C5C", "#4ADE80", "#FACC15", "#60A5FA", "#F472B6", "#22D3EE", "#FFFFFF",
+        "#A1A1AA", "#FF8080", "#86EFAC", "#FEF08A", "#93C5FD", "#F9A8D4", "#67E8F9", "#FFFFFF"
+    ]
+    return t
+}
+
+func themeHighContrastLight() -> ThemeSpec {
+    t = ThemeSpec("high-contrast-light", "High Contrast Light", ThemeMode.Light)
+    t.bgCanvas = "#FFFFFF"
+    t.bgSubtle = "#F4F4F5"
+    t.bgElevated = "#E4E4E7"
+    t.bgActive = "#D4D4D8"
+    t.textPrimary = "#000000"
+    t.textSecondary = "#18181B"
+    t.textTertiary = "#27272A"
+    t.borderSubtle = "#27272A"
+    t.borderFocus = "#000000"
+    t.accent = "#000000"
+    t.accentSoft = "rgba(0, 0, 0, 0.16)"
+    t.accentContrast = "#FFFFFF"
+    t.statusSuccess = "#0F5132"
+    t.statusWarning = "#7C2D12"
+    t.statusDanger = "#991B1B"
+    t.statusDangerSoft = "rgba(153, 27, 27, 0.18)"
+    t.termBg = "#FFFFFF"
+    t.termFg = "#000000"
+    t.termCursor = "#000000"
+    t.termSelection = "rgba(0, 0, 0, 0.22)"
+    t.ansiPalette = [
+        "#000000", "#991B1B", "#0F5132", "#713F12", "#1E3A8A", "#701A75", "#155E75", "#27272A",
+        "#18181B", "#B91C1C", "#166534", "#854D0E", "#1D4ED8", "#86198F", "#0E7490", "#000000"
+    ]
+    return t
+}
+
 func themeFromPalette(id: str, name: str, mode: str, bgC: str, bgS: str, bgE: str, bgA: str, fg1: str, fg2: str, tBg: str, tFg: str, cur: str, red: str, grn: str, yel: str, blu: str, mag: str, cyn: str) -> ThemeSpec {
     t = ThemeSpec(id, name, mode)
     if mode == ThemeMode.Light {
@@ -571,6 +629,8 @@ class ThemeRegistry {
         this.register(themeFromPalette("aura-dark", "Aura Dark", ThemeMode.Dark, "#110F18", "#15141B", "#1F1D28", "#2E2B3B", "#EDECEE", "#8D8B99", "#15141B", "#EDECEE", "#A277FF", "#FF6767", "#61FFCA", "#FFCA85", "#A277FF", "#F694FF", "#61FFCA"))
         this.register(themeFromPalette("selenized-dark", "Selenized Dark", ThemeMode.Dark, "#103C48", "#184956", "#235766", "#2D6474", "#ADBDBC", "#72898F", "#103C48", "#ADBDBC", "#CAD8D9", "#FA5750", "#75B938", "#DBB32D", "#4695F7", "#F275BE", "#41C7B9"))
         this.register(themeFromPalette("selenized-light", "Selenized Light", ThemeMode.Light, "#FBF3DB", "#ECE3CC", "#DED4BC", "#D0C6AE", "#53676D", "#778A8F", "#FBF3DB", "#53676D", "#3A4D53", "#D2212D", "#489100", "#AD8900", "#0072D4", "#CA4898", "#009C8F"))
+        this.register(themeHighContrastDark())
+        this.register(themeHighContrastLight())
     }
 
     func register(spec: ThemeSpec) -> nil {
@@ -804,8 +864,26 @@ class ReactiveThemeManager {
         return notified
     }
 
+    func isHighContrast() -> bool {
+        return this.activeId == "high-contrast-dark" || this.activeId == "high-contrast-light"
+    }
+
+    func setHighContrast(enabled: bool) -> List<str> {
+        cur = this.current()
+        if enabled {
+            if cur.mode == "light" { return this.setTheme("high-contrast-light") }
+            return this.setTheme("high-contrast-dark")
+        }
+        if cur.mode == "light" { return this.setTheme("mono-light") }
+        return this.setTheme("mono-dark")
+    }
+
     func toggleMode() -> List<str> {
         cur = this.current()
+        if this.isHighContrast() {
+            if cur.mode == "dark" { return this.setTheme("high-contrast-light") }
+            return this.setTheme("high-contrast-dark")
+        }
         if cur.mode == "dark" { return this.setTheme("mono-light") }
         return this.setTheme("mono-dark")
     }

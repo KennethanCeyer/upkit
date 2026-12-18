@@ -95,26 +95,44 @@ class NativeJsManager {
         }
         ctx = this.ctxs[ctxId]
         jscode = jscStrCreateUtf8(code)
+        if jscode.isNull() {
+            return "{\"__error\":\"failed to allocate js script string\"}"
+        }
         excBox = c.alloc(8)
+        excBox.writePtr(0, c.null())
         res = jscEvaluateScript(ctx, jscode, c.null(), c.null(), 1, excBox.ptr())
         jscStrRelease(jscode)
 
         exc = excBox.readPtr(0)
         if !exc.isNull() {
-            es = jscValToStrCopy(ctx, exc, c.null())
+            strExcBox = c.alloc(8)
+            strExcBox.writePtr(0, c.null())
+            es = jscValToStrCopy(ctx, exc, strExcBox.ptr())
+            if es.isNull() {
+                return "{\"__error\":\"js exception\"}"
+            }
             cap = jscStrMaxUtf8(es)
             if cap < 16 { cap = 16 }
             buf = c.alloc(cap + 8)
-            jscStrGetUtf8(es, buf.ptr(), cap)
+            buf.writeU8(0, 0)
+            written = jscStrGetUtf8(es, buf.ptr(), cap)
             jscStrRelease(es)
+            if written <= 0 {
+                return "{\"__error\":\"js exception\"}"
+            }
             return jscEscapeErrJson(buf.readStr())
         }
         if res.isNull() { return "" }
-        rs = jscValToStrCopy(ctx, res, c.null())
-        if rs.isNull() { return "" }
+        resExcBox = c.alloc(8)
+        resExcBox.writePtr(0, c.null())
+        rs = jscValToStrCopy(ctx, res, resExcBox.ptr())
+        if rs.isNull() {
+            return ""
+        }
         cap = jscStrMaxUtf8(rs)
         if cap < 16 { cap = 16 }
         buf = c.alloc(cap + 8)
+        buf.writeU8(0, 0)
         written = jscStrGetUtf8(rs, buf.ptr(), cap)
         jscStrRelease(rs)
         if written <= 0 { return "" }
@@ -128,5 +146,14 @@ class NativeJsManager {
         jscGlobalContextRelease(this.ctxs[ctxId])
         this.ctxs[ctxId] = c.null()
         return 0
+    }
+
+    func destroyAll() -> nil {
+        for i in range(1, len(this.ctxs)) {
+            if !this.ctxs[i].isNull() {
+                jscGlobalContextRelease(this.ctxs[i])
+                this.ctxs[i] = c.null()
+            }
+        }
     }
 }

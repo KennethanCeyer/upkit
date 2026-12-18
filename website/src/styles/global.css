@@ -3805,8 +3805,15 @@ pre {
   .uk-palette-layer,
   .uk-palette-dialog,
   .uk-media-layer,
-  .uk-media-zoom-img {
+  .uk-media-zoom-img,
+  .uk-sc-rail-fill,
+  .uk-mobile-dot,
+  .uk-sc-mtab,
+  .uk-mobile-step-btn {
     transition-duration: 0.01ms !important;
+  }
+  .uk-mobile-snap-track {
+    scroll-behavior: auto !important;
   }
   .uk-palette-caret,
   .uk-theme-sweep-clip,
@@ -4177,5 +4184,144 @@ pre {
     padding: 2px 6px;
     font-size: 10px;
     gap: 4px;
+  }
+}
+
+/* ==========================================================================
+   Accessibility: Skip-to-Content, SR-Only Live Region, Focus Rings,
+   and 375px ScrollShowcase Mobile Readability
+   ========================================================================== */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-to-content {
+  position: fixed;
+  top: -100px;
+  left: 12px;
+  z-index: 9999;
+  padding: 10px 16px;
+  border-radius: 8px;
+  border: 2px solid var(--border-focus);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: top 160ms ease;
+}
+
+.skip-to-content:focus,
+.skip-to-content:focus-visible {
+  top: 12px;
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+main:focus {
+  outline: none;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.uk-mobile-static-card {
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-canvas);
+  overflow: hidden;
+}
+
+.uk-mobile-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 14px 0 18px;
+}
+
+.uk-mobile-nav-row .uk-mobile-dots {
+  margin: 0;
+}
+
+.uk-mobile-step-btn {
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.uk-mobile-step-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+@media (max-width: 480px) {
+  .uk-sc-mobile {
+    padding: 36px 0;
+  }
+  .uk-sc-mtab {
+    min-height: 36px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+  }
+  .uk-mobile-canvas-bar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    font-size: 11px;
+    line-height: 1.35;
+    padding: 8px 12px;
+  }
+  .uk-mobile-canvas-stage {
+    height: 184px;
+  }
+  .uk-mobile-card-body {
+    padding: 16px;
+    gap: 10px;
+  }
+  .uk-mobile-card-title {
+    font-size: 17.5px;
+    line-height: 1.3;
+  }
+  .uk-mobile-card-summary {
+    font-size: 14.5px;
+    line-height: 1.65;
+    color: var(--text-secondary);
+  }
+  .uk-acc-badge {
+    font-size: 11.5px;
+    padding: 4px 8px;
+  }
+  .uk-mobile-cta .btn-row {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .uk-mobile-cta .btn-primary,
+  .uk-mobile-cta .btn-secondary {
+    width: 100%;
+    justify-content: center;
   }
 }

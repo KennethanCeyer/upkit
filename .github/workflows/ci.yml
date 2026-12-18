@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  UP_VERSION: "0.4.1"
+  UP_VERSION: "0.4.2"
 
 jobs:
   test-and-lint:
@@ -31,7 +31,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install runtime libraries for GTK3 and JavaScriptCore (Linux)
         if: runner.os == 'Linux'
@@ -40,7 +40,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-3-0 libcairo2 libjavascriptcoregtk-4.1-0
 
-      - name: Install standalone up v0.4.1 (Unix)
+      - name: Install standalone up v0.4.2 (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
@@ -50,7 +50,7 @@ jobs:
           "$HOME/.local/bin/up" version --verbose
           "$HOME/.local/bin/up" env
 
-      - name: Install standalone up v0.4.1 (Windows)
+      - name: Install standalone up v0.4.2 (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         env:

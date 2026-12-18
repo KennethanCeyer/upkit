@@ -67,6 +67,7 @@ export func App({ initialPath }) {
     })
     const [theme, setTheme] = useState("light")
     const [studioPreset, setStudioPreset] = useState("notes")
+    const [liveStatus, setLiveStatus] = useState("")
 
     useEffect(() => {
         if typeof window === "undefined" { return }
@@ -96,11 +97,13 @@ export func App({ initialPath }) {
         if typeof document === "undefined" { return }
         const meta = getRouteMeta(route)
         document.title = meta.title
+        setLiveStatus("Page loaded: " + meta.title)
     }, [route])
 
     const toggleTheme = () => {
         const next = theme === "dark" ? "light" : "dark"
         setTheme(next)
+        setLiveStatus("Theme switched to " + next + " mode")
         if typeof document !== "undefined" {
             document.documentElement.setAttribute("data-theme", next)
         }
@@ -156,8 +159,10 @@ export func App({ initialPath }) {
     }
 
     return <div>
+        <a href="#main-content" className="skip-to-content">Skip to main content</a>
+        <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatus}</div>
         <Header route={route} navigate={navigate} theme={theme} toggleTheme={toggleTheme} />
-        <main>{page}</main>
+        <main id="main-content" tabIndex={-1}>{page}</main>
         <Footer navigate={navigate} />
         <ScrollToTop />
     </div>

@@ -3,7 +3,7 @@ name = "upkit"
 version = "0.1.0"
 
 [toolchain]
-up = "0.4.1"
+up = "0.4.2"
 
 [dependencies]
 

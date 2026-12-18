@@ -1,0 +1,357 @@
+# upkit/tests/gui_state_test.up - Unit tests for shared cross-OS GUI state machine,
+# focus ring cycling, high-contrast themes, DPI/resize caching, Korean/CJK IME, and drop modal.
+
+import NativePtyManager from src.native.pty_native
+import TermAppState, TermWindow, TermTheme, encodeUtf8Cp from src.native.term_state
+import GUI_FOCUS_TERMINAL, GUI_FOCUS_TABBAR, GUI_FOCUS_AGENT, GUI_FOCUS_SEARCH, GUI_FOCUS_SETTINGS, GUI_FOCUS_DROP_MODAL, GUI_FOCUS_HIST, guiUtf8DisplayCols, guiTruncateUtf8, guiCommitTabRename, guiBorderColor, guiFocusRingColor, guiFocusRingWidth, guiStatusBarHeight, guiActiveAgentHeight, guiTabBounds, guiHitTitlebarZone, guiComputeDpiFontPx, guiSyncDpiScale, guiApplyWindowLayout, guiInvalidateLayoutCache, guiClearPointerFocusRing, guiCycleFocus, guiStepTabBarFocus, guiActivateFocusedLandmark, guiComputeFocusRing, guiComputeTerminalImeBox, guiComputeInputImeBox, guiComputeImeCaretRect, guiComputeDropModalLayout, guiDropModalClick, guiDropModalKey from src.native.gui_state
+
+test "shared gui_state: UTF-8 CJK/Hangul display cols, safe truncation, titlebar zones, and DPI/layout caching" {
+    # 1. UTF-8 / Hangul / CJK / combining / 4-byte emoji display width
+    assertEq(guiUtf8DisplayCols(""), 0)
+    assertEq(guiUtf8DisplayCols("abc"), 3)
+    assertEq(guiUtf8DisplayCols("한글"), 4)
+    assertEq(guiUtf8DisplayCols("a한b字"), 6)
+    assertEq(guiUtf8DisplayCols("café"), 4)
+    assertEq(guiUtf8DisplayCols("e" + encodeUtf8Cp(0x0301)), 1)
+    assertEq(guiUtf8DisplayCols(encodeUtf8Cp(0x1F600)), 2)
+
+    # 2. UTF-8 safe truncation never splits multibyte codepoints
+    assertEq(guiTruncateUtf8("short", 10), "short")
+    assertEq(guiTruncateUtf8("작업터미널", 6), "작업…")
+    assertEq(guiTruncateUtf8("작업터미널", 7), "작업…")
+    assertEq(guiTruncateUtf8("한", 1), "…")
+
+    # 3. High-contrast vs standard border & focus ring tokens
+    dark = TermTheme()
+    dark.isDark = true
+    light = TermTheme()
+    light.isDark = false
+    assertEq(guiBorderColor(dark, false), 0x2A2A2E)
+    assertEq(guiBorderColor(light, false), 0xD4D4D8)
+    assertEq(guiBorderColor(dark, true), 0xFFFFFF)
+    assertEq(guiBorderColor(light, true), 0x000000)
+    assertEq(guiFocusRingColor(dark, false), 0xFFFFFF)
+    assertEq(guiFocusRingColor(light, false), 0x111113)
+    assertEq(guiFocusRingColor(dark, true), 0xFACC15)
+    assertEq(guiFocusRingColor(light, true), 0x1D4ED8)
+    assertTrue(guiFocusRingWidth(true) > guiFocusRingWidth(false))
+
+    # 4. Titlebar hit-testing & tab bounds across macOS and Win32/Linux
+    pty = NativePtyManager()
+    app = TermAppState(pty)
+    _ = app.addThemeSpec("mono-dark|Up Dark|dark|#0B0B0C|#141416|#1D1D20|#27272B|#F4F4F5|#A1A1AA|#0B0B0C|#F4F4F5")
+    _ = app.addThemeSpec("mono-light|Up Light|light|#FFFFFF|#F4F4F5|#E4E4E7|#D4D4D8|#111113|#52525B|#FFFFFF|#111113")
+    win = TermWindow(1, 1024, 640)
+    app.windows.push(win)
+    app.createTabInWindow(win, 0, 80, 24, true)
+    app.createTabInWindow(win, 0, 80, 24, true)
+
+    assertEq(guiHitTitlebarZone(win, 10, 50, true, 40), -1)
+    assertEq(guiHitTitlebarZone(win, 1000, 12, true, 40), 3)
+    assertEq(guiHitTitlebarZone(win, 960, 12, true, 40), 6)
+    assertEq(guiHitTitlebarZone(win, 90, 12, true, 40), 1000)
+    tb0Mac = guiTabBounds(win, 0, true)
+    assertEq(tb0Mac[0], 76)
+    assertEq(guiHitTitlebarZone(win, tb0Mac[0] + tb0Mac[1] - 6, 12, true, 40), 2000)
+    tb1Mac = guiTabBounds(win, 1, true)
+    assertEq(guiHitTitlebarZone(win, tb1Mac[0] + tb1Mac[1] + 8, 12, true, 40), 1)
+    assertEq(guiHitTitlebarZone(win, 10, 12, true, 40), 0)
+
+    # Win32 / Linux titlebar zones
+    assertEq(guiHitTitlebarZone(win, 1010, 12, false, 46), 9)
+    assertEq(guiHitTitlebarZone(win, 950, 12, false, 46), 8)
+    assertEq(guiHitTitlebarZone(win, 900, 12, false, 46), 7)
+    assertEq(guiHitTitlebarZone(win, 860, 12, false, 46), 3)
+    tb0Win = guiTabBounds(win, 0, false)
+    assertEq(tb0Win[0], 12)
+    assertEq(guiHitTitlebarZone(win, tb0Win[0] + 20, 12, false, 46), 1000)
+    assertEq(guiHitTitlebarZone(win, tb0Win[0] + tb0Win[1] - 6, 12, false, 46), 2000)
+    tb1Win = guiTabBounds(win, 1, false)
+    addX = tb1Win[0] + tb1Win[1] + 8
+    assertEq(guiHitTitlebarZone(win, addX, 12, false, 46), 1)
+    assertEq(guiHitTitlebarZone(win, addX + 32, 12, false, 46), 2)
+    assertEq(guiHitTitlebarZone(win, 700, 12, false, 46), 0)
+
+    # Narrow window shrinks tab width cleanly and exercises overflow break
+    app.createTabInWindow(win, 0, 80, 24, true)
+    app.createTabInWindow(win, 0, 80, 24, true)
+    win.winW = 360
+    tbNarrow = guiTabBounds(win, 0, true)
+    assertGe(tbNarrow[1], 96)
+    assertEq(guiHitTitlebarZone(win, 200, 12, true, 40), 1)
+    assertEq(guiHitTitlebarZone(win, 10, 12, false, 42), 0)
+    win.winW = 1024
+
+    # Tab rename commit helper
+    win.renameTabIdx = 0
+    win.renameInput.setText("작업-탭")
+    guiCommitTabRename(win)
+    assertEq(win.renameTabIdx, -1)
+    assertEq(win.tabs[0].title, "작업-탭")
+
+    # 5. Flicker-free layout caching & DPI scaling
+    assertEq(guiStatusBarHeight(app), 24)
+    app.showStatusBar = false
+    assertEq(guiStatusBarHeight(app), 0)
+    app.showStatusBar = true
+    assertEq(guiActiveAgentHeight(win, app), 0)
+    win.agentSplitOpen = true
+    assertGe(guiActiveAgentHeight(win, app), 150)
+    win.agentSplitOpen = false
+
+    assertEq(guiComputeDpiFontPx(14, 96), 14)
+    assertEq(guiComputeDpiFontPx(14, 192), 28)
+    assertFalse(guiSyncDpiScale(win, 96))
+    assertTrue(guiSyncDpiScale(win, 144))
+    assertEq(win.dpiScale, 144)
+
+    # First layout applies; second identical call is skipped (no flicker/SIGWINCH churn)
+    assertTrue(guiApplyWindowLayout(app, win, 9, 18, 10, true))
+    assertFalse(guiApplyWindowLayout(app, win, 9, 18, 10, true))
+    guiInvalidateLayoutCache(win)
+    assertTrue(guiApplyWindowLayout(app, win, 9, 18, 10, true))
+
+    # Zero-size minimized window is safely ignored
+    win.winW = 0
+    assertFalse(guiApplyWindowLayout(app, win, 9, 18, 10, true))
+    win.winW = 1024
+
+    # High-contrast theme projection on TermAppState
+    assertFalse(app.highContrast)
+    assertTrue(app.toggleHighContrast())
+    hcDark = app.curTheme()
+    assertEq(hcDark.id, "high-contrast-dark")
+    assertEq(hcDark.bgCanvas, 0x000000)
+    assertEq(hcDark.textPrimary, 0xFFFFFF)
+    app.activeTheme = 1
+    hcLight = app.curTheme()
+    assertEq(hcLight.id, "high-contrast-light")
+    assertEq(hcLight.bgCanvas, 0xFFFFFF)
+    assertEq(hcLight.textPrimary, 0x000000)
+    assertFalse(app.toggleHighContrast())
+    app.setHighContrast(false)
+    app.shutdownAll()
+}
+
+test "shared gui_state: keyboard focus ring cycling, Korean/CJK IME boxes, and drop modal state machine" {
+    pty = NativePtyManager()
+    app = TermAppState(pty)
+    win = TermWindow(1, 1024, 640)
+    app.windows.push(win)
+    app.createTabInWindow(win, 0, 80, 24, true)
+    app.createTabInWindow(win, 0, 80, 24, true)
+    app.splitActivePaneInWindow(win, 0)
+    _ = guiApplyWindowLayout(app, win, 9, 18, 10, true)
+
+    # Pointer interaction hides focus ring
+    ringHidden = guiComputeFocusRing(app, win, true)
+    assertFalse(ringHidden.visible)
+
+    # Split pane cycling before moving to next landmark (start at pane 0)
+    win.agentSplitOpen = true
+    win.searchOpen = true
+    win.histOpen = true
+    tAct = expect(win.activeTabObj(), "active tab")
+    tAct.activePane = 0
+    win.focusZone = GUI_FOCUS_TERMINAL
+    z1 = guiCycleFocus(app, win, false)
+    assertEq(z1, GUI_FOCUS_TERMINAL)
+    assertEq(tAct.activePane, 1)
+    rPane = guiComputeFocusRing(app, win, true)
+    assertTrue(rPane.visible)
+    assertEq(rPane.label, "Terminal Pane")
+
+    # Reverse cycle within split panes (1 -> 0), then forward back to 1
+    assertEq(guiCycleFocus(app, win, true), GUI_FOCUS_TERMINAL)
+    assertEq(tAct.activePane, 0)
+    assertEq(guiCycleFocus(app, win, false), GUI_FOCUS_TERMINAL)
+    assertEq(tAct.activePane, 1)
+
+    # Advance from second split pane -> Agent -> Search -> Hist -> TabBar
+    assertEq(guiCycleFocus(app, win, false), GUI_FOCUS_AGENT)
+    assertTrue(win.agentFocused)
+    assertEq(guiComputeFocusRing(app, win, true).label, "Agent Input")
+
+    assertEq(guiCycleFocus(app, win, false), GUI_FOCUS_SEARCH)
+    assertFalse(win.agentFocused)
+    assertEq(guiComputeFocusRing(app, win, true).label, "Search")
+
+    assertEq(guiCycleFocus(app, win, false), GUI_FOCUS_HIST)
+    assertEq(guiComputeFocusRing(app, win, false).label, "History Search")
+
+    assertEq(guiCycleFocus(app, win, false), GUI_FOCUS_TABBAR)
+    assertEq(guiComputeFocusRing(app, win, true).label, "Tab 2")
+
+    # Step focused tab and activate with Enter + false paths outside TabBar
+    assertTrue(guiStepTabBarFocus(win, -1))
+    assertEq(win.focusTabIdx, 0)
+    assertTrue(guiActivateFocusedLandmark(win))
+    assertEq(win.activeTab, 0)
+    assertEq(win.focusZone, GUI_FOCUS_TERMINAL)
+    assertFalse(guiStepTabBarFocus(win, 1))
+    assertFalse(guiActivateFocusedLandmark(win))
+
+    # Reverse cycling (Shift+Tab / Shift+F6)
+    _ = guiCycleFocus(app, win, true)
+    assertEq(win.focusZone, GUI_FOCUS_TABBAR)
+
+    # Settings modal focus cycling
+    win.settingsOpen = true
+    assertEq(guiCycleFocus(app, win, false), GUI_FOCUS_SETTINGS)
+    assertEq(win.settingsTab, 1)
+    assertEq(guiComputeFocusRing(app, win, true).label, "Settings")
+    assertEq(guiComputeFocusRing(app, win, false).label, "Settings")
+    assertEq(guiCycleFocus(app, win, true), GUI_FOCUS_SETTINGS)
+    assertEq(win.settingsTab, 0)
+    win.settingsOpen = false
+
+    # Korean/CJK IME terminal box & input box with selection
+    po = win.activePaneObj()
+    assertTrue(!isNil(po))
+    p = expect(po, "pane")
+    emptyIme = guiComputeTerminalImeBox(p, 2, 1, p.rectX + 10, p.rectY + 8, 9, 18, "", 0)
+    assertFalse(emptyIme.hasPreedit)
+    korIme = guiComputeTerminalImeBox(p, 2, 1, p.rectX + 10, p.rectY + 8, 9, 18, "한글", 36)
+    assertTrue(korIme.hasPreedit)
+    assertEq(korIme.cols, 4)
+    assertEq(korIme.w, 36)
+    assertEq(korIme.caretX, korIme.x + 36)
+    clampedIme = guiComputeTerminalImeBox(p, p.vt.cols - 1, 0, p.rectX + 10, p.rectY + 8, 9, 18, "한글테스트문자열", 4000)
+    assertTrue(clampedIme.w <= p.rectW)
+
+    # Input IME box with active selection (measured & fallback) vs active Korean preedit
+    selBox = guiComputeInputImeBox(34, 500, 400, 22, "hello world", 5, 0, "", -1, -1, -1, -1, 7)
+    assertTrue(selBox.hasSelection)
+    assertEq(selBox.selX, 34)
+    assertEq(selBox.selW, 35)
+    selMeasured = guiComputeInputImeBox(34, 500, 400, 22, "hello world", 5, 0, "", 35, 0, 0, 35, 7)
+    assertTrue(selMeasured.hasSelection)
+    assertEq(selMeasured.selW, 35)
+    preBox = guiComputeInputImeBox(34, 500, 400, 22, "안녕", 6, -1, "하세요", -1, -1, -1, -1, 8)
+    assertTrue(preBox.hasPreedit)
+    assertEq(preBox.cols, 6)
+    assertEq(preBox.x, 34 + 4 * 8)
+    assertEq(preBox.caretX, preBox.x + 6 * 8)
+
+    # Caret rect across all IME target kinds (terminal, agent, search, hist, rename, settings_num)
+    win.agentFocused = false
+    win.searchOpen = false
+    win.histOpen = false
+    win.imeComposing = true
+    win.imePreedit = "한"
+    rcTerm = guiComputeImeCaretRect(app, win, 9, 18, 10, true, -1, 18)
+    assertEq(rcTerm[2], 18)
+
+    win.agentFocused = true
+    win.agentInput.setText("질문")
+    rcAgent = guiComputeImeCaretRect(app, win, 9, 18, 10, true, -1, -1)
+    assertTrue(rcAgent[0] > 34)
+
+    win.searchOpen = true
+    win.searchInput.setText("검색")
+    rcSearch = guiComputeImeCaretRect(app, win, 9, 18, 10, false, -1, -1)
+    assertEq(rcSearch[1], 56)
+
+    win.searchOpen = false
+    win.agentFocused = false
+    win.histOpen = true
+    win.histInput.setText("git")
+    rcHist = guiComputeImeCaretRect(app, win, 9, 18, 10, false, -1, -1)
+    assertEq(rcHist[2], 24)
+
+    win.histOpen = false
+    win.renameTabIdx = 0
+    win.renameInput.setText("탭")
+    rcRen = guiComputeImeCaretRect(app, win, 9, 18, 10, true, -1, -1)
+    assertEq(rcRen[1], 10)
+    win.renameTabIdx = -1
+
+    win.settingsOpen = true
+    win.settingsNumField = 1
+    rcSet = guiComputeImeCaretRect(app, win, 9, 18, 10, true, -1, -1)
+    assertEq(rcSet[2], 24)
+    win.settingsNumField = 0
+    win.settingsOpen = false
+
+    # Drag-and-drop confirmation modal layout, focus cycling, key & click handling
+    assertFalse(guiDropModalClick(app, win, 10, 10, false))
+    assertFalse(guiDropModalKey(app, win, "enter"))
+    assertTrue(win.openDropConfirm(["/tmp/a.txt", "/tmp/b.txt"], false))
+    dl = guiComputeDropModalLayout(win, false)
+    assertEq(dl.title, "Drop 2 Files")
+    win.focusRingVisible = true
+    assertEq(guiComputeFocusRing(app, win, false).label, "Copy to /tmp & Paste")
+    assertEq(guiCycleFocus(app, win, false), GUI_FOCUS_DROP_MODAL)
+    assertEq(win.dropSelectedBtn, 1)
+    assertEq(guiComputeFocusRing(app, win, false).label, "Original Path")
+    assertTrue(guiDropModalKey(app, win, "right"))
+    assertEq(win.dropSelectedBtn, 2)
+    assertEq(guiComputeFocusRing(app, win, false).label, "Cancel")
+    assertTrue(guiDropModalKey(app, win, "shift_tab"))
+    assertEq(win.dropSelectedBtn, 1)
+    assertTrue(guiDropModalKey(app, win, "left"))
+    assertEq(win.dropSelectedBtn, 0)
+    assertTrue(guiDropModalKey(app, win, "o"))
+    assertFalse(win.dropConfirmOpen)
+
+    # Enter on button 0, 1, 2 and image preview layout + reverse staged cycling
+    assertTrue(win.openDropConfirm(["/tmp/very_long_directory_name_for_truncation_check_1234567890_file.png"], true))
+    win.dropPreviewImg = "/tmp/sample.png"
+    dl2 = guiComputeDropModalLayout(win, true)
+    assertEq(dl2.title, "Drop Image")
+    assertTrue(dl2.dstLabel.startsWith("..."))
+    assertEq(guiCycleFocus(app, win, false), GUI_FOCUS_DROP_MODAL)
+    assertEq(win.dropSelectedBtn, 2)
+    assertEq(guiCycleFocus(app, win, true), GUI_FOCUS_DROP_MODAL)
+    assertEq(win.dropSelectedBtn, 0)
+    assertTrue(guiDropModalKey(app, win, "tab"))
+    assertEq(win.dropSelectedBtn, 2)
+    assertTrue(guiDropModalKey(app, win, "left"))
+    assertEq(win.dropSelectedBtn, 0)
+    assertTrue(guiDropModalKey(app, win, "enter"))
+    assertFalse(win.dropConfirmOpen)
+
+    # Button 0, 1, 2 clicks + enter on button 1 and 2 + outside dismiss
+    assertTrue(win.openDropConfirm(["/tmp/c.txt"], false))
+    dl3 = guiComputeDropModalLayout(win, false)
+    assertTrue(guiDropModalClick(app, win, dl3.b0X + 10, dl3.btnY + 10, false))
+    assertFalse(win.dropConfirmOpen)
+
+    assertTrue(win.openDropConfirm(["/tmp/d.txt"], false))
+    dl4 = guiComputeDropModalLayout(win, false)
+    assertTrue(guiDropModalClick(app, win, dl4.b1X + 10, dl4.btnY + 10, false))
+    assertFalse(win.dropConfirmOpen)
+
+    assertTrue(win.openDropConfirm(["/tmp/e.txt"], false))
+    win.dropSelectedBtn = 1
+    assertTrue(guiDropModalKey(app, win, "enter"))
+    assertFalse(win.dropConfirmOpen)
+
+    assertTrue(win.openDropConfirm(["/tmp/f.txt"], false))
+    win.dropSelectedBtn = 2
+    assertTrue(guiDropModalKey(app, win, "enter"))
+    assertFalse(win.dropConfirmOpen)
+
+    assertTrue(win.openDropConfirm(["/tmp/g.txt"], false))
+    dl5 = guiComputeDropModalLayout(win, false)
+    assertTrue(guiDropModalClick(app, win, dl5.b2X + 10, dl5.btnY + 10, false))
+    assertFalse(win.dropConfirmOpen)
+
+    assertTrue(win.openDropConfirm(["/tmp/h.txt"], false))
+    assertTrue(guiDropModalKey(app, win, "escape"))
+    assertFalse(win.dropConfirmOpen)
+
+    assertTrue(win.openDropConfirm(["/tmp/i.txt"], false))
+    assertTrue(guiDropModalClick(app, win, 2, 2, false))
+    assertFalse(win.dropConfirmOpen)
+
+    # Empty-window fallback caret rect
+    emptyWin = TermWindow(2, 800, 600)
+    rcEmpty = guiComputeImeCaretRect(app, emptyWin, 9, 18, 10, false, -1, -1)
+    assertEq(rcEmpty[0], 24)
+    assertEq(rcEmpty[1], 60)
+
+    guiClearPointerFocusRing(win)
+    assertFalse(win.focusRingVisible)
+    app.shutdownAll()
+}

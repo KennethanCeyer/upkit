@@ -1245,7 +1245,11 @@ export func ScrollShowcase({ theme, navigate }) {
         data-active-chapter={active.id}
         data-active-idx={String(activeIdx)}
         data-canvas-running={canvasRunning ? "true" : "false"}
+        data-reduced-motion={reducedMotion ? "true" : "false"}
     >
+        <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {"Chapter " + active.num + " of 05: " + active.title}
+        </div>
         {/* Desktop Sticky Decoupled Showcase */}
         <div className="uk-sc-desktop">
             <div className="uk-sc-track" ref={trackRef}>
@@ -1256,7 +1260,9 @@ export func ScrollShowcase({ theme, navigate }) {
                                 {active.num} / 05 — {active.tab}
                             </p>
                             <div className="uk-sc-step-meta">
-                                <span className="uk-sc-step-hint tnum">Scroll or select a layer</span>
+                                <span className="uk-sc-step-hint tnum">
+                                    {reducedMotion ? "Static preview · Reduced motion" : "Scroll or select a layer"}
+                                </span>
                                 <div className="uk-sc-rail" aria-hidden="true">
                                     <div className="uk-sc-rail-fill" ref={progBarRef} style={{ width: ((activeIdx + 1) * 20) + "%" }} />
                                 </div>
@@ -1774,54 +1780,97 @@ export func ScrollShowcase({ theme, navigate }) {
                 <div className="uk-mobile-canvas-card">
                     <div className="uk-mobile-canvas-bar tnum">
                         <span>{statusLeft}</span>
-                        <span>{statusRight}</span>
+                        <span>{reducedMotion ? "Static preview" : statusRight}</span>
                     </div>
                     <div className="uk-mobile-canvas-stage">
                         <canvas
                             ref={mobileCanvasRef}
                             className="uk-canvas-fill"
-                            aria-label="Live mobile upkit feature visualization"
+                            aria-label={reducedMotion ? "Static upkit feature architecture diagram" : "Live mobile upkit feature visualization"}
                         />
                     </div>
                 </div>
 
-                <div
-                    className="uk-mobile-snap-track"
-                    ref={mobileTrackRef}
-                    onScroll={handleMobileSnapScroll}
-                >
-                    {CHAPTERS.map((ch) => <article key={"mcard-" + ch.id} className="uk-mobile-snap-card">
+                {reducedMotion ? (
+                    <article className="uk-mobile-snap-card uk-mobile-static-card">
                         <div className="uk-mobile-shot-frame">
                             <img
-                                src={isDark ? ch.imgDark : ch.imgLight}
-                                alt={ch.alt}
+                                src={isDark ? active.imgDark : active.imgLight}
+                                alt={active.alt}
                                 className="uk-mobile-shot-img"
                                 decoding="async"
                             />
                         </div>
                         <div className="uk-mobile-card-body">
-                            <p className="section-eyebrow tnum">{ch.num} / 05 — {ch.tab}</p>
-                            <h3 className="uk-mobile-card-title">{ch.title}</h3>
-                            <p className="uk-mobile-card-summary">{ch.summary}</p>
+                            <p className="section-eyebrow tnum">{active.num} / 05 — {active.tab}</p>
+                            <h3 className="uk-mobile-card-title">{active.title}</h3>
+                            <p className="uk-mobile-card-summary">{active.summary}</p>
                             <div className="uk-acc-badges">
-                                {ch.badges.map((b) => <span key={"mb-" + ch.id + "-" + b} className="uk-acc-badge tnum">
+                                {active.badges.map((b) => <span key={"mb-rm-" + active.id + "-" + b} className="uk-acc-badge tnum">
                                     {b}
                                 </span>)}
                             </div>
                         </div>
-                    </article>)}
-                </div>
+                    </article>
+                ) : (
+                    <div
+                        className="uk-mobile-snap-track"
+                        ref={mobileTrackRef}
+                        onScroll={handleMobileSnapScroll}
+                    >
+                        {CHAPTERS.map((ch) => <article key={"mcard-" + ch.id} className="uk-mobile-snap-card">
+                            <div className="uk-mobile-shot-frame">
+                                <img
+                                    src={isDark ? ch.imgDark : ch.imgLight}
+                                    alt={ch.alt}
+                                    className="uk-mobile-shot-img"
+                                    decoding="async"
+                                />
+                            </div>
+                            <div className="uk-mobile-card-body">
+                                <p className="section-eyebrow tnum">{ch.num} / 05 — {ch.tab}</p>
+                                <h3 className="uk-mobile-card-title">{ch.title}</h3>
+                                <p className="uk-mobile-card-summary">{ch.summary}</p>
+                                <div className="uk-acc-badges">
+                                    {ch.badges.map((b) => <span key={"mb-" + ch.id + "-" + b} className="uk-acc-badge tnum">
+                                        {b}
+                                    </span>)}
+                                </div>
+                            </div>
+                        </article>)}
+                    </div>
+                )}
 
-                <div className="uk-mobile-dots" role="tablist" aria-label="Slide indicators">
-                    {CHAPTERS.map((ch, idx) => <button
-                        key={"mdot-" + ch.id}
+                <div className="uk-mobile-nav-row">
+                    <button
                         type="button"
-                        role="tab"
-                        aria-selected={idx === activeIdx}
-                        aria-label={"Chapter " + ch.num + ": " + ch.tab}
-                        className={idx === activeIdx ? "uk-mobile-dot is-active" : "uk-mobile-dot"}
-                        onClick={() => selectChapter(idx)}
-                    />)}
+                        className="uk-mobile-step-btn"
+                        aria-label="Previous chapter"
+                        disabled={activeIdx <= 0}
+                        onClick={() => selectChapter(Math.max(0, activeIdx - 1))}
+                    >
+                        <i className="ri-arrow-left-s-line" aria-hidden="true" />
+                    </button>
+                    <div className="uk-mobile-dots" role="tablist" aria-label="Slide indicators">
+                        {CHAPTERS.map((ch, idx) => <button
+                            key={"mdot-" + ch.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={idx === activeIdx}
+                            aria-label={"Chapter " + ch.num + ": " + ch.tab}
+                            className={idx === activeIdx ? "uk-mobile-dot is-active" : "uk-mobile-dot"}
+                            onClick={() => selectChapter(idx)}
+                        />)}
+                    </div>
+                    <button
+                        type="button"
+                        className="uk-mobile-step-btn"
+                        aria-label="Next chapter"
+                        disabled={activeIdx >= CHAPTERS.length - 1}
+                        onClick={() => selectChapter(Math.min(CHAPTERS.length - 1, activeIdx + 1))}
+                    >
+                        <i className="ri-arrow-right-s-line" aria-hidden="true" />
+                    </button>
                 </div>
 
                 <div className="uk-mobile-cta">

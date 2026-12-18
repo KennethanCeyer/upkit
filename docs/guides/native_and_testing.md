@@ -56,7 +56,7 @@ test "toolbar interaction and design compliance" {
 }
 ```
 
-Run the repository test suite (including the `>=95%` coverage gate), `-O3` strict IEEE-754 release build, and static linter under standalone `up` v0.3.0:
+Run the repository test suite (including the `>=95%` coverage gate), `-O3` strict IEEE-754 release build, and static linter under standalone `up` v0.4.2:
 
 ```bash
 up test --coverage --min-coverage 95 --cov-exclude _gui.up --cov-exclude macos_api.up --cov-exclude win32_api.up --cov-exclude desktop_native.up --cov-exclude pty_native.up --no-cache tests/

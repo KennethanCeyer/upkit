@@ -30,7 +30,7 @@ name = "my-desktop-app"
 version = "0.1.0"
 
 [toolchain]
-up = "0.3.0"
+up = "0.4.2"
 
 [dependencies]
 upkit = "^0.1.0"`}

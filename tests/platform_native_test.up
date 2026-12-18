@@ -233,9 +233,12 @@ test "native fastest JS runtime (JavaScriptCore FTL JIT / V8-Worker) eval, JSON,
             if cid > 0 { ids.push(cid) }
         }
         assertEq(mgr.create(), -3)
-        for k in range(len(ids)) {
-            assertEq(mgr.destroy(ids[k]), 0)
-        }
+        # Verify explicit excBox null-init under both normal and throwing evals
+        assertEq(mgr.eval(cReuse, "1 + 2"), "3")
+        assertTrue(mgr.eval(cReuse, "throw new Error('ffi-safe')").contains("ffi-safe"))
+        assertEq(mgr.eval(cReuse, "undefined"), "undefined")
+        mgr.destroyAll()
+        assertEq(mgr.destroy(cReuse), -1)
     }
     mgr.available = false
     assertEq(mgr.engineName(), "V8-Worker")

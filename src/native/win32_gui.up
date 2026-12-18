@@ -7,6 +7,7 @@ import path
 import time
 import winCountErrorDialogs, winCountProcsByName, winDetachConsoleIfGui from native.pty_native
 import TermAppState, TermWindow, TermTab, TermPane, TermTheme, TermCell, TermThumbHit, ColorSwatch, RowLayout, classifyProceduralGlyph, boxDrawingMask, scanLineForImages, scanRowForImages, computeRowLayout, colFromPixelX, computeTabDropIndex, detectCodeRefOnRow, saveClipboardRgbaToTempPng, buildAtCompletions, encodeUtf8Cp, utf8PopLastChar, ytThumbFetchGen, ytReadCachedTitle from native.term_state
+import GUI_FOCUS_TABBAR, guiBorderColor, guiStatusBarHeight, guiHitTitlebarZone, guiComputeDpiFontPx, guiSyncDpiScale, guiApplyWindowLayout, guiClearPointerFocusRing, guiCycleFocus, guiStepTabBarFocus, guiActivateFocusedLandmark, guiComputeFocusRing, guiComputeTerminalImeBox, guiComputeInputImeBox, guiComputeImeCaretRect, guiComputeDropModalLayout, guiDropModalClick, guiDropModalKey from native.gui_state
 import tokenizeCodeLine, syntaxColor from native.syntax
 import mediaBadgeLabel, mediaAccentColor, inspectMediaFile, MediaPreviewInfo from native.media_preview
 import decodeRemixIcon from native.remix_icons
@@ -278,8 +279,7 @@ func wDrawRemixIconCentered(hdc: Ptr, name: str, cx: float, cy: float, sz: float
 }
 
 func wStatusBarHeight(app: TermAppState) -> int {
-    if app.showStatusBar { return 26 }
-    return 0
+    return guiStatusBarHeight(app)
 }
 
 func wSampleTelemetry(ctx: WinGuiCtx, win: TermWindow) -> bool {
@@ -912,60 +912,11 @@ func winClipboardWriteText(hwnd: Ptr, text: str) -> bool {
 # === Win32 Titlebar Hit-Testing & Layout ===
 
 func winHitTitlebarZone(win: TermWindow, x: int, y: int) -> int {
-    # Zones: 0=drag caption, 1=add tab '+', 2=shell dropdown, 3=settings '...', 7=min, 8=max, 9=close, 1000+i=tab i, 2000+i=close tab i
-    if y < 0 || y >= 40 { return -1 }
-    w = win.winW
-    if x >= w - 46 { return 9 }
-    if x >= w - 92 { return 8 }
-    if x >= w - 138 { return 7 }
-    if x >= w - 172 { return 3 }
-
-    tx = 12
-    visTabs = len(win.tabs)
-    tw = 168
-    avail = w - 270
-    if visTabs > 0 && visTabs * tw > avail {
-        tw = avail / visTabs
-        if tw < 104 { tw = 104 }
-    }
-    for i in range(visTabs) {
-        if tx + tw > w - 220 { break }
-        if x >= tx && x < tx + tw {
-            if x >= tx + tw - 26 { return 2000 + i }
-            return 1000 + i
-        }
-        tx += tw + 4
-    }
-    if x >= tx && x < tx + 28 { return 1 }
-    if x >= tx + 30 && x < tx + 68 { return 2 }
-    return 0
+    return guiHitTitlebarZone(win, x, y, false, 46)
 }
 
 func winLayoutWindow(ctx: WinGuiCtx, win: TermWindow) -> nil {
-    t = win.activeTabObj()
-    if isNil(t) { return }
-    tb = expect(t, "tab")
-    topY = 40
-    statusH = wStatusBarHeight(ctx.app)
-    botH = win.winH - topY - statusH
-    if win.histOpen { botH -= 210 }
-    if win.agentSplitOpen || ctx.app.agentHudOpen {
-        botH -= clamp(win.agentSplitHeight, 150, max(160, win.winH - statusH - 180))
-    }
-    if botH < 80 { botH = 80 }
-    tb.layout(0, topY, win.winW, botH)
-    for i in range(len(tb.panes)) {
-        p = tb.panes[i]
-        if !p.inUse { continue }
-        cols = (p.rectW - 20) / ctx.cellW
-        rows = (p.rectH - 16) / ctx.cellH
-        cols = clamp(cols, 20, 240)
-        rows = clamp(rows, 4, 96)
-        if cols != p.vt.cols || rows != p.vt.rows {
-            p.vt.resize(cols, rows)
-            if p.sid > 0 { ctx.app.pty.resize(p.sid, cols, rows) }
-        }
-    }
+    _ = guiApplyWindowLayout(ctx.app, win, ctx.cellW, ctx.cellH, 10, true)
 }
 
 func winSyncDwm(ctx: WinGuiCtx, hwnd: Ptr) -> nil {
@@ -1488,10 +1439,12 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
             } else if isActPane && p.vt.scrollOffset == 0 {
                 termPre = ctx.app.imePreeditFor(win, "terminal")
                 if termPre != "" {
-                    pw = max(cw, len(termPre) * cw)
-                    wFillBox(hdc, curX, curY, pw, ch, t.bgActive)
-                    wDrawTextClipped(hdc, ctx.fontMono, termPre, curX, curY, pw + 16, ch, t.textPrimary, 2080)
-                    wDrawLine(hdc, curX, curY + ch - 1, curX + pw, curY + ch - 1, t.textPrimary, 1)
+                    mPx = wMeasureTextWidth(hdc, ctx.fontMono, termPre)
+                    ib = guiComputeTerminalImeBox(p, p.vt.curCol, p.vt.curRow, ox, oy, cw, ch, termPre, mPx)
+                    wFillBox(hdc, ib.x, ib.y, ib.w, ib.h, t.bgActive)
+                    wDrawTextClipped(hdc, ctx.fontMono, termPre, ib.x, ib.y, ib.w + 16, ib.h, t.textPrimary, 2080)
+                    wDrawLine(hdc, ib.x, ib.underlineY, ib.caretX, ib.underlineY, t.textPrimary, 2)
+                    wFillBox(hdc, ib.caretX, ib.y + 1, 2, ib.h - 2, t.textPrimary)
                 } else if p.vt.showCursor && ctx.app.cursorBlinkOn && !win.agentFocused && !win.searchOpen && !win.histOpen && win.renameTabIdx < 0 {
                     wFillBox(hdc, curX, curY + 1, 2, ch - 2, t.textPrimary)
                 }
@@ -1925,14 +1878,31 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
             if win.agentFocused { wDrawLine(hdc, 34, inY + 9, 34, inY + 29, t.textPrimary, 1) }
         } else {
             curA = clamp(win.agentInput.cursor, 0, len(win.agentInput.buf))
-            aDisp = win.agentInput.buf.readN(0, curA).toStr() + agPre + win.agentInput.buf.readN(curA, len(win.agentInput.buf) - curA).toStr()
-            wDrawTextClipped(hdc, ctx.fontUi, aDisp, 34, inY + 8, w - 82, 22, t.textPrimary, 34852)
-            cxA = 34 + min(w - 92, (curA + len(agPre)) * 7)
-            if agPre != "" {
-                u0 = 34 + min(w - 92, curA * 7)
-                wDrawLine(hdc, u0, inY + 28, max(u0 + 8, cxA), inY + 28, t.textPrimary, 1)
+            preA = win.agentInput.buf.readN(0, curA).toStr()
+            postA = win.agentInput.buf.readN(curA, len(win.agentInput.buf) - curA).toStr()
+            prePxA = wMeasureTextWidth(hdc, ctx.fontUi, preA)
+            imePxA = 0
+            if agPre != "" { imePxA = wMeasureTextWidth(hdc, ctx.fontUi, agPre) }
+            sel0Px = -1
+            sel1Px = -1
+            if win.agentInput.hasSelection() && agPre == "" {
+                s0 = clamp(min(win.agentInput.selAnchor, curA), 0, len(win.agentInput.buf))
+                s1 = clamp(max(win.agentInput.selAnchor, curA), 0, len(win.agentInput.buf))
+                sel0Px = wMeasureTextWidth(hdc, ctx.fontUi, win.agentInput.buf.readN(0, s0).toStr())
+                sel1Px = wMeasureTextWidth(hdc, ctx.fontUi, win.agentInput.buf.readN(0, s1).toStr())
             }
-            if win.agentFocused { wDrawLine(hdc, cxA, inY + 9, cxA, inY + 29, t.textPrimary, 1) }
+            ab = guiComputeInputImeBox(34, inY + 8, max(80, w - 92), 22, win.agentInput.buf, curA, win.agentInput.selAnchor, agPre, prePxA, imePxA, sel0Px, sel1Px, 7)
+            if ab.hasSelection {
+                wFillBox(hdc, ab.selX, inY + 8, ab.selW, 20, t.bgActive)
+            }
+            if ab.hasPreedit {
+                wFillBox(hdc, ab.x, inY + 8, ab.w, 20, t.bgElevated)
+            }
+            wDrawTextClipped(hdc, ctx.fontUi, preA + agPre + postA, 34, inY + 8, w - 82, 22, t.textPrimary, 34852)
+            if ab.hasPreedit {
+                wDrawLine(hdc, ab.x, ab.underlineY, ab.caretX, ab.underlineY, t.textPrimary, 2)
+            }
+            if win.agentFocused { wDrawLine(hdc, ab.caretX, inY + 9, ab.caretX, inY + 29, t.textPrimary, 1) }
         }
         sendColW = t.textSecondary
         if win.agentInput.buf.trim() != "" || agPre != "" { sendColW = t.textPrimary }
@@ -2105,6 +2075,15 @@ func winPaintWindow(ctx: WinGuiCtx, win: TermWindow, hdc: Ptr) -> nil {
             wDrawTextClipped(hdc, ctx.fontUiSm, "Ctrl+Click to open in default OS app   Click or Esc to close", 44, h - 48, w - 88, 22, t.textSecondary, 37)
         }
     }
+
+    # Accessible Keyboard Focus Ring (visible on Tab/F6 keyboard navigation)
+    ring = guiComputeFocusRing(ctx.app, win, false)
+    if ring.visible {
+        wDrawRoundBorder(hdc, ring.x, ring.y, ring.w, ring.h, int(ring.radius), ring.color)
+        if ring.thickness >= 2.0 {
+            wDrawRoundBorder(hdc, ring.x + 1, ring.y + 1, max(4, ring.w - 2), max(4, ring.h - 2), max(1, int(ring.radius) - 1), ring.color)
+        }
+    }
 }
 
 func winFindWindowByHwnd(app: TermAppState, hwnd: Ptr) -> TermWindow? {
@@ -2261,39 +2240,12 @@ func winSyncImeWindow(ctx: WinGuiCtx, win: TermWindow, hwnd: Ptr) -> nil {
     if hwnd.isNull() { return }
     himc = wImmGetContext(hwnd)
     if himc.isNull() { return }
-    kind = ctx.app.imeTargetKind(win)
-    px = 24
-    py = 60
-    if kind == "rename" {
-        rx = clamp(12 + win.renameTabIdx * 170, 8, max(8, win.winW - 220))
-        px = rx + 8 + min(180, len(win.renameInput.buf) * 7)
-        py = 34
-    } else if kind == "search" {
-        sw = 380
-        sx = max(12, win.winW - sw - 16)
-        px = sx + 12 + min(sw - 128, (win.searchInput.cursor + len(win.imePreedit)) * 7)
-        py = 76
-    } else if kind == "agent" {
-        sh = wStatusBarHeight(ctx.app)
-        inY = win.winH - sh - 38
-        px = 34 + min(max(80, win.winW - 92), (win.agentInput.cursor + len(win.imePreedit)) * 7)
-        py = inY + 28
-    } else if kind == "hist" {
-        px = 16 + min(max(80, win.winW - 48), len(win.histInput.buf) * 7)
-        py = win.winH - 176
-    } else {
-        po = win.activePaneObj()
-        if !isNil(po) {
-            p = expect(po, "pane")
-            px = p.rectX + 10 + clamp(p.vt.curCol, 0, max(0, p.vt.cols - 1)) * ctx.cellW
-            py = p.rectY + 8 + clamp(p.vt.curRow, 0, max(0, p.vt.rows - 1)) * ctx.cellH + ctx.cellH
-        }
-    }
+    rc = guiComputeImeCaretRect(ctx.app, win, ctx.cellW, ctx.cellH, 10, false, -1, -1)
     cf = c.alloc(32)
     # CFS_POINT = 2
     cf.writeU32(0, 2)
-    cf.writeI32(4, px)
-    cf.writeI32(8, py)
+    cf.writeI32(4, rc[0])
+    cf.writeI32(8, rc[1] + rc[2])
     _ = wImmSetCompWin(himc, cf.ptr())
     _ = wImmReleaseContext(hwnd, himc)
 }
@@ -2378,37 +2330,44 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
     if isNil(wOpt) { return wDefWindowProcW(hwnd, msg, wp, lp) }
     win = expect(wOpt, "win")
 
-    # WM_SIZE = 5
+    # WM_SIZE = 5 (ignore zero-size minimized frames and avoid redundant relayout flicker)
     if msg == 5 {
-        win.winW = lp & 65535
-        win.winH = (lp >> 16) & 65535
-        winLayoutWindow(ctx, win)
-        wInvalidateRect(hwnd, c.null(), 0)
+        nw = lp & 65535
+        nh = (lp >> 16) & 65535
+        if nw > 0 && nh > 0 && (nw != win.winW || nh != win.winH) {
+            win.winW = nw
+            win.winH = nh
+            winLayoutWindow(ctx, win)
+            wInvalidateRect(hwnd, c.null(), 0)
+        }
         return 0
     }
 
     # WM_ERASEBKGND = 20
     if msg == 20 { return 1 }
 
-    # WM_DPICHANGED = 0x02E0 = 736 (Per-Monitor DPI rescaling)
+    # WM_DPICHANGED = 0x02E0 = 736 (Per-Monitor DPI rescaling without double-repaint flicker)
     if msg == 736 {
         newDpi = wp & 65535
-        if newDpi >= 72 && newDpi <= 384 {
-            win.dpiScale = newDpi
-            scaledFs = clamp((ctx.app.fontSize * newDpi + 48) / 96, 9, 48)
+        if guiSyncDpiScale(win, newDpi) {
+            scaledFs = guiComputeDpiFontPx(ctx.app.fontSize, win.dpiScale)
             ctx.initFonts(scaledFs)
         }
         sugPtr = c.ptr(lp)
+        moved = false
         if !sugPtr.isNull() {
             sx = sugPtr.readI32(0)
             sy = sugPtr.readI32(4)
             sw = sugPtr.readI32(8) - sx
             sh = sugPtr.readI32(12) - sy
-            # SWP_NOZORDER (4) | SWP_NOACTIVATE (16) = 20
+            # SWP_NOZORDER (4) | SWP_NOACTIVATE (16) = 20 (triggers WM_SIZE)
             wSetWindowPos(hwnd, c.null(), sx, sy, max(320, sw), max(240, sh), 20)
+            moved = true
         }
-        winLayoutWindow(ctx, win)
-        wInvalidateRect(hwnd, c.null(), 0)
+        if !moved {
+            winLayoutWindow(ctx, win)
+            wInvalidateRect(hwnd, c.null(), 0)
+        }
         return 0
     }
 
@@ -2810,42 +2769,11 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             return 0
         }
         if win.dropConfirmOpen {
-            hasImgPrev = (win.dropPreviewImg != "")
-            mw = min(560, win.winW - 40)
-            mh = 196
-            if hasImgPrev { mh = 296 }
-            mx0 = (win.winW - mw) / 2
-            my0 = 40 + (win.winH - 40 - mh) / 2
-            btnY = my0 + mh - 46
-            b0X = mx0 + 20
-            b0W = 224
-            b1X = b0X + b0W + 10
-            b1W = 148
-            b2X = mx0 + mw - 20 - 96
-            b2W = 96
-            if my >= btnY && my <= btnY + 30 {
-                if mx >= b0X && mx <= b0X + b0W {
-                    _ = ctx.app.confirmDropInWindow(win, true)
-                    wInvalidateRect(hwnd, c.null(), 0)
-                    return 0
-                }
-                if !win.dropAlreadyStaged && mx >= b1X && mx <= b1X + b1W {
-                    _ = ctx.app.confirmDropInWindow(win, false)
-                    wInvalidateRect(hwnd, c.null(), 0)
-                    return 0
-                }
-                if mx >= b2X && mx <= b2X + b2W {
-                    win.cancelDropConfirm()
-                    wInvalidateRect(hwnd, c.null(), 0)
-                    return 0
-                }
-            }
-            if mx < mx0 || mx > mx0 + mw || my < my0 || my > my0 + mh {
-                win.cancelDropConfirm()
-                wInvalidateRect(hwnd, c.null(), 0)
-            }
+            _ = guiDropModalClick(ctx.app, win, mx, my, true)
+            wInvalidateRect(hwnd, c.null(), 0)
             return 0
         }
+        guiClearPointerFocusRing(win)
         if ctx.app.agentConsentOpen {
             ctx.app.agentEnabled = true
             ctx.app.agentConsentOpen = false
@@ -3090,37 +3018,48 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         }
         po = win.activePaneObj()
 
+        # Accessible landmark focus cycling (F6 / Shift+F6) & High-Contrast toggle (Alt+Shift+H)
+        if vk == 117 {
+            _ = guiCycleFocus(ctx.app, win, shift)
+            wInvalidateRect(hwnd, c.null(), 0)
+            return 0
+        }
+        if alt && shift && vk == 72 {
+            _ = ctx.app.toggleHighContrast()
+            winSyncDwm(ctx, hwnd)
+            wInvalidateRect(hwnd, c.null(), 0)
+            return 0
+        }
+        if win.focusZone == GUI_FOCUS_TABBAR && !win.dropConfirmOpen && !win.settingsOpen && win.renameTabIdx < 0 {
+            if vk == 39 { _ = guiStepTabBarFocus(win, 1); wInvalidateRect(hwnd, c.null(), 0); return 0 }
+            if vk == 37 { _ = guiStepTabBarFocus(win, -1); wInvalidateRect(hwnd, c.null(), 0); return 0 }
+            if vk == 13 || vk == 32 {
+                _ = guiActivateFocusedLandmark(win)
+                winLayoutWindow(ctx, win)
+                wInvalidateRect(hwnd, c.null(), 0)
+                return 0
+            }
+            if vk == 9 {
+                _ = guiCycleFocus(ctx.app, win, shift)
+                wInvalidateRect(hwnd, c.null(), 0)
+                return 0
+            }
+        }
+
         if win.dropConfirmOpen {
             win.swallowNextCtrlChar = true
-            if vk == 27 {
-                win.cancelDropConfirm()
+            if vk == 27 { _ = guiDropModalKey(ctx.app, win, "escape"); wInvalidateRect(hwnd, c.null(), 0); return 0 }
+            if vk == 13 { _ = guiDropModalKey(ctx.app, win, "enter"); wInvalidateRect(hwnd, c.null(), 0); return 0 }
+            if vk == 79 { _ = guiDropModalKey(ctx.app, win, "o"); wInvalidateRect(hwnd, c.null(), 0); return 0 }
+            if vk == 9 {
+                act = "tab"
+                if shift { act = "shift_tab" }
+                _ = guiDropModalKey(ctx.app, win, act)
                 wInvalidateRect(hwnd, c.null(), 0)
                 return 0
             }
-            if vk == 13 {
-                if win.dropSelectedBtn == 2 { win.cancelDropConfirm() }
-                else if win.dropSelectedBtn == 1 && !win.dropAlreadyStaged { _ = ctx.app.confirmDropInWindow(win, false) }
-                else { _ = ctx.app.confirmDropInWindow(win, true) }
-                wInvalidateRect(hwnd, c.null(), 0)
-                return 0
-            }
-            if !win.dropAlreadyStaged && vk == 79 {
-                _ = ctx.app.confirmDropInWindow(win, false)
-                wInvalidateRect(hwnd, c.null(), 0)
-                return 0
-            }
-            if vk == 9 || vk == 39 {
-                win.dropSelectedBtn = (win.dropSelectedBtn + 1) % 3
-                if win.dropAlreadyStaged && win.dropSelectedBtn == 1 { win.dropSelectedBtn = 2 }
-                wInvalidateRect(hwnd, c.null(), 0)
-                return 0
-            }
-            if vk == 37 {
-                win.dropSelectedBtn = (win.dropSelectedBtn + 2) % 3
-                if win.dropAlreadyStaged && win.dropSelectedBtn == 1 { win.dropSelectedBtn = 0 }
-                wInvalidateRect(hwnd, c.null(), 0)
-                return 0
-            }
+            if vk == 39 { _ = guiDropModalKey(ctx.app, win, "right"); wInvalidateRect(hwnd, c.null(), 0); return 0 }
+            if vk == 37 { _ = guiDropModalKey(ctx.app, win, "left"); wInvalidateRect(hwnd, c.null(), 0); return 0 }
             return 0
         }
 
@@ -3702,7 +3641,7 @@ func win32SmokeTest(app: TermAppState) -> int {
     app.configPath = ""
     if !saved.contains("\"defaultShellId\"") { return -9 }
 
-    # 5. Start live blocking ConPTY reader thread + render full frame, then verify deadlock-free teardown!
+    # 5. Start live blocking ConPTY reader thread + render full frame, exercise focus ring, HC theme, Korean IME & DPI!
     winEnsurePaneReaders(ctx, win)
     time.sleepMs(80)
     hdc = wGetDC(hwnd)
@@ -3710,6 +3649,20 @@ func win32SmokeTest(app: TermAppState) -> int {
     bmp = wCreateCompatibleBitmap(hdc, win.winW, win.winH)
     oldB = wSelectObject(memDc, bmp)
     winPaintWindow(ctx, win, memDc)
+    # Exercise Korean IME preedit, keyboard focus ring, high-contrast theme, and DPI rescaling
+    win.imeComposing = true
+    win.imePreedit = "한글"
+    winSyncImeWindow(ctx, win, hwnd)
+    _ = guiCycleFocus(app, win, false)
+    ringW = guiComputeFocusRing(app, win, false)
+    if !ringW.visible { return -11 }
+    _ = app.toggleHighContrast()
+    _ = guiSyncDpiScale(win, 144)
+    winLayoutWindow(ctx, win)
+    winPaintWindow(ctx, win, memDc)
+    _ = app.toggleHighContrast()
+    app.clearImeState(win)
+    guiClearPointerFocusRing(win)
     wSelectObject(memDc, oldB)
     wDeleteObject(bmp)
     wDeleteDC(memDc)

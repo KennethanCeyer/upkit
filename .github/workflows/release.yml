@@ -9,16 +9,16 @@ permissions:
   contents: write
 
 env:
-  UP_VERSION: "0.4.1"
+  UP_VERSION: "0.4.2"
 
 jobs:
   release-native:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Install standalone up v0.4.1
+      - name: Install standalone up v0.4.2
         shell: bash
         run: |
           set -euo pipefail

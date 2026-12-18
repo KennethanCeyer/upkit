@@ -378,4 +378,30 @@ test "accessible uiListBox ARIA semantics and ReactiveThemeManager reactivity" {
     assertEq(tm.resolveToken("termBg"), tm.current().termBg)
     assertEq(tm.resolveToken("termFg"), tm.current().termFg)
     assertEq(tm.resolveToken("unknownToken"), "")
+
+    # High-contrast dark & light theme support + mode toggle preservation
+    assertFalse(tm.isHighContrast())
+    hcDarkNotified = tm.setHighContrast(true)
+    assertEq(len(hcDarkNotified), 1)
+    assertTrue(tm.isHighContrast())
+    assertEq(tm.current().id, "high-contrast-dark")
+    assertEq(tm.current().bgCanvas, "#000000")
+    assertEq(tm.current().textPrimary, "#FFFFFF")
+    assertEq(len(designAuditCss(tm.cssVariables())), 0)
+
+    _ = tm.toggleMode()
+    assertTrue(tm.isHighContrast())
+    assertEq(tm.current().id, "high-contrast-light")
+    assertEq(tm.current().bgCanvas, "#FFFFFF")
+    assertEq(tm.current().textPrimary, "#000000")
+
+    _ = tm.setHighContrast(false)
+    assertFalse(tm.isHighContrast())
+    assertEq(tm.current().id, "mono-light")
+    _ = tm.setHighContrast(true)
+    assertEq(tm.current().id, "high-contrast-light")
+    _ = tm.toggleMode()
+    assertEq(tm.current().id, "high-contrast-dark")
+    _ = tm.setHighContrast(false)
+    assertEq(tm.current().id, "mono-dark")
 }

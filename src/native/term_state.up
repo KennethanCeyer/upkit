@@ -3750,6 +3750,18 @@ class TermWindow {
     dropSelectedBtn: int
     dropPreviewImg: str
     dropSummarySize: str
+    focusZone: int
+    focusRingVisible: bool
+    focusTabIdx: int
+    lastLayoutW: int
+    lastLayoutH: int
+    lastLayoutCellW: int
+    lastLayoutCellH: int
+    lastLayoutStatusH: int
+    lastLayoutAgentH: int
+    lastLayoutHistOpen: bool
+    lastLayoutTabId: int
+    lastLayoutPaneCount: int
 
     func init(winId: int, w: int, h: int) {
         this.inUse = true
@@ -3844,6 +3856,18 @@ class TermWindow {
         this.dropSelectedBtn = 0
         this.dropPreviewImg = ""
         this.dropSummarySize = ""
+        this.focusZone = 0
+        this.focusRingVisible = false
+        this.focusTabIdx = 0
+        this.lastLayoutW = -1
+        this.lastLayoutH = -1
+        this.lastLayoutCellW = -1
+        this.lastLayoutCellH = -1
+        this.lastLayoutStatusH = -1
+        this.lastLayoutAgentH = -1
+        this.lastLayoutHistOpen = false
+        this.lastLayoutTabId = -1
+        this.lastLayoutPaneCount = -1
     }
 
     func openDropConfirm(paths: List<str>, alreadyStaged: bool) -> bool {
@@ -4068,6 +4092,7 @@ class TermAppState {
     audioPlayer: NativeAudioPlayer
     suspendGraceMs: int
     suspended: List<SuspendedItem>
+    highContrast: bool
 
     func init(pty: NativePtyManager) {
         this.pty = pty
@@ -4120,6 +4145,7 @@ class TermAppState {
         this.audioPlayer = NativeAudioPlayer()
         this.suspendGraceMs = 5000
         this.suspended = List<SuspendedItem>()
+        this.highContrast = false
     }
 
     func reset() -> int {
@@ -4196,10 +4222,49 @@ class TermAppState {
         this.windows.clear()
     }
 
+    func setHighContrast(on: bool) -> nil {
+        if this.highContrast == on { return }
+        this.highContrast = on
+        this.applyLiveTermColors()
+    }
+
+    func toggleHighContrast() -> bool {
+        this.setHighContrast(!this.highContrast)
+        return this.highContrast
+    }
+
     func curTheme() -> TermTheme {
         base = TermTheme()
         if this.activeTheme >= 0 && this.activeTheme < len(this.themes) {
             base = this.themes[this.activeTheme]
+        }
+        if this.highContrast {
+            hc = TermTheme()
+            hc.isDark = base.isDark
+            if base.isDark {
+                hc.id = "high-contrast-dark"
+                hc.name = "High Contrast Dark"
+                hc.bgCanvas = 0x000000
+                hc.bgSubtle = 0x09090B
+                hc.bgElevated = 0x141418
+                hc.bgActive = 0x26262E
+                hc.textPrimary = 0xFFFFFF
+                hc.textSecondary = 0xE4E4E7
+                hc.termBg = 0x000000
+                hc.termFg = 0xFFFFFF
+            } else {
+                hc.id = "high-contrast-light"
+                hc.name = "High Contrast Light"
+                hc.bgCanvas = 0xFFFFFF
+                hc.bgSubtle = 0xF4F4F5
+                hc.bgElevated = 0xE4E4E7
+                hc.bgActive = 0xD4D4D8
+                hc.textPrimary = 0x000000
+                hc.textSecondary = 0x18181B
+                hc.termBg = 0xFFFFFF
+                hc.termFg = 0x000000
+            }
+            return hc
         }
         if this.customTermBg >= 0 || this.customTermFg >= 0 {
             out = TermTheme()
