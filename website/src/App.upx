@@ -7,7 +7,7 @@ import { DocsPage } from './pages/DocsPage.upx'
 import { BenchmarksPage } from './pages/BenchmarksPage.upx'
 import { PlaygroundPage } from './pages/PlaygroundPage.upx'
 import { InstallPage } from './pages/InstallPage.upx'
-import { DOC_CHAPTERS } from './data/docs.upx'
+import { DOC_CHAPTERS, findDocChapter } from './data/docs.upx'
 
 func normalizePath(p) {
     if !p || p === "" { return "/" }
@@ -40,12 +40,11 @@ export func getRouteMeta(route) {
     }
     if p === "/docs" || p.startsWith("/docs/") {
         const slug = p === "/docs" ? "getting-started" : p.slice(6)
-        for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
-            if DOC_CHAPTERS[i].slug === slug {
-                return {
-                    title: DOC_CHAPTERS[i].title + " | upkit Docs",
-                    description: DOC_CHAPTERS[i].description
-                }
+        const ch = findDocChapter(slug)
+        if ch {
+            return {
+                title: ch.title + " | upkit Docs",
+                description: ch.description
             }
         }
         return {

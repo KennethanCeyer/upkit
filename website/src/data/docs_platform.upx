@@ -1,0 +1,334 @@
+export const DOCS_PLATFORM = [
+    {
+        slug: "theming-tokens",
+        group: "Styling & Platform",
+        title: "Theming, Dark Mode & UpLight Tokens",
+        subtitle: "88 built-in palettes, ReactiveThemeManager, High-Contrast AAA & CSS audit",
+        description: "Switch across 88 Light and Dark themes live, enable WCAG AAA high-contrast mode, import .colortheme files, and audit generated CSS automatically.",
+        related: [
+            { slug: "shortcuts-a11y", title: "Keyboard Shortcuts & Accessibility", description: "Pair Alt+Shift+H high-contrast toggles with SystemPreferences." },
+            { slug: "grid-layout", title: "CSS Grid Layout", description: "Lay out theme selector cards in equal columns." },
+            { slug: "icons-vector", title: "Icons & Vector Graphics", description: "Keep vector icons legible across Light, Dark, and High-Contrast themes." }
+        ],
+        sections: [
+            {
+                id: "theme-model",
+                heading: "Mental Model: Semantic Surface Tokens & Reactive Subscriptions",
+                body: "`upkit.theme.tokens` separates chrome surfaces (`bgCanvas`, `bgSubtle`, `bgElevated`, `borderSubtle`, `textPrimary`, `textSecondary`) from semantic terminal/code palettes (`termBg`, `termFg`, `ansiPalette`). `ReactiveThemeManager` caches emitted CSS variables so subscribers only re-render when the active theme ID or high-contrast flag actually changes.",
+                table: {
+                    headers: ["Preset Group", "Built-In IDs", "Design Purpose"],
+                    rows: [
+                        ["Flat Monochrome", "mono-dark, mono-light, up-dark, up-light", "Default chrome with 1px hairlines and zero shadow clutter"],
+                        ["WCAG AAA High Contrast", "themeHighContrastDark(), themeHighContrastLight()", "Pure #000/#FFF contrast with 2px focus outlines for accessibility"],
+                        ["Developer & UpLight", "tokyo-night, dracula, nord, catppuccin-mocha, rose-pine, gruvbox-dark, vesper (+78 more)", "Rich syntax & terminal ANSI palettes inside neutral window frames"]
+                    ]
+                }
+            },
+            {
+                id: "theme-code",
+                heading: "Reactive Theme Switching & Design Audit",
+                body: "Load `ThemeRegistry` (88 palettes), wrap it with `ReactiveThemeManager`, toggle high-contrast mode, and run `designAuditCss` to guarantee zero box-shadow or forbidden token violations.",
+                codeTitle: "reactive_themes.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                code: `import ThemeRegistry, ReactiveThemeManager, themeEmitCssVariables, designAuditCss from upkit.theme.tokens
+
+func main() {
+    reg = ThemeRegistry()
+    mgr = ReactiveThemeManager(reg, "tokyo-night")
+    mgr.subscribe("main-window")
+
+    css = mgr.cssVariables()
+    issues = designAuditCss(css)
+    _ = mgr.setHighContrast(true)
+    hcCss = themeEmitCssVariables(mgr.current())
+    print("Themes:", len(reg.listIds()), "| active:", mgr.current().id, "| issues:", len(issues), "| hc bytes:", len(hcCss))
+}`,
+                result: {
+                    kind: "preview",
+                    widget: "capture:themes",
+                    label: "Real Cross-OS Native Capture",
+                    meta: "macOS AppKit + Windows 11 Win32"
+                }
+            },
+            {
+                id: "theme-live",
+                heading: "Interactive Theme Token Inspector",
+                body: "Select a built-in palette below to inspect its flat monochrome tokens and live surface contrast.",
+                widget: "preview:themes"
+            },
+            {
+                id: "theme-pitfalls",
+                heading: "Theming Pitfalls",
+                callout: {
+                    tone: "warning",
+                    title: "Sync native OS titlebar mode when toggling themes",
+                    body: "On Windows 11, update `DwmSetWindowAttribute(DWMWA_USE_IMMERSIVE_DARK_MODE)` whenever `ReactiveThemeManager.toggleMode()` switches between Dark and Light so the native window caption bar never stays bright white above a dark canvas."
+                }
+            }
+        ]
+    },
+    {
+        slug: "icons-vector",
+        group: "Styling & Platform",
+        title: "Icons & Vector Graphics",
+        subtitle: "Window/taskbar icons, Remix Icon paths & zero-emoji validation",
+        description: "Attach crisp multi-resolution app icons to native windows and draw resolution-independent Remix Icon vector paths at any DPI.",
+        related: [
+            { slug: "windowing-hidpi", title: "Windowing & High-DPI Scaling", description: "How vector icons stay sharp at 1x, 2x, and 3x DPI." },
+            { slug: "tray-menus", title: "System Tray, Menus & Notifications", description: "Reuse app icons in OS system tray indicators." },
+            { slug: "packaging-distribution", title: "Packaging & Distribution", description: "Bundle .icns, .ico, and hicolor PNGs for installers." }
+        ],
+        sections: [
+            {
+                id: "icon-model",
+                heading: "Mental Model: Native Window Icons + Built-In Vector Paths",
+                body: "`upkit` uses two complementary icon pipelines: raster/OS icon assets via `host.setWindowIcon(path)` for window titlebars, docks, and taskbars; and pure-`up` Remix Icon (`ri-*`) vector path decoders (`upkit.native.remix_icons`) for sharp inline UI glyphs that scale cleanly to any HiDPI factor without icon font loading delays.",
+                table: {
+                    headers: ["Platform", "Runtime Format", "Distribution Asset"],
+                    rows: [
+                        ["Linux (GTK3)", ".png (64x64 or 256x256) or .svg", "~/.local/share/icons/hicolor/256x256/apps/ + .desktop Icon="],
+                        ["Windows (Win32)", "Multi-resolution .ico (16..256 px) or .png", "Embed as Win32 resource or ship adjacent to .exe"],
+                        ["macOS (AppKit)", ".png (Retina 2x) or .icns", "MyApp.app/Contents/Resources/AppIcon.icns"]
+                    ]
+                }
+            },
+            {
+                id: "icon-code",
+                heading: "Validated Remix Icons & Window Chrome Emblem",
+                body: "`uiIcon` and `uiIconButton` validate that every icon name starts with `ri-` and reject raw emojis automatically, keeping UI rendering identical across Linux, macOS, and Windows.",
+                codeTitle: "icons_demo.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                code: `import uiRow, uiIcon, uiIconButton from upkit.widgets.widgets
+
+func main() {
+    bar = uiRow("toolbar", 8)
+    bar.addChild(uiIcon("ic-search", "ri-search-line", 16))
+    bar.addChild(uiIconButton("btn-split", "ri-layout-column-line", "Split pane", "pane:split"))
+    bar.addChild(uiIconButton("btn-theme", "ri-contrast-2-line", "Toggle theme", "theme:toggle"))
+    print("Toolbar icon controls:", len(bar.children))
+}`,
+                result: {
+                    kind: "preview",
+                    widget: "capture:icon_header",
+                    label: "Real Cross-OS Window Icon & Chrome Capture",
+                    meta: "macOS AppKit + Windows 11 Win32"
+                }
+            },
+            {
+                id: "icon-pitfalls",
+                heading: "Icon Packaging Pitfalls",
+                callout: {
+                    tone: "tip",
+                    title: "Provide transparent padding around square logos",
+                    body: "Leave ~10% transparent margin inside your `256x256` PNG icon so macOS titlebars and Windows taskbars align the emblem visually with system apps."
+                }
+            }
+        ]
+    },
+    {
+        slug: "tray-menus",
+        group: "Styling & Platform",
+        title: "System Tray, Menus & Notifications",
+        subtitle: "OS tray indicators, ContextMenuModel & Drag-and-Drop controllers",
+        description: "Manage persistent background tray icons with live status tooltips, viewport-clamped context menus, and external file drag-and-drop workflows.",
+        related: [
+            { slug: "icons-vector", title: "Icons & Vector Graphics", description: "Prepare crisp PNG/ICO assets for system tray indicators." },
+            { slug: "getting-started", title: "Quick Start & Sample App", description: "See trayCreate and trayDestroy inside notes_app.up." },
+            { slug: "core-widgets", title: "Core Widgets", description: "Pair ContextMenuModel with TreeView and Tab bars." }
+        ],
+        sections: [
+            {
+                id: "tray-model",
+                heading: "Mental Model: OS Tray Handles & Viewport-Clamped Menus",
+                body: "`NativeHost` exposes a uniform handle-based lifecycle (`trayCreate` -> `traySetTooltip` -> `trayDestroy`) across GtkStatusIcon/AppIndicator (Linux), `Shell_NotifyIconW` (Windows), and `NSStatusItem` (macOS). Inside the window, `ContextMenuModel` automatically skips separators/disabled rows during keyboard navigation and clamps popup coordinates inside the viewport edge.",
+                bullets: [
+                    "`DragDropController` handles both external OS file drops (filtered by allowed extensions) and internal tab/panel pointer reordering with a configurable drag threshold."
+                ]
+            },
+            {
+                id: "tray-code",
+                heading: "Tray Lifecycle, Context Menu & Drag-Drop Controller",
+                body: "Wire a background tray tooltip update alongside a keyboard-accessible context menu and file-drop filter.",
+                codeTitle: "tray_and_menus.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                code: `import MenuItem, ContextMenuModel, DragDropController from upkit.widgets.controls
+
+func main() {
+    menu = ContextMenuModel()
+    items = [
+        MenuItem("open", "Open File", "Mod+O", "ri-folder-open-line", false, false),
+        MenuItem("sep1", "", "", "", true, true),
+        MenuItem("del", "Delete", "Del", "ri-delete-bin-line", false, false)
+    ]
+    menu.openAt(880.0, 520.0, 920.0, 560.0, items)
+    _ = menu.stepActive(1)
+
+    dnd = DragDropController()
+    dnd.acceptedExts = [".up", ".md"]
+    staged = dnd.stageFileDrop(["notes.md", "archive.zip", "app.up"])
+    accepted = dnd.acceptFileDrop()
+    print("Menu clamped x:", menu.x, "| activeIdx:", menu.activeIdx, "| staged:", staged, "| accepted:", len(accepted))
+}`,
+                result: {
+                    kind: "preview",
+                    widget: "capture:sample_selected",
+                    label: "Real Cross-OS Tray-Ready App Capture",
+                    meta: "macOS AppKit + Windows 11 Win32"
+                }
+            },
+            {
+                id: "tray-pitfalls",
+                heading: "Tray & Context Menu Pitfalls",
+                callout: {
+                    tone: "warning",
+                    title: "Guard tray handles > 0 on minimal Linux window managers",
+                    body: "Tiling window managers without an active SNI/AppIndicator tray host may return `tray <= 0`. Always guard `traySetTooltip` and `trayDestroy` with `if tray > 0` so your application runs smoothly even without a desktop tray daemon."
+                }
+            }
+        ]
+    },
+    {
+        slug: "media-canvas",
+        group: "Styling & Platform",
+        title: "Media, Canvas & Custom Painting",
+        subtitle: "uiImageView, 25%-400% Lightbox, uiAudioPlayer & GuiScene canvas",
+        description: "Render inline image cards with Lightbox zoom, embed native audio playback waveforms, and emit custom 2D graphics with platform-independent GuiScene commands.",
+        related: [
+            { slug: "theming-tokens", title: "Theming, Dark Mode & UpLight Tokens", description: "Style custom GuiScene primitives with active theme colors." },
+            { slug: "windowing-hidpi", title: "Windowing & High-DPI Scaling", description: "Scale custom 2D canvas drawing cleanly on Retina displays." },
+            { slug: "core-widgets", title: "Core Widgets", description: "Embed media cards inside Split Panes and Tabs." }
+        ],
+        sections: [
+            {
+                id: "media-model",
+                heading: "Mental Model: Media Widgets + Platform-Independent GuiScene",
+                body: "For standard media presentation, `uiImageView`, `uiMediaLightbox` (`25%..400%` zoom), and `uiAudioPlayer` emit declarative `UiNode` primitives. When you need custom charts, waveforms, architectural diagrams, or terminal cells, `GuiScene` (`upkit.native.shared_paint`) records a flat command buffer (`fillRound`, `strokeRound`, `line`, `drawText`, `icon`, `clipPush/clipPop`) that replays identically on CoreGraphics, Win32 GDI, and Cairo.",
+                bullets: [
+                    "Custom `GuiScene` drawing avoids per-platform graphics duplication: write the drawing pass once in pure `up` and verify exact command parity in headless tests.",
+                    "Clipboard image URIs can be parsed safely via `platformClipboardFromDataUri`."
+                ]
+            },
+            {
+                id: "media-code",
+                heading: "Inline Image Card, Lightbox & Custom GuiScene Drawing",
+                body: "Emit declarative media nodes and build a custom `GuiScene` waveform command list in pure `up`.",
+                codeTitle: "media_and_canvas.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                code: `import uiColumn, uiImageView, uiMediaLightbox, uiAudioPlayer from upkit.widgets.widgets
+import GuiScene, SC_FONT_SMALL from upkit.native.shared_paint
+
+func main() {
+    panel = uiColumn("media", 12)
+    panel.addChild(uiImageView("img1", "docs/assets/sample_app_dark.png", "App preview", 420, 260, "lb:open"))
+    panel.addChild(uiMediaLightbox("lb1", true, "image", "docs/assets/sample_app_dark.png", "App preview", 150, "lb:close"))
+    panel.addChild(uiAudioPlayer("aud1", "voice_note.wav", "Voice Note", 4, "audio/wav"))
+
+    sc = GuiScene(400, 120, true, false)
+    sc.fillRound(0, 0, 400, 120, 6.0, 0x141417)
+    sc.drawText(16, 12, 200, 16, 0xF4F4F5, SC_FONT_SMALL, "Waveform 48 kHz PCM")
+    print("Media nodes:", len(panel.children), "| GuiScene ops:", sc.count())
+}`,
+                result: {
+                    kind: "preview",
+                    widget: "capture:media",
+                    label: "Real Cross-OS Native Capture",
+                    meta: "macOS AppKit + Windows 11 Win32"
+                }
+            },
+            {
+                id: "media-pitfalls",
+                heading: "Custom Painting Performance Pitfalls",
+                callout: {
+                    tone: "warning",
+                    title: "Always balance clipPush() with clipPop()",
+                    body: "Every `sc.clipPush(x, y, w, h)` call saves the OS graphics context stack (`CGContextSaveGState` / `SaveDC` / `cairo_save`). Always pair it with `sc.clipPop()` before returning so subsequent status bars and overlays are not clipped."
+                }
+            }
+        ]
+    },
+    {
+        slug: "shortcuts-a11y",
+        group: "Styling & Platform",
+        title: "Keyboard Shortcuts & Accessibility",
+        subtitle: "Mod+ normalization, FocusTreeManager, 3-OS A11y bridge & SystemPreferences",
+        description: "Bind cross-OS keyboard chords, manage Tab/Shift+Tab focus rings and modal traps, map roles to NSAccessibility/UIA/AT-SPI, and react to OS accessibility preferences.",
+        related: [
+            { slug: "command-palette", title: "Command Palette (Ctrl+K)", description: "Connect Mod+K shortcuts and modal focus traps." },
+            { slug: "theming-tokens", title: "Theming, Dark Mode & UpLight Tokens", description: "Respond to high-contrast and dark-mode OS settings." },
+            { slug: "headless-testing", title: "Headless Testing & Visual Snapshots", description: "Verify keyboard navigation and ARIA compliance in CI." }
+        ],
+        sections: [
+            {
+                id: "a11y-model",
+                heading: "Mental Model: Unified Focus Tree + Platform A11y Mapping",
+                body: "Desktop users expect full keyboard reachability without touching a mouse. `FocusTreeManager` tracks every focusable control's `tabIndex`, scope, and disabled state, shows a crisp 2px focus ring **only** on keyboard traversal (hiding it on pointer click), and supports nested modal traps (`pushModalTrap` / `popModalTrap`).",
+                table: {
+                    headers: ["upkit Role", "macOS (NSAccessibility)", "Windows (Win32 UIA)", "Linux (AT-SPI)"],
+                    rows: [
+                        ["button", "AXButton", "UIA_ButtonControlTypeId", "ATK_ROLE_PUSH_BUTTON"],
+                        ["textbox", "AXTextField", "UIA_EditControlTypeId", "ATK_ROLE_TEXT"],
+                        ["listbox", "AXList", "UIA_ListControlTypeId", "ATK_ROLE_LIST_BOX"],
+                        ["dialog", "AXSheet", "UIA_WindowControlTypeId", "ATK_ROLE_DIALOG"],
+                        ["tablist", "AXTabGroup", "UIA_TabControlTypeId", "ATK_ROLE_PAGE_TAB_LIST"]
+                    ]
+                }
+            },
+            {
+                id: "a11y-code",
+                heading: "Shortcuts, Focus Traps & SystemPreferences",
+                body: "Register OS-neutral `Mod+` chords, cycle focus across landmarks, verify 3-OS A11y role mappings, and inspect `SystemPreferences`.",
+                codeTitle: "shortcuts_a11y.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                code: `import Rect from upkit.core.layout
+import ShortcutRegistry from upkit.core.events
+import FocusNode, FocusTreeManager, a11yMapPlatformRole, SystemPreferences from upkit.widgets.a11y
+
+func main() {
+    sr = ShortcutRegistry("macos")
+    sr.register("Mod+K", "palette:open", "Command Palette", "global")
+
+    fm = FocusTreeManager()
+    fm.register(FocusNode("tabs", "root", 0, Rect(0.0, 0.0, 400.0, 36.0)))
+    fm.register(FocusNode("save", "root", 0, Rect(0.0, 40.0, 120.0, 36.0)))
+    _ = fm.focusByKeyboard("tabs")
+    nextId = fm.focusNext()
+
+    prefs = SystemPreferences(true, false, false)
+    _ = prefs.apply(true, true, false)
+    print("Chord:", sr.displayChord("Mod+K"), "| next:", nextId, "| mac role:", a11yMapPlatformRole("button", "macos"), "| theme:", prefs.effectiveThemeId())
+}`,
+                result: {
+                    kind: "preview",
+                    widget: "capture:a11y",
+                    label: "Real Cross-OS Native Capture",
+                    meta: "macOS AppKit + Windows 11 Win32"
+                }
+            },
+            {
+                id: "a11y-live",
+                heading: "Interactive Mod+ & Focus Ring Tester",
+                body: "Switch the target OS to inspect `Mod+` chord formatting and step keyboard focus across landmarks.",
+                widget: "preview:shortcuts"
+            },
+            {
+                id: "a11y-pitfalls",
+                heading: "Focus Trap & Screen Reader Pitfalls",
+                callout: {
+                    tone: "warning",
+                    title: "Always pop modal focus traps on Escape and backdrop clicks",
+                    body: "If a dialog closes without calling `fm.popModalTrap()`, subsequent `Tab` presses stay locked inside the hidden modal scope. Always restore focus to the trigger control when closing overlays."
+                }
+            }
+        ]
+    }
+]

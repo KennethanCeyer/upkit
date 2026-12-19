@@ -1,0 +1,260 @@
+export const DOCS_RUNTIME = [
+    {
+        slug: "pty-plugins",
+        group: "Runtime, Testing & Distribution",
+        title: "Pseudo-Terminal (PTY) & JS Plugins",
+        subtitle: "Cross-platform forkpty / ConPTY shells & FastJsRuntime plugins",
+        description: "Opt into native interactive shells via NativeHost.ptySpawn and run user extensions in-process on JavaScriptCore FTL JIT or V8.",
+        related: [
+            { slug: "split-panes", title: "Split Panes & Resizable Panels", description: "Combine PTY panes with recursive horizontal and vertical splits." },
+            { slug: "native-host", title: "Native Host & App Lifecycle", description: "How optional native modules load lazily without bloating GUI apps." },
+            { slug: "packaging-distribution", title: "Packaging & Distribution", description: "Package terminal and IDE apps as single native binaries." }
+        ],
+        sections: [
+            {
+                id: "pty-model",
+                heading: "Mental Model: Opt-In OS Shells & Sandboxed Plugin Contexts",
+                body: "Standard GUI apps never pay for terminal or JavaScript engine initialization. When invoked, `NativeHost.ptySpawn` allocates a real OS pseudo-terminal (`forkpty` on Linux/macOS, Win32 `CreatePseudoConsole` ConPTY on Windows), while `FastJsRuntime` executes JavaScript plugins in-process via JavaScriptCore FTL JIT (with V8 fallback on Windows) and traps thrown exceptions in `JsEvalResult.error`.",
+                table: {
+                    headers: ["Capability", "Linux / macOS", "Windows"],
+                    rows: [
+                        ["Interactive PTY", "POSIX forkpty + ioctl(TIOCSWINSZ)", "Win32 CreatePseudoConsole (ConPTY) + ResizePseudoConsole"],
+                        ["Embedded JS Plugins", "JavaScriptCore FTL JIT (in-process)", "V8 worker isolate with JSON error boundary"],
+                        ["Production Showcase", "upterm terminal emulator (built on upkit)", "upterm Win32 + ConPTY + DWM native window"]
+                    ]
+                }
+            },
+            {
+                id: "pty-code",
+                heading: "Spawning a Cross-Platform Shell (PTY)",
+                body: "`upterm` is built directly on `upkit`, combining native titlebars, recursive `layoutComputeSplit` panes, `ThemeRegistry` palettes, and `NativeHost.ptySpawn`.",
+                codeTitle: "pty_session.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                code: `import time
+import NativeHost from upkit.platform.native_host
+
+func runInteractiveShell() {
+    host = NativeHost("native")
+    sid = host.ptySpawn("/bin/sh", "/tmp")
+    host.ptyResize(sid, 120, 40)
+    host.ptyWrite(sid, "uname -s\\nexit 0\\n")
+
+    output = StrBuf()
+    for step in range(30) {
+        chunk = host.ptyRead(sid)
+        if len(chunk) > 0 { output.append(chunk) }
+        if !host.ptyIsAlive(sid) { break }
+        time.sleepMs(15)
+    }
+    print("Exit:", host.ptyExitCode(sid), output.str())
+    host.ptyClose(sid)
+}`,
+                result: {
+                    kind: "preview",
+                    widget: "capture:upterm",
+                    label: "Real Cross-OS Multi-Pane Showcase",
+                    meta: "macOS upterm + Windows 11 Split Workspace"
+                }
+            },
+            {
+                id: "fast-js-runtime",
+                heading: "Running Isolated JavaScript Plugins (FastJsRuntime)",
+                body: "Evaluate user scripts with explicit microsecond timing and clean exception isolation so buggy user extensions can never terminate the host desktop app.",
+                codeTitle: "plugin_eval.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                code: `import FastJsRuntime from upkit.platform.native_host
+
+func runPluginScript() {
+    js = FastJsRuntime("native")
+    res = js.eval("JSON.stringify({ total: [10, 20, 30].reduce((a, b) => a + b, 0) })")
+    if res.ok { print("Output:", res.output, "in", res.elapsedUs, "us") }
+    js.shutdown()
+}`,
+                callout: {
+                    tone: "warning",
+                    title: "Always call ptyClose() and js.shutdown()",
+                    body: "Release PTY file descriptors and JSC global contexts explicitly when closing a tab or disabling a plugin to keep process handles and memory at zero leaked bytes."
+                }
+            }
+        ]
+    },
+    {
+        slug: "routing-i18n",
+        group: "Runtime, Testing & Distribution",
+        title: "Routing & Internationalization",
+        subtitle: "Parameterized Router with Back/Forward stack & I18nCatalog",
+        description: "Navigate multi-view desktop applications with parameterized routes, browser-like Back/Forward history, and locale-fallback string interpolation.",
+        related: [
+            { slug: "state-signals", title: "State Management & Signals", description: "Sync active route parameters with StateStore views." },
+            { slug: "shortcuts-a11y", title: "Keyboard Shortcuts & Accessibility", description: "Bind Alt+Left / Alt+Right to Router.back() and Router.forward()." },
+            { slug: "undo-redo", title: "Undo/Redo History", description: "Compare document HistoryStack with navigation history." }
+        ],
+        sections: [
+            {
+                id: "router-model",
+                heading: "Mental Model: Pure-Data Navigation & Fallback Catalogs",
+                body: "Desktop settings windows, documentation viewers, and project inspectors benefit from URL-style routing without any browser dependency. `Router` compiles parameterized patterns (`/projects/:id/files/:name`) into a deterministic `RouteMatch` and maintains a bounded Back/Forward stack. `I18nCatalog` looks up keys in the active locale, falls back to the default locale if missing, and interpolates `{param}` placeholders safely.",
+                bullets: [
+                    "Bind `Mod+[` / `Mod+]` (macOS) or `Alt+Left` / `Alt+Right` (Windows/Linux) directly to `router.back()` and `router.forward()`.",
+                    "Keep translation keys flat and dot-namespaced (`nav.settings`, `errors.required`) so missing keys are caught effortlessly in `up test`."
+                ]
+            },
+            {
+                id: "router-code",
+                heading: "Parameterized Routes & Localized Interpolation",
+                body: "Register parameterized routes, navigate across views with Back/Forward checks, and interpolate user values via `I18nCatalog`.",
+                codeTitle: "routing_i18n.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                code: `import Router, I18nCatalog from upkit.core.router
+
+func main() {
+    router = Router("/")
+    router.register("/projects/:id")
+    m = router.navigate("/projects/notes")
+
+    i18n = I18nCatalog("ko", "en")
+    i18n.define("en", "welcome", "Welcome back, {name}")
+    i18n.define("ko", "welcome", "Welcome to {name} (ko)")
+
+    params = Map<str, str>()
+    params["name"] = "upkit"
+    print("Matched:", m.pattern, "id=", m.params["id"], "| text:", i18n.translate("welcome", params))
+}`
+            },
+            {
+                id: "router-pitfalls",
+                heading: "Routing & Localization Pitfalls",
+                callout: {
+                    tone: "tip",
+                    title: "Register specific static paths before dynamic wildcards",
+                    body: "Register `/projects/new` before `/projects/:id` so static subpages match deterministically instead of being captured as an `:id` parameter."
+                }
+            }
+        ]
+    },
+    {
+        slug: "headless-testing",
+        group: "Runtime, Testing & Distribution",
+        title: "Headless Testing & Visual Snapshots",
+        subtitle: "HeadlessDriver E2E, 0-byte leak checks & 7-framework benchmarks",
+        description: "Verify widget clicks, typing, keyboard chords, ARIA roles, design compliance, and zero memory leaks in CI without a display server.",
+        related: [
+            { slug: "native-host", title: "Native Host & App Lifecycle", description: "Capture pixel-accurate PNG snapshots with host.desktopCapture." },
+            { slug: "shortcuts-a11y", title: "Keyboard Shortcuts & Accessibility", description: "Assert keyboard chords and ARIA roles automatically." },
+            { slug: "packaging-distribution", title: "Packaging & Distribution", description: "Run 3-OS CI matrices before shipping release binaries." }
+        ],
+        sections: [
+            {
+                id: "headless-model",
+                heading: "Mental Model: Fast In-Memory UI Verification",
+                body: "`HeadlessDriver` mounts real `UiNode` trees in memory without opening a display server, dispatches synthetic `click`, `input`, and `pressKey` events, and runs `auditDesignCompliance()` to reject forbidden shadows or emoji icons. Combined with `UP_LEAK_STRICT=1`, every test asserts `live_allocs == 0` and `leaked_bytes == 0` on scope exit.",
+                steps: [
+                    { title: "Unit & widget logic", text: "Test Flexbox/Grid/Split solvers, `VirtualList`, `TextInputModel`, `FocusTreeManager`, and `StateStore` via `up test` in milliseconds." },
+                    { title: "Headless interaction & A11y", text: "Mount declarative views in `HeadlessDriver` to verify click/input actions, `Mod+` chords, and monochrome compliance." },
+                    { title: "Cross-OS native smoke & visual captures", text: "Run `host.desktopCapture` or native smoke tests on Linux (Xvfb), macOS (AppKit), and Windows (Win32) in CI." }
+                ]
+            },
+            {
+                id: "headless-code",
+                heading: "Writing a Zero-Leak HeadlessDriver Test",
+                body: "Mount a toolbar tree, type into an input, click a primary button, trigger `Mod+K`, and assert zero design violations.",
+                codeTitle: "tests/toolbar_test.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                code: `import HeadlessDriver from upkit.platform.headless
+import uiColumn, uiHeading, uiButton, uiTextInput from upkit.widgets.widgets
+
+test "toolbar interaction and design compliance" {
+    drv = HeadlessDriver("linux")
+    drv.shortcuts.register("Mod+K", "palette:open", "Quick Actions", "global")
+
+    root = uiColumn("root", 8)
+    root.addChild(uiHeading("h1", 1, "Dashboard"))
+    root.addChild(uiTextInput("search", "", "Filter items", "search:change"))
+    root.addChild(uiButton("apply", "Apply", "primary", "filter:apply"))
+
+    assertEq(drv.mount(root), 0)
+    assertEq(drv.input("search", "notes"), "search:change")
+    assertEq(drv.click("apply"), "filter:apply")
+    assertEq(drv.pressKey("root", "k", true, false, false, false, "global"), "palette:open")
+    assertEq(len(drv.auditDesignCompliance()), 0)
+}`
+            },
+            {
+                id: "measured-benchmarks",
+                heading: "Measured Desktop GUI Benchmarks (GCP n2-standard-8)",
+                body: "Measured across 7 peer desktop frameworks opening an identical `800x520` split-pane window on an isolated GCP `n2-standard-8` VM (Ubuntu 24.04.5 LTS under Xvfb): `upkit` delivers `29.8 ms` cold start, `43.5 ms` 60-frame redraw, `7.2 MB` peak tree RSS, and a `0.08 MB` stripped native binary.",
+                demo: {
+                    dark: "/images/bench_gui_dark.svg",
+                    light: "/images/bench_gui_light.svg",
+                    alt: "Measured GUI toolkit benchmark chart comparing upkit against GTK3, Tkinter, PyQt6, WebKit2GTK, Avalonia, and Electron",
+                    caption: "Isolated GCP n2-standard-8 benchmark comparing cold start, 60-frame redraw, peak tree RSS, and app+runtime size."
+                },
+                codeTitle: "shell",
+                codeLang: "bash",
+                code: `# Run full test suite with >= 95% coverage and strict leak checks
+UP_LEAK_STRICT=1 up test --coverage --min-coverage 95 --no-cache tests/
+
+# Static lint check across source, tests, and examples
+up lint src/ tests/ examples/`
+            }
+        ]
+    },
+    {
+        slug: "packaging-distribution",
+        group: "Runtime, Testing & Distribution",
+        title: "Packaging & Distribution",
+        subtitle: "Single stripped binaries, .app bundles, Win32 .exe & Linux .desktop",
+        description: "Compile self-contained -O3 native executables for Linux, macOS Apple Silicon, and Windows, and package platform icons and installers cleanly.",
+        related: [
+            { slug: "getting-started", title: "Quick Start & Sample App", description: "Compile and run your first native app." },
+            { slug: "icons-vector", title: "Icons & Vector Graphics", description: "Prepare .icns, .ico, and hicolor PNG icon assets." },
+            { slug: "headless-testing", title: "Headless Testing & Visual Snapshots", description: "Gate releases with 3-OS CI and -O2/-O3 IEEE-754 parity." }
+        ],
+        sections: [
+            {
+                id: "packaging-model",
+                heading: "Mental Model: Zero Runtime Bundle Distribution",
+                body: "`up build -O3` compiles your `upkit` app directly to a native ELF, Mach-O, or PE32+ executable that dynamically binds only pre-installed OS libraries (`libgtk-3`/`libX11`, `AppKit`, `user32`/`gdi32`/`dwmapi`). There is no runtime archive to unpack and no 150 MB Chromium directory to ship.",
+                table: {
+                    headers: ["Target OS", "Output Format", "Packaging Checklist"],
+                    rows: [
+                        ["Linux x86_64", "Stripped ELF (~80 KB minimal / ~405 KB full)", "Install binary to /usr/local/bin, icon to hicolor/256x256/apps, and a .desktop launcher"],
+                        ["macOS arm64", "Mach-O inside MyApp.app bundle + DMG", "Include Info.plist (NSHighResolutionCapable=true), AppIcon.icns, and codesign/notarize"],
+                        ["Windows x86_64", "PE32+ .exe (SUBSYSTEM:WINDOWS) + MSI", "Embed multi-res .ico resource, set PER_MONITOR_AWARE_V2 manifest, detach console"]
+                    ]
+                }
+            },
+            {
+                id: "packaging-commands",
+                heading: "Building Release Artifacts",
+                body: "Pin your `up` toolchain in `upkg.toml` (`[toolchain] up = \"0.4.2\"`) so local builds and GitHub Actions produce reproducible binaries across all three operating systems.",
+                codeTitle: "shell",
+                codeLang: "bash",
+                code: `# Build a single stripped release binary on the current OS
+./scripts/build_single.sh examples/notes_app.up dist/notes-app -O3
+
+# Cross-compile Linux, macOS arm64, and Windows x86_64 artifacts
+./scripts/build_dist.sh`
+            },
+            {
+                id: "packaging-pitfalls",
+                heading: "Release & Cross-OS Packaging Pitfalls",
+                callout: {
+                    tone: "warning",
+                    title: "Verify -O2 vs -O3 IEEE-754 layout parity before release",
+                    body: "Run your layout and animation suites under both `-O2` and `-O3` with `UP_LEAK_STRICT=1` in CI so aggressive optimization never alters pixel rounding or teardown behavior."
+                },
+                bullets: [
+                    "On macOS, always include `<key>NSHighResolutionCapable</key><true/>` in `Info.plist` so `NSWindow.backingScaleFactor` reports `2.0` on Retina displays.",
+                    "On Windows, call `winDetachConsoleIfGui()` (or link with the Windows GUI subsystem) so double-clicking your `.exe` from Explorer does not flash an empty console window."
+                ]
+            }
+        ]
+    }
+]

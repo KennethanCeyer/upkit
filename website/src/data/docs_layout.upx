@@ -1,0 +1,293 @@
+export const DOCS_LAYOUT = [
+    {
+        slug: "flexbox-layout",
+        group: "Layout Engine",
+        title: "Flexbox Layout",
+        subtitle: "2-pass deterministic Row, Column, Stack & Wrap solver",
+        description: "Compute deterministic pixel geometry for sidebars, toolbars, and wrapping chip rows using upkit's 2-pass measure-to-arrange Flexbox engine.",
+        related: [
+            { slug: "grid-layout", title: "CSS Grid Layout", description: "Arrange uniform 2D card matrices across equal columns." },
+            { slug: "split-panes", title: "Split Panes & Resizable Panels", description: "User-draggable recursive horizontal and vertical panes." },
+            { slug: "windowing-hidpi", title: "Windowing & High-DPI Scaling", description: "Cache computed layout rects during live window resizes." }
+        ],
+        sections: [
+            {
+                id: "two-pass-model",
+                heading: "Mental Model: Two-Pass Measure and Arrange",
+                body: "`upkit.layout.engine` implements a deterministic two-pass solver (`measureNode` followed by `arrangeNode`) inspired by CSS Flexbox and SwiftUI layout protocols. Every pass produces exact IEEE-754 floating-point coordinates with identical results across Linux, macOS, and Windows.",
+                steps: [
+                    { title: "Pass 1: Bottom-up measurement", text: "Each `LayoutNode` resolves padding, intrinsic dimensions, and flex-wrap line breaks to report its preferred size." },
+                    { title: "Pass 2: Top-down arrangement", text: "Parents distribute remaining space by `flexGrow` or absorb overflow via `flexShrink`, clamping every child cleanly to `[minW..maxW]` and `[minH..maxH]`." },
+                    { title: "Z-order hit-testing", text: "`layoutHitTestTree(root, x, y)` walks arranged boxes in reverse paint order so overlays and badges capture pointer hits first." }
+                ]
+            },
+            {
+                id: "flexbox-code",
+                heading: "Building a Responsive App Shell with layoutSolve",
+                body: "Compose `LayoutKind.Row`, `LayoutKind.Column`, and `FlexWrap.Wrap` containers with fluent helpers (`withSize`, `withFlex`, `withMinMax`). `layoutSolve(root, viewport)` returns a flat `Map<str, Rect>` ready for any native renderer.",
+                codeTitle: "flexbox_shell.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                studioPreset: "dashboard",
+                actionLabel: "Open in Studio",
+                code: `import Rect from upkit.core.layout
+import LayoutKind, FlexWrap, LayoutAlign, insetsAll, LayoutNode, layoutSolve from upkit.layout.engine
+
+func main() {
+    root = LayoutNode("root", LayoutKind.Row)
+    root.style.gap = 12.0
+    root.style.padding = insetsAll(12.0)
+
+    sidebar = LayoutNode("sidebar", LayoutKind.Leaf).withSize(220.0, -1.0).withMinMax(180.0, 300.0, 0.0, -1.0)
+    mainPane = LayoutNode("main", LayoutKind.Leaf).withFlex(1.0, 1.0, 320.0)
+
+    _ = root.add(sidebar).add(mainPane)
+    rects = layoutSolve(root, Rect(0.0, 0.0, 1000.0, 600.0))
+    print("sidebar:", rects["sidebar"].width, "| main:", rects["main"].width)
+}`,
+                result: {
+                    kind: "preview",
+                    widget: "capture:flexbox",
+                    label: "Real Cross-OS Native Capture",
+                    meta: "macOS AppKit + Windows 11 Win32"
+                }
+            },
+            {
+                id: "flexbox-live",
+                heading: "Interactive Flexbox Sandbox",
+                body: "Adjust direction, `flexGrow`, gap, and wrap behavior below to inspect how the solver allocates main-axis space.",
+                widget: "preview:flexbox"
+            },
+            {
+                id: "flex-vs-grid",
+                heading: "When to Choose Flexbox vs CSS Grid",
+                table: {
+                    headers: ["Use Case", "Recommended Solver", "Why"],
+                    rows: [
+                        ["Fixed sidebar + growing editor", "Flexbox (LayoutKind.Row)", "Single-axis proportional growth with minW/maxW clamps"],
+                        ["Toolbars, status bars, tag chips", "Flexbox + FlexWrap.Wrap", "Content-driven widths and wrapping along one axis"],
+                        ["Equal-width dashboard cards", "CSS Grid (layoutComputeGrid)", "Uniform 2D column tracks and aligned rows regardless of text length"],
+                        ["User-draggable IDE panes", "Split Panes (SplitNode)", "Interactive sash ratios and recursive horizontal/vertical splits"]
+                    ]
+                },
+                callout: {
+                    tone: "tip",
+                    title: "Quick single-list helper",
+                    body: "For simple 1D bars where you do not need a full `LayoutNode` tree, `layoutComputeFlex` in `upkit.core.layout` solves a flat `List<LayoutItem>` in a single allocation-light call."
+                }
+            }
+        ]
+    },
+    {
+        slug: "grid-layout",
+        group: "Layout Engine",
+        title: "CSS Grid Layout",
+        subtitle: "Uniform 2D columns, row tracks, and rhythmic spacing",
+        description: "Arrange dashboard metrics, theme swatches, and media galleries into crisp equal-width columns with deterministic colGap and rowGap rhythm.",
+        related: [
+            { slug: "flexbox-layout", title: "Flexbox Layout", description: "One-dimensional proportional rows, columns, and wrapping." },
+            { slug: "virtual-scrolling", title: "Virtual Scrolling & Large Lists", description: "Virtualize thousands of rows or grid items in O(1)." },
+            { slug: "theming-tokens", title: "Theming, Dark Mode & UpLight Tokens", description: "Render 88 theme preview cards in a responsive grid." }
+        ],
+        sections: [
+            {
+                id: "grid-model",
+                heading: "Mental Model: Track-First 2D Geometry",
+                body: "Whereas Flexbox distributes free space along one line at a time, `upkit`'s Grid solver divides the container width by `cols` after subtracting `(cols - 1) * colGap`, locking every column to an identical track width. Items flow left-to-right, top-to-bottom into predictable `(col, row)` cells.",
+                bullets: [
+                    "Use `layoutComputeGrid(container, cols, rowHeight, colGap, rowGap, ids)` when every row shares a uniform card height.",
+                    "Use `LayoutNode(id, LayoutKind.Grid)` with `style.gridCols`, `style.colGap`, and `style.rowGap` when grid cells themselves contain nested Flexbox subtrees."
+                ]
+            },
+            {
+                id: "grid-code",
+                heading: "Computing a 3-Column Metric Dashboard",
+                body: "The example below places six cards into three equal tracks inside a `900 x 400` viewport with `12px` horizontal and vertical gutters.",
+                codeTitle: "grid_cards.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                studioPreset: "dashboard",
+                actionLabel: "Open in Studio",
+                code: `import Rect, layoutComputeGrid from upkit.core.layout
+
+func main() {
+    bounds = Rect(0.0, 0.0, 900.0, 400.0)
+    ids = ["cold-start", "frame-time", "rss", "binary", "themes", "coverage"]
+    boxes = layoutComputeGrid(bounds, 3, 120.0, 12.0, 12.0, ids)
+
+    for i in range(len(boxes)) {
+        r = boxes[i].rect
+        print(boxes[i].id, "-> x=", r.x, "y=", r.y, "w=", r.width, "h=", r.height)
+    }
+}`,
+                result: {
+                    kind: "preview",
+                    widget: "capture:grid",
+                    label: "Real Cross-OS Native Capture",
+                    meta: "macOS AppKit + Windows 11 Win32"
+                }
+            },
+            {
+                id: "grid-live",
+                heading: "Interactive Grid Track Sandbox",
+                body: "Change column count, gutter size, and card count to see how `layoutComputeGrid` recalculates track widths.",
+                widget: "preview:grid"
+            },
+            {
+                id: "grid-pitfalls",
+                heading: "Responsive Breakpoints & Pitfalls",
+                callout: {
+                    tone: "warning",
+                    title: "Avoid sub-140px columns on narrow windows",
+                    body: "Compute `cols` from viewport width before calling `layoutComputeGrid` (for example `cols = max(1, int(viewport.width / 260.0))`) so dense dashboards automatically collapse from 3 columns to 2 or 1 when the user resizes the window."
+                }
+            }
+        ]
+    },
+    {
+        slug: "split-panes",
+        group: "Layout Engine",
+        title: "Split Panes & Resizable Panels",
+        subtitle: "Recursive SplitNode trees, draggable sashes, and hit-testing",
+        description: "Build IDE workspaces and multi-pane terminals with recursive horizontal/vertical splits, interactive drag resizing, min-width clamping, and mouse hit-testing.",
+        related: [
+            { slug: "flexbox-layout", title: "Flexbox Layout", description: "Compare static Flexbox rails with interactive Split Panes." },
+            { slug: "pty-plugins", title: "Pseudo-Terminal (PTY) & JS Plugins", description: "See recursive Split Panes powering upterm." },
+            { slug: "core-widgets", title: "Core Widgets", description: "Combine SplitPaneModel with TreeView and Tab bars." }
+        ],
+        sections: [
+            {
+                id: "split-model",
+                heading: "Mental Model: Binary Space Partitioning",
+                body: "A `SplitNode` tree is a binary space partition (BSP). Every branch splits its assigned `Rect` either horizontally or vertically by `ratio` (`0.0..1.0`), reserving `sashPx` pixels for the divider handle. Leaf nodes receive exact non-overlapping rectangles.",
+                bullets: [
+                    "`layoutComputeSplit(root, bounds, sashPx)` flattens any nesting depth into `List<ComputedBox>`.",
+                    "`layoutHitTest(boxes, mouseX, mouseY)` returns the active leaf pane ID in a single scan.",
+                    "`SplitPaneModel` in `upkit.widgets.controls` manages pointer drag sessions, enforces minimum pane widths (`minFirstPx`, `minSecondPx`), and supports Escape cancellation."
+                ]
+            },
+            {
+                id: "split-code",
+                heading: "Recursive 3-Pane Workspace with Drag Clamping",
+                body: "Combine `splitMakeBranch` for geometry with `SplitPaneModel` to handle pointer drag deltas safely without collapsing a pane to zero pixels.",
+                codeTitle: "workspace_splits.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                studioPreset: "notes",
+                actionLabel: "Open in Studio",
+                code: `import Rect, SplitAxis, SplitNode, splitMakeBranch, layoutComputeSplit, layoutHitTest from upkit.core.layout
+import SplitPaneModel from upkit.widgets.controls
+
+func main() {
+    vp = Rect(0.0, 0.0, 1200.0, 720.0)
+    pane = SplitPaneModel("root-split", SplitAxis.Horizontal, 0.30, 180.0, 6.0)
+    _ = pane.startDrag(vp, 360.0, 300.0, 6.0)
+    _ = pane.dragTo(vp, 420.0, 300.0)
+    pane.endDrag()
+
+    left = SplitNode("n-tree", "pane-tree")
+    rightCol = splitMakeBranch("split-r", SplitAxis.Vertical, 0.58, SplitNode("n-ed", "pane-editor"), SplitNode("n-out", "pane-output"))
+    root = splitMakeBranch("split-root", SplitAxis.Horizontal, pane.ratio, left, rightCol)
+
+    boxes = layoutComputeSplit(root, vp, 6.0)
+    print("Hit:", layoutHitTest(boxes, 840.0, 560.0), "| panes:", len(boxes))
+}`,
+                result: {
+                    kind: "preview",
+                    widget: "capture:splits",
+                    label: "Real Cross-OS Native Capture",
+                    meta: "macOS AppKit + Windows 11 Win32"
+                }
+            },
+            {
+                id: "split-live",
+                heading: "Interactive Split Pane & Hit-Test Sandbox",
+                body: "Drag either ratio slider and hover over panes to observe live `layoutComputeSplit` dimensions and `layoutHitTest` resolution.",
+                widget: "preview:splits"
+            },
+            {
+                id: "split-pitfalls",
+                heading: "Drag & Resize Pitfalls",
+                callout: {
+                    tone: "warning",
+                    title: "Always clamp ratio when total viewport shrinks",
+                    body: "If a user drags a split ratio to `0.45` on a `1440px` display and later narrows the window to `600px`, `SplitPaneModel.computeBounds(newBounds)` automatically enforces `minPanePx` so neither pane collapses to an unusable sliver."
+                }
+            }
+        ]
+    },
+    {
+        slug: "virtual-scrolling",
+        group: "Layout Engine",
+        title: "Virtual Scrolling & Large Lists",
+        subtitle: "O(1) visible-window slicing for 100,000+ rows at 60fps",
+        description: "Render massive log streams, file trees, and data tables smoothly by mounting only the visible viewport slice plus a small overscan buffer.",
+        related: [
+            { slug: "flexbox-layout", title: "Flexbox Layout", description: "Standard non-virtualized container layout for small lists." },
+            { slug: "grid-layout", title: "CSS Grid Layout", description: "Pair row slicing with multi-column card layouts." },
+            { slug: "state-signals", title: "State Management & Signals", description: "Avoid re-rendering unaffected rows when selection changes." }
+        ],
+        sections: [
+            {
+                id: "virtual-model",
+                heading: "Mental Model: O(1) Index Math Over Fixed Row Heights",
+                body: "Mounting 100,000 `UiNode` rows allocates tens of megabytes and stalls layout passes. `VirtualList` (and the stateless helper `layoutVirtualWindow`) replaces linear tree scans with three constant-time arithmetic operations: `startIdx = max(0, floor(scrollTop / itemHeight) - overscan)`, `endIdx = min(total, ceil((scrollTop + viewportH) / itemHeight) + overscan)`, and `offsetY = startIdx * itemHeight`.",
+                bullets: [
+                    "Memory usage stays flat (`O(viewportRows + 2 * overscan)`) whether the list holds 500 rows or 1,000,000 rows.",
+                    "`scrollToIndex(idx, align)` supports `start`, `center`, `end`, and `nearest` alignment for keyboard navigation (`ArrowUp`/`ArrowDown`/`PageUp`/`PageDown`)."
+                ]
+            },
+            {
+                id: "virtual-code",
+                heading: "Slicing a 100,000-Row Log Stream",
+                body: "Instantiate `VirtualList(totalItems, rowHeight, viewportHeight, overscan)` once, update scroll position on wheel or keyboard events, and render only `slice.startIdx .. slice.endIdx`.",
+                codeTitle: "virtual_logs.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                code: `import VirtualList from upkit.layout.engine
+
+func main() {
+    vl = VirtualList(100000, 34.0, 540.0, 3)
+    vl.scrollToIndex(400, "start")
+    sl = vl.visibleRange()
+
+    mounted = sl.endIdx - sl.startIdx
+    print("Mounted:", mounted, "of 100000 | range:", sl.startIdx, "..", sl.endIdx, "| offsetY:", sl.offsetY)
+}`,
+                result: {
+                    kind: "preview",
+                    widget: "capture:virtual",
+                    label: "Real Cross-OS Native Capture",
+                    meta: "macOS AppKit + Windows 11 Win32"
+                }
+            },
+            {
+                id: "virtual-live",
+                heading: "Interactive 100,000-Row VirtualList Sandbox",
+                body: "Scrub across 100,000 rows or jump to `#50k` / `End` and watch the mounted slice stay constant at 10 rows.",
+                widget: "preview:virtual"
+            },
+            {
+                id: "virtual-vs-standard",
+                heading: "When to Choose Virtual Scrolling vs Standard ScrollView",
+                table: {
+                    headers: ["Dataset Size", "Recommended Approach", "Notes"],
+                    rows: [
+                        ["< 150 items (menus, settings forms)", "uiScrollView + uiColumn", "Supports variable heights effortlessly with negligible cost"],
+                        ["150 - 1,000 items (workspace trees)", "VirtualList (overscan: 3)", "Eliminates frame drops during rapid filtering or expansion"],
+                        ["1,000 - 1,000,000+ items (logs, tables)", "VirtualList (mandatory)", "Keeps layout, diffing, and paint strictly O(1) per frame"]
+                    ]
+                },
+                callout: {
+                    tone: "tip",
+                    title: "Overscan tuning",
+                    body: "Set `overscan` to `2` or `3` rows so rapid trackpad momentum scrolling never flashes blank white space at the top or bottom edge."
+                }
+            }
+        ]
+    }
+]

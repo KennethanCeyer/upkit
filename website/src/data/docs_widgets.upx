@@ -1,0 +1,374 @@
+export const DOCS_WIDGETS = [
+    {
+        slug: "core-widgets",
+        group: "Widgets & State",
+        title: "Core Widgets",
+        subtitle: "Buttons, badges, tabs, TreeView, sliders, toggles & checkboxes",
+        description: "Build accessible flat-monochrome desktop interfaces using declarative UiNode factories and stateful desktop controllers.",
+        related: [
+            { slug: "forms-validation", title: "Forms, Inputs & Validation", description: "Multiline TextInputModel, IME preedit, and field validators." },
+            { slug: "command-palette", title: "Command Palette (Ctrl+K)", description: "Keyboard-first fuzzy command launcher with modal focus traps." },
+            { slug: "shortcuts-a11y", title: "Keyboard Shortcuts & Accessibility", description: "FocusTreeManager, ARIA roles, and 3-OS A11y bridges." }
+        ],
+        sections: [
+            {
+                id: "widget-model",
+                heading: "Mental Model: Declarative UiNode + Stateful Models",
+                body: "`upkit` separates pure declarative descriptions (`upkit.widgets.widgets`: `uiButton`, `uiBadge`, `uiTabBar`, `uiSlider`, `uiToggle`, `uiCheckbox`) from interactive controllers (`upkit.widgets.controls`: `TreeViewModel`, `ContextMenuModel`, `ModalDialogModel`, `TooltipModel`, `RadioGroupModel`). Declarative builders emit lightweight `UiNode` trees with built-in ARIA metadata and zero shadow bloat.",
+                table: {
+                    headers: ["Widget Family", "Declarative Builder / Model", "Built-In Semantics"],
+                    rows: [
+                        ["Actions & Badges", "uiButton, uiIconButton, uiBadge, uiKbd", "Primary / Secondary / Ghost variants, validated ri-* icons"],
+                        ["Navigation", "uiTabBar, TreeViewModel, uiListBox", "Active tab state, keyboard arrow traversal, collapse/expand"],
+                        ["Selection & Range", "uiToggle, uiCheckbox, uiSlider, RadioGroupModel", "aria-checked, aria-valuenow/min/max, step clamping"],
+                        ["Overlays", "ModalDialogModel, ContextMenuModel, TooltipModel", "Viewport edge clamping, hover delay, Escape dismissal"]
+                    ]
+                }
+            },
+            {
+                id: "core-widgets-code",
+                heading: "Composing Flat Monochrome Controls",
+                body: "Assemble a tabbed panel with buttons, badges, a slider, a toggle, and a hierarchical `TreeViewModel`. Every control validates icon names automatically and emits clean ARIA roles.",
+                codeTitle: "core_widgets.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                studioPreset: "notes",
+                actionLabel: "Open in Studio",
+                code: `import UiNode, uiCountNodes from upkit.core.node
+import TabSpec, uiColumn, uiRow, uiHeading, uiTabBar, uiButton, uiBadge, uiSlider, uiToggle from upkit.widgets.widgets
+import TreeItem, TreeViewModel from upkit.widgets.controls
+
+func buildWorkspacePanel() -> UiNode {
+    tabs = [TabSpec("ov", "Overview", "ri-dashboard-line", false), TabSpec("in", "Inspector", "ri-bug-line", true)]
+    root = uiColumn("panel", 12)
+    root.addChild(uiHeading("h1", 2, "Workspace Controls"))
+    root.addChild(uiTabBar("tabs", tabs, "ov", "tab:select", "tab:close"))
+
+    actions = uiRow("acts", 8)
+    actions.addChild(uiButton("save", "Primary", "primary", "doc:save"))
+    actions.addChild(uiButton("reset", "Secondary", "secondary", "doc:reset"))
+    actions.addChild(uiBadge("ver", "v0.4.2"))
+    root.addChild(actions)
+
+    root.addChild(uiSlider("opacity", 40.0, 100.0, 85.0, 1.0, "pref:opacity"))
+    root.addChild(uiToggle("gpu", "Hardware Acceleration", true, "pref:gpu"))
+    return root
+}
+
+func main() {
+    tree = TreeViewModel()
+    tree.addItem(TreeItem("src", "src/", "ri-folder-line", "", true))
+    tree.addItem(TreeItem("eng", "engine.up", "ri-file-code-line", "src", false))
+    tree.setExpanded("src", true)
+
+    ui = buildWorkspacePanel()
+    print("Nodes:", uiCountNodes(ui), "| visible tree rows:", len(tree.visibleRows()))
+}`,
+                result: {
+                    kind: "preview",
+                    widget: "capture:widgets",
+                    label: "Real Cross-OS Native Capture",
+                    meta: "macOS AppKit + Windows 11 Win32"
+                }
+            },
+            {
+                id: "core-widgets-live",
+                heading: "Interactive Core Widgets Sandbox",
+                body: "Switch tabs, toggle active state, drag the slider, and expand/collapse the tree below.",
+                widget: "preview:widgets"
+            },
+            {
+                id: "widget-pitfalls",
+                heading: "Design & Accessibility Pitfalls",
+                callout: {
+                    tone: "warning",
+                    title: "Never use emojis or drop shadows for visual hierarchy",
+                    body: "`upkit` enforces a flat monochrome surface language (`designAuditCss`): express elevation through subtle background tone steps and `1px` borders, and supply Remix Icon names (`ri-*`) instead of Unicode emojis."
+                }
+            }
+        ]
+    },
+    {
+        slug: "forms-validation",
+        group: "Widgets & State",
+        title: "Forms, Inputs & Validation",
+        subtitle: "TextInputModel (UTF-8, IME, Undo/Redo), ComboBox & validators",
+        description: "Handle multiline editing, word navigation, CJK/Korean IME preedit cursors, autocomplete ComboBoxes, and synchronous form validation before commit.",
+        related: [
+            { slug: "core-widgets", title: "Core Widgets", description: "Pair validated forms with buttons, toggles, and sliders." },
+            { slug: "undo-redo", title: "Undo/Redo History", description: "Understand snapshot stacks behind TextInputModel." },
+            { slug: "command-palette", title: "Command Palette (Ctrl+K)", description: "Filter commands using the same fuzzy matching engine." }
+        ],
+        sections: [
+            {
+                id: "text-input-model",
+                heading: "Mental Model: UTF-8 Byte Offsets & IME Preedit Buffers",
+                body: "`TextInputModel` in `upkit.widgets.text_input` maintains UTF-8 codepoint boundaries cleanly across multi-byte scripts (Korean, Japanese, Chinese, accented Latin). During OS input-method composition, preedit text stays isolated inside `imePreedit` + `imeCaretBytes` without polluting the Undo stack until the user commits the character.",
+                steps: [
+                    { title: "Edit with codepoint safety", text: "`insertText`, `backspace`, `moveWordLeft`, and `moveWordRight` never split a multi-byte UTF-8 sequence." },
+                    { title: "Compose CJK/Korean IME inline", text: "OS adapters invoke `imeStart` -> `imeUpdate` -> `imeCommit` (or `imeCancel`) and align the native candidate window to `tiDisplayCols`." },
+                    { title: "Validate before committing", text: "Run `validateRequired`, `validateLength`, and `validateRange` synchronously to obtain deterministic `ValidationResult(ok, message)` objects." }
+                ]
+            },
+            {
+                id: "forms-code",
+                heading: "Validated Form & Multiline TextInputModel",
+                body: "Validate project settings and drive a multiline `TextInputModel` with selection, clipboard copy, and Undo/Redo.",
+                codeTitle: "validated_form.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                code: `import validateRequired, validateLength, validateRange from upkit.widgets.widgets
+import TextInputModel from upkit.widgets.text_input
+import ComboBoxModel from upkit.widgets.controls
+
+func main() {
+    rName = validateRequired("workspace-notes", "Project Name")
+    rLen = validateLength("workspace-notes", 3, 64, "Project Name")
+    rPort = validateRange(8080, 1024, 65535, "Port")
+    rBad = validateRange(6, 10, 24, "Font Size")
+
+    ed = TextInputModel("Hello upkit", true)
+    ed.insertText(" desktop")
+    _ = ed.undo()
+
+    combo = ComboBoxModel("shell", ["zsh", "bash", "fish", "pwsh"])
+    matches = combo.setQuery("sh")
+    print("Valid:", rName.ok, rLen.ok, rPort.ok, "| bad:", rBad.message, "| ed:", ed.text, "| matches:", len(matches))
+}`,
+                result: {
+                    kind: "preview",
+                    widget: "capture:forms",
+                    label: "Real Cross-OS Native Capture",
+                    meta: "macOS AppKit + Windows 11 Win32"
+                }
+            },
+            {
+                id: "forms-live",
+                heading: "Interactive Form Validation Sandbox",
+                body: "Edit Project Name, Port, or Font Size below to trigger real-time `validateRequired` and `validateRange` checks.",
+                widget: "preview:forms"
+            },
+            {
+                id: "forms-pitfalls",
+                heading: "IME & Validation Pitfalls",
+                callout: {
+                    tone: "warning",
+                    title: "Do not push Undo snapshots on every IME preedit update",
+                    body: "While `ed.imeComposing` is `true`, wait for `imeCommit` before recording history snapshots or running expensive schema validators; otherwise typing a single Korean syllable creates three intermediate undo steps."
+                }
+            }
+        ]
+    },
+    {
+        slug: "command-palette",
+        group: "Widgets & State",
+        title: "Command Palette (Ctrl+K)",
+        subtitle: "Fuzzy-ranked action launcher, shortcut hints & modal focus traps",
+        description: "Wire a keyboard-first Mod+K command palette powered by fuzzyScore ranking, category subtitles, OS-aware shortcut badges, and modal focus trapping.",
+        related: [
+            { slug: "shortcuts-a11y", title: "Keyboard Shortcuts & Accessibility", description: "Bind Mod+K cleanly and trap Tab inside modal overlays." },
+            { slug: "forms-validation", title: "Forms, Inputs & Validation", description: "Reuse text input filtering patterns across forms and pickers." },
+            { slug: "core-widgets", title: "Core Widgets", description: "Combine uiCommandPalette with ModalDialogModel and uiKbd." }
+        ],
+        sections: [
+            {
+                id: "palette-model",
+                heading: "Mental Model: Subsequence Fuzzy Scoring & Modal Trap",
+                body: "`uiCommandPalette` pairs a live search input with `fuzzyScore(query, target)`. Rather than naive `substring` matching, `fuzzyScore` rewards consecutive character streaks and word-boundary hits so typing `sph` immediately ranks **Split Pane Horizontally** to the top.",
+                bullets: [
+                    "When the palette opens, push a modal focus trap (`FocusTreeManager.pushModalTrap`) so `Tab` cycles only inside the palette and `Escape` restores focus to the exact editor pane that triggered `Mod+K`.",
+                    "Display OS-normalized chords via `ShortcutRegistry.displayChord(\"Mod+D\")` (`Cmd+D` on macOS, `Ctrl+D` on Linux/Windows)."
+                ]
+            },
+            {
+                id: "palette-code",
+                heading: "Building a Fuzzy-Ranked Command Palette",
+                body: "Define `PaletteItem` actions with shortcut chords and Remix Icon names, then filter and rank them on every keystroke.",
+                codeTitle: "command_palette.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                studioPreset: "palette",
+                actionLabel: "Open in Studio",
+                code: `import UiNode from upkit.core.node
+import PaletteItem, fuzzyScore, uiColumn, uiHeading, uiTextInput, uiCommandPalette from upkit.widgets.widgets
+
+func buildLauncher(query: str) -> UiNode {
+    items = [
+        PaletteItem("split-h", "Split Pane Horizontally", "Mod+D", "ri-layout-column-line", "Workspace"),
+        PaletteItem("split-v", "Split Pane Vertically", "Mod+Shift+D", "ri-layout-row-line", "Workspace"),
+        PaletteItem("theme", "Toggle Light and Dark Theme", "Mod+Shift+L", "ri-contrast-2-line", "Theme")
+    ]
+    pane = uiColumn("palettePane", 12)
+    pane.addChild(uiHeading("pTitle", 2, "Quick Actions"))
+    pane.addChild(uiTextInput("palQ", query, "Type a command...", "pal:query"))
+    pane.addChild(uiCommandPalette("cmdPal", true, query, items, "pal:run"))
+    return pane
+}
+
+func main() {
+    _ = buildLauncher("split")
+    print("score(split):", fuzzyScore("split", "Split Pane Horizontally Workspace"))
+}`,
+                result: {
+                    kind: "preview",
+                    widget: "capture:palette",
+                    label: "Real Cross-OS Native Capture",
+                    meta: "macOS AppKit + Windows 11 Win32"
+                }
+            },
+            {
+                id: "palette-live",
+                heading: "Interactive Ctrl+K Palette Sandbox",
+                body: "Type a fuzzy query like `split`, `theme`, or `hc` below and click any action to test ranking.",
+                widget: "preview:palette"
+            },
+            {
+                id: "palette-pitfalls",
+                heading: "Palette UX Pitfalls",
+                callout: {
+                    tone: "warning",
+                    title: "Always reset highlighted index to 0 when the query changes",
+                    body: "If the user previously arrowed down to row 4 and then types a narrower filter returning 2 matches, clamping or resetting `selectedIndex = 0` ensures pressing `Enter` immediately executes the top ranked match."
+                }
+            }
+        ]
+    },
+    {
+        slug: "state-signals",
+        group: "Widgets & State",
+        title: "State Management & Signals",
+        subtitle: "Transactional StateStore batching and UiNode tree diffing",
+        description: "Coordinate reactive UI updates with beginBatch/commitBatch transactions and minimal leaf-level UiNode tree patches.",
+        related: [
+            { slug: "undo-redo", title: "Undo/Redo History", description: "Pair StateStore mutations with bounded HistoryStack snapshots." },
+            { slug: "theming-tokens", title: "Theming, Dark Mode & UpLight Tokens", description: "Subscribe views to ReactiveThemeManager mode switches." },
+            { slug: "headless-testing", title: "Headless Testing & Visual Snapshots", description: "Assert exact diff patch counts in HeadlessDriver tests." }
+        ],
+        sections: [
+            {
+                id: "state-model",
+                heading: "Mental Model: Coalesced Transactions + Structural Diffing",
+                body: "`StateStore` tracks key-to-subscriber mappings (`subscribe(key, viewId)`). When multiple fields change together (such as switching the active file, updating the window title, and clearing the dirty flag), `beginBatch()` queues all notifications until `commitBatch()` deduplicates subscriber IDs so each view updates **once**.",
+                steps: [
+                    { title: "Subscribe views to keys", text: "Register subscriber IDs per state key (`store.subscribe(\"title\", \"header\")`)." },
+                    { title: "Batch related mutations", text: "Wrap multi-key updates in `beginBatch()` and `commitBatch()` to avoid intermediate half-updated frames." },
+                    { title: "Diff UiNode trees selectively", text: "`uiDiffTrees(prevRoot, nextRoot)` emits minimal `UiPatch` operations so unchanged branches are skipped completely." }
+                ]
+            },
+            {
+                id: "state-code",
+                heading: "Batched StateStore & Minimal UiNode Diffing",
+                body: "Mutate two subscribed keys inside one batch transaction and diff two `UiNode` trees to observe that only the changed leaf produces a patch.",
+                codeTitle: "state_diff.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                code: `import StateStore from upkit.core.reactive
+import uiDiffTrees from upkit.core.node
+import uiColumn, uiHeading, uiBadge from upkit.widgets.widgets
+
+func main() {
+    store = StateStore()
+    store.subscribe("title", "header")
+    store.subscribe("dirty", "header")
+
+    store.beginBatch()
+    store.set("title", "Release Checklist")
+    store.setBool("dirty", true)
+    notified = store.commitBatch()
+
+    prev = uiColumn("root", 8)
+    prev.addChild(uiHeading("h1", 1, "Draft"))
+    prev.addChild(uiBadge("st", "Saved"))
+
+    next = uiColumn("root", 8)
+    next.addChild(uiHeading("h1", 1, "Draft"))
+    next.addChild(uiBadge("st", "Modified"))
+
+    patches = uiDiffTrees(prev, next)
+    print("Subscribers notified:", len(notified), "| minimal patches:", len(patches))
+}`
+            },
+            {
+                id: "state-live",
+                heading: "Interactive Batching Simulator",
+                body: "Compare unbatched mutations against `beginBatch() / commitBatch()` to see how coalescing halves render work.",
+                widget: "preview:state"
+            },
+            {
+                id: "state-pitfalls",
+                heading: "State Management Pitfalls",
+                callout: {
+                    tone: "warning",
+                    title: "Keep node IDs stable across renders",
+                    body: "`uiDiffTrees` matches nodes by `id`. Generating random or index-unstable IDs inside dynamic lists defeats leaf patching and forces full subtree replacement on every frame."
+                }
+            }
+        ]
+    },
+    {
+        slug: "undo-redo",
+        group: "Widgets & State",
+        title: "Undo/Redo History",
+        subtitle: "Bounded HistoryStack ring, redo truncation & edit coalescing",
+        description: "Implement reliable multi-step Undo and Redo with bounded memory usage, automatic branch truncation, and clean integration with StateStore.",
+        related: [
+            { slug: "state-signals", title: "State Management & Signals", description: "Apply undone snapshots cleanly through batched StateStore writes." },
+            { slug: "forms-validation", title: "Forms, Inputs & Validation", description: "Built-in Undo/Redo stacks inside TextInputModel." },
+            { slug: "shortcuts-a11y", title: "Keyboard Shortcuts & Accessibility", description: "Bind Mod+Z and Mod+Shift+Z across macOS, Windows, and Linux." }
+        ],
+        sections: [
+            {
+                id: "history-model",
+                heading: "Mental Model: Bounded Cursor Stack with Branch Truncation",
+                body: "`HistoryStack(maxDepth)` stores immutable string or serialized JSON snapshots behind a moving cursor. Calling `undo()` steps the cursor backward without destroying future states so `redo()` remains instant. As soon as a **new** `push(snapshot)` occurs after an `undo()`, all stale redo entries ahead of the cursor are truncated cleanly.",
+                bullets: [
+                    "Bounded capacity (`HistoryStack(100)`) evicts the oldest entry when full, guaranteeing constant upper-bound RAM in long-lived editor sessions.",
+                    "Duplicate consecutive snapshots can be skipped before pushing so idle clicks do not clutter undo steps."
+                ]
+            },
+            {
+                id: "history-code",
+                heading: "Multi-Step Undo, Redo & Branch Truncation",
+                body: "Push sequential document snapshots, step backward with `undo()`, verify `redo()`, and observe branch truncation when a new edit forks history.",
+                codeTitle: "history_stack.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                code: `import HistoryStack from upkit.core.reactive
+
+func main() {
+    history = HistoryStack(100)
+    history.push("v1: Initial draft")
+    history.push("v2: Added Flexbox layout")
+    history.push("v3: Added 88 themes")
+
+    step1 = history.undo()
+    step2 = history.redo()
+    _ = history.undo()
+    history.push("v2b: Branched revision")
+
+    print("Undo:", step1, "| Redo:", step2, "| Can redo after branch:", history.canRedo())
+}`
+            },
+            {
+                id: "history-live",
+                heading: "Interactive HistoryStack Sandbox",
+                body: "Push revisions, step backward with Undo, and push a new snapshot while rewound to watch the redo tail truncate cleanly.",
+                widget: "preview:history"
+            },
+            {
+                id: "history-pitfalls",
+                heading: "Coalescing & Memory Pitfalls",
+                callout: {
+                    tone: "tip",
+                    title: "Coalesce rapid typing bursts",
+                    body: "Instead of pushing a full document snapshot on every single keystroke, commit a snapshot on word boundaries, pauses (`> 400ms`), paste operations, or command executions."
+                }
+            }
+        ]
+    }
+]

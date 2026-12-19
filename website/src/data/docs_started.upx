@@ -1,0 +1,241 @@
+export const DOCS_STARTED = [
+    {
+        slug: "getting-started",
+        group: "Getting Started",
+        title: "Quick Start & Sample App",
+        subtitle: "Build, run, and ship your first native desktop app in pure up",
+        description: "Open a native GTK3, Win32, or AppKit desktop window with a split sidebar, monospace editor, window icon, and system tray in under 20 lines of pure up.",
+        related: [
+            { slug: "native-host", title: "Native Host & App Lifecycle", description: "How upkit binds OS windowing APIs lazily via import c." },
+            { slug: "windowing-hidpi", title: "Windowing & High-DPI Scaling", description: "Unified titlebars, Retina/DPI scaling, and resize caching." },
+            { slug: "flexbox-layout", title: "Flexbox Layout", description: "Build responsive sidebars and content panes with 2-pass layoutSolve." },
+            { slug: "packaging-distribution", title: "Packaging & Distribution", description: "Compile a ~80 KB stripped native binary for Linux, macOS, and Windows." }
+        ],
+        sections: [
+            {
+                id: "mental-model",
+                heading: "Mental Model: Direct OS Rendering Without a Browser",
+                body: "Unlike Electron or WebView wrappers, `upkit` compiles straight to native machine code and calls each operating system's native windowing and 2D graphics libraries directly through `up`'s `import c` FFI. There is no embedded Chromium, no IPC serialization hop, and no garbage-collector pause.",
+                steps: [
+                    { title: "Declare or compose your UI state", text: "Populate `NativeHost` desktop items or build a declarative `UiNode` + `LayoutNode` tree in pure `up`." },
+                    { title: "Solve geometry deterministically", text: "Pure-`up` Flexbox, Grid, and SplitView solvers compute exact pixel `Rect` coordinates before a single OS draw call runs." },
+                    { title: "Present via native graphics", text: "Platform adapters replay the flat monochrome `GuiScene` onto CoreGraphics/CoreText (macOS), GDI/DWM (Windows), or Cairo/Pango/GTK3 (Linux)." },
+                    { title: "Deterministic teardown", text: "When the window closes and `main()` exits lexical scope, all temporary buffers and native handles free cleanly with zero leaked bytes." }
+                ]
+            },
+            {
+                id: "first-window",
+                heading: "Your First Desktop App",
+                body: "Add `upkit` to your `upkg.toml` and launch a complete multi-file Notes desktop application. The snippet below attaches a custom window icon, registers an OS system tray handle, populates workspace documents, and opens a native window.",
+                codeTitle: "examples/notes_app.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                studioPreset: "notes",
+                actionLabel: "Open in Studio",
+                code: `import NativeHost from upkit.platform.native_host
+
+func main() {
+    host = NativeHost("native")
+    host.setWindowIcon("docs/assets/app_icon.png")
+    tray = host.trayCreate("upkit-notes", "docs/assets/app_icon.png", "upkit Notes")
+
+    host.desktopReset()
+    host.desktopAddItem("release-notes.md", "docs/   1.4 KB", "# upkit 0.4\\nNative desktop UI in pure up.\\n")
+    host.desktopAddItem("upkg.toml", "root/   112 B", "[dependencies]\\nupkit = \\"../upkit\\"\\n")
+
+    host.desktopRun("Notes - upkit", "~/workspace/upkit", "dark", 920, 560, 0, "Native   Tray Ready")
+    if tray > 0 { host.trayDestroy(tray) }
+}`,
+                result: {
+                    kind: "preview",
+                    widget: "capture:sample_app",
+                    label: "Real Cross-OS Native Capture",
+                    meta: "macOS AppKit + Windows 11 Win32"
+                }
+            },
+            {
+                id: "run-and-build",
+                heading: "Run Directly or Package a Single Binary",
+                body: "Use `up run` during active development for instant edit-run cycles, then compile an `-O3` stripped binary for distribution.",
+                codeTitle: "shell",
+                codeLang: "bash",
+                code: `# Install upkit into an existing project
+up pkg add https://github.com/KennethanCeyer/upkit.git
+
+# Run the sample Notes app directly
+up run examples/notes_app.up
+
+# Build a single self-contained native binary (~80 KB minimal / ~405 KB full)
+./scripts/build_single.sh examples/notes_app.up dist/notes-app -O3`
+            },
+            {
+                id: "pitfalls",
+                heading: "Common Pitfalls to Avoid",
+                callout: {
+                    tone: "warning",
+                    title: "Always destroy tray handles before process exit",
+                    body: "Call `host.trayDestroy(tray)` after `desktopRun` returns. On Windows, leaving a `Shell_NotifyIconW` handle unreleased can leave a ghost icon in the notification area until the user hovers over it."
+                },
+                bullets: [
+                    "Set `host.setWindowIcon(...)` **before** calling `host.desktopRun(...)` so the OS registers the icon on initial window creation.",
+                    "Avoid hardcoding OS-specific status text like `GTK3 Native`; inspect `host.nativePlatform()` to display `AppKit`, `Win32`, or `GTK3` accurately."
+                ]
+            }
+        ]
+    },
+    {
+        slug: "native-host",
+        group: "Getting Started",
+        title: "Native Host & App Lifecycle",
+        subtitle: "Lazy import c backends, event loops, and deterministic teardown",
+        description: "Understand how NativeHost binds GTK3, Win32, and AppKit dynamically via import c, manages the main event loop, and cleans up resources with zero leaks.",
+        related: [
+            { slug: "getting-started", title: "Quick Start & Sample App", description: "Launch your first native desktop window." },
+            { slug: "windowing-hidpi", title: "Windowing & High-DPI Scaling", description: "Scale factors, unified titlebars, and flicker-free resizes." },
+            { slug: "headless-testing", title: "Headless Testing & Visual Snapshots", description: "Verify UI trees in CI without a display server." }
+        ],
+        sections: [
+            {
+                id: "lazy-ffi-model",
+                heading: "Mental Model: Lazy Platform Binding",
+                body: "`NativeHost` never links unused platform toolkits into your binary at compile time. Instead, each OS adapter resolves dynamic symbols (`libgtk-3.so.0`, `user32.dll`, `AppKit.framework`) lazily on first invocation. A headless CLI or test run importing `upkit` never opens a display connection.",
+                table: {
+                    headers: ["Platform", "Windowing & Drawing Stack", "Dynamic Libraries Loaded"],
+                    rows: [
+                        ["Linux", "X11 / GTK3 HeaderBar, Cairo 2D, Pango text, GtkIM", "libX11.so.6, libgtk-3.so.0, libcairo.so.2, libpango-1.0.so.0"],
+                        ["Windows", "Win32 HWND, DWM dark frame, GDI / GDI+, IMM32, ConPTY", "user32.dll, gdi32.dll, dwmapi.dll, imm32.dll, shell32.dll"],
+                        ["macOS", "AppKit NSWindow, CALayer, CoreGraphics, CoreText, NSTextInput", "AppKit.framework, CoreGraphics.framework, CoreText.framework"]
+                    ]
+                }
+            },
+            {
+                id: "lifecycle-phases",
+                heading: "Application Lifecycle & Capture API",
+                body: "Every `NativeHost` desktop run follows four deterministic stages: initialize OS runtime, create and configure the window, pump input/paint frames on dirty state only, and release native fonts/bitmaps/handles before returning an exit code.",
+                steps: [
+                    { title: "Detect runtime platform", text: "Query `host.nativePlatform()` (`linux`, `macos`, `windows`) and `host.windowAvailable()` before opening GUI windows in mixed CLI/GUI binaries." },
+                    { title: "Configure workspace state", text: "Reset and populate items, theme mode, icon path, and initial active selection before entering the blocking run loop." },
+                    { title: "Dirty-driven rendering", text: "Native adapters repaint only when input, resize, DPI change, or PTY output marks the window dirty, keeping idle CPU near 0%." },
+                    { title: "Automated PNG capture", text: "Use `host.desktopCapture(...)` in visual regression pipelines to open, render a deterministic state, write a PNG, and close cleanly." }
+                ],
+                codeTitle: "lifecycle_capture.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                code: `import NativeHost from upkit.platform.native_host
+
+func main() {
+    host = NativeHost("native")
+    print("Platform:", host.nativePlatform(), "ABI:", host.abiVersion())
+
+    host.desktopReset()
+    host.desktopAddItem("release-notes.md", "docs/   1.4 KB", "# Notes\\n")
+    host.desktopAddItem("architecture.md", "docs/   2.8 KB", "# Architecture\\n")
+    host.desktopAddItem("upkg.toml", "root/   112 B", "[package]\\nname = \\"notes\\"\\n")
+    host.desktopAddItem("tray-config.up", "src/    0.9 KB", "# Tray setup\\n")
+
+    rc = host.desktopCapture(
+        "Notes - upkit",
+        "~/workspace/upkit",
+        "dark",
+        920,
+        560,
+        3,
+        "Native   Tray Ready",
+        "dist/capture_dark.png"
+    )
+    print("Captured exit code:", rc)
+}`,
+                result: {
+                    kind: "preview",
+                    widget: "capture:sample_selected",
+                    label: "Real Cross-OS Native Capture (activeIdx = 3)",
+                    meta: "macOS AppKit + Windows 11 Win32"
+                }
+            },
+            {
+                id: "host-pitfalls",
+                heading: "OS Differences & Lifecycle Pitfalls",
+                callout: {
+                    tone: "warning",
+                    title: "Never call GUI loops on background worker threads",
+                    body: "AppKit (`NSApplication`), Win32 (`HWND` message pump), and GTK3 (`gtk_main`) require all window creation and event pumping on the main thread. Run background I/O or PTY reads asynchronously and signal the main loop to repaint."
+                },
+                bullets: [
+                    "On headless Linux CI servers without `DISPLAY` or `WAYLAND_DISPLAY`, `host.windowAvailable()` returns `false`. Wrap capture runs in `xvfb-run` or test via `HeadlessDriver`.",
+                    "When linking minimal benchmark or single-purpose tools, import `NativeDesktopManager` directly instead of full `NativeHost` to omit unused PTY and JS runtime symbols."
+                ]
+            }
+        ]
+    },
+    {
+        slug: "windowing-hidpi",
+        group: "Getting Started",
+        title: "Windowing & High-DPI Scaling",
+        subtitle: "Unified CSD chrome, per-monitor DPI scaling, and zero-flicker resizes",
+        description: "Configure unified titlebars across macOS, Windows, and Linux, scale surfaces crisply on Retina/4K displays, and eliminate resize flicker with LayoutCache.",
+        related: [
+            { slug: "native-host", title: "Native Host & App Lifecycle", description: "How platform adapters manage the window loop." },
+            { slug: "icons-vector", title: "Icons & Vector Graphics", description: "Titlebar emblems and resolution-independent Remix Icons." },
+            { slug: "flexbox-layout", title: "Flexbox Layout", description: "Responsive container math as window bounds change." }
+        ],
+        sections: [
+            {
+                id: "dpi-mental-model",
+                heading: "Mental Model: Logical Points vs Backing Pixels",
+                body: "All `upkit` layout math (`Rect`, `LayoutNode`, `SplitNode`) operates in **logical points** (`920 x 560`). When presenting to the screen, each OS adapter multiplies logical coordinates by its live backing scale factor so borders stay razor-sharp 1px hairlines and text rasterizes at native Retina / 150% / 200% resolution.",
+                table: {
+                    headers: ["Platform", "Scale Query API", "Titlebar & Chrome Strategy"],
+                    rows: [
+                        ["macOS (AppKit)", "NSWindow.backingScaleFactor (1.0x - 3.0x)", "FullSizeContentView + transparent titlebar; left 76pt reserved for native traffic lights"],
+                        ["Windows (Win32)", "SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2) + GetDpiForWindow()", "DWMWA_USE_IMMERSIVE_DARK_MODE (attr 20) syncs caption chrome with Light/Dark theme"],
+                        ["Linux (GTK3 / X11)", "gdk_window_get_scale_factor / Xft.dpi", "Client-Side Decorated GtkHeaderBar or double-buffered X11 Pixmap surface"]
+                    ]
+                }
+            },
+            {
+                id: "layout-caching",
+                heading: "Zero-Flicker Resizing with LayoutCache",
+                body: "During live window drags, OS compositors emit dozens of resize events per second. `LayoutCache` caches computed Split and Flex trees keyed by viewport bounds and exposes `invalidateRect()` / `consumeDirty()` so unchanged subtrees skip redundant layout passes.",
+                codeTitle: "resize_cache.up",
+                codeLang: "up",
+                showLineNumbers: true,
+                runnable: true,
+                code: `import Rect, SplitAxis, SplitNode, splitMakeBranch, LayoutCache from upkit.core.layout
+
+func main() {
+    cache = LayoutCache()
+    root = splitMakeBranch("root", SplitAxis.Horizontal, 0.28, SplitNode("side", "sidebar"), SplitNode("ed", "editor"))
+
+    # First frame computes and caches the split geometry
+    vp = Rect(0.0, 0.0, 1280.0, 800.0)
+    boxes1 = cache.getSplit(root, vp, 4.0, 1)
+
+    # Identical resize notification hits cache with zero recomputation
+    boxes2 = cache.getSplit(root, vp, 4.0, 1)
+    cache.invalidateRect(Rect(280.0, 0.0, 1000.0, 800.0))
+    dirty = cache.consumeDirty()
+    print("Panes:", len(boxes1), len(boxes2), "| hits:", cache.hits, "| dirty width:", dirty.width)
+}`,
+                result: {
+                    kind: "preview",
+                    widget: "capture:icon_header",
+                    label: "Real Cross-OS Titlebar & HiDPI Chrome",
+                    meta: "macOS Retina 2x vs Windows 11 DWM"
+                }
+            },
+            {
+                id: "dpi-pitfalls",
+                heading: "Resize & Multi-Monitor Pitfalls",
+                callout: {
+                    tone: "warning",
+                    title: "Guard against 0x0 minimized windows on Win32",
+                    body: "Minimizing a Win32 window dispatches `WM_SIZE` with `width = 0, height = 0` (`IsIconic(hwnd) != 0`). Always ignore minimized size notifications before rebuilding backing bitmaps or sending `SIGWINCH` to PTY children."
+                },
+                bullets: [
+                    "On Windows, handle `WM_DPICHANGED` by updating the font scale once before triggering a single `InvalidateRect` to prevent double-paint flicker when dragging between a 1080p and 4K monitor.",
+                    "On macOS, re-read `backingScaleFactor` when the window moves between a built-in Retina display (`2.0`) and an external non-Retina monitor (`1.0`)."
+                ]
+            }
+        ]
+    }
+]

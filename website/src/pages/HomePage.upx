@@ -233,12 +233,12 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
                         <h3 className="feature-title">Sample App and Host</h3>
                         <p className="feature-text">Build, run, and package a desktop app with window and tray icons.</p>
                     </a>
-                    <a href="/docs/widgets-and-forms" className="feature-item" onClick={(e) => go(e, "/docs/widgets-and-forms")}>
+                    <a href="/docs/core-widgets" className="feature-item" onClick={(e) => go(e, "/docs/core-widgets")}>
                         <i className="ri-layout-grid-line feature-icon" aria-hidden="true" />
                         <h3 className="feature-title">Widgets, Forms & Palette</h3>
                         <p className="feature-text">Validated forms, Remix Icons, Flexbox/Grid splits, and fuzzy Ctrl+K quick actions.</p>
                     </a>
-                    <a href="/docs/themes" className="feature-item" onClick={(e) => go(e, "/docs/themes")}>
+                    <a href="/docs/theming-tokens" className="feature-item" onClick={(e) => go(e, "/docs/theming-tokens")}>
                         <i className="ri-palette-line feature-icon" aria-hidden="true" />
                         <h3 className="feature-title">88 Themes & Inline Media</h3>
                         <p className="feature-text">ThemeRegistry palettes, .colortheme import, image lightbox, and audio controls.</p>
