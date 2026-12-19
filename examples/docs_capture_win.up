@@ -218,7 +218,7 @@ func main() {
     isDark = mode != "light"
     scene = docsBuildScene(sceneName, w, h, isDark, false)
     runner = WinDocsRunner(scene, autoCloseMs)
-    c.setGlobal(7, c.toHandle(runner))
+    c.setGlobal(7, c.handleOf(runner))
 
     hInst = wGetModuleHandleW(c.null())
     clsName = c.utf16("UpkitDocsCaptureWnd")
