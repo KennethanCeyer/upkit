@@ -13,10 +13,16 @@ jobs:
 
       - name: Install standalone up v0.4.2
         shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $env:UP_VERSION = "${{ env.UP_VERSION }}"
-          irm https://raw.githubusercontent.com/KennethanCeyer/up/main/scripts/install.ps1 | iex
-          "$HOME\.local\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $ErrorActionPreference = "Stop"
+          $Script = Join-Path $env:RUNNER_TEMP "install-up.ps1"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/v$($env:UP_VERSION)/install.ps1" -OutFile $Script -UseBasicParsing
+          pwsh -NoProfile -File $Script
+          $UpBinDir = Join-Path $env:LOCALAPPDATA "up\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $UpBinDir
+          & (Join-Path $UpBinDir "up.exe") version --verbose
 
       - name: Install Pillow for WebP conversion
         shell: pwsh
@@ -25,7 +31,7 @@ jobs:
       - name: Run real Win32 + DWM HWND captures
         shell: pwsh
         run: |
-          up --version
+          & up.exe version
           powershell -ExecutionPolicy Bypass -File scripts\capture_docs_win.ps1
 
       - name: Verify non-blank captures
