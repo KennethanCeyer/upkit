@@ -17,7 +17,7 @@ up build -O2 --no-cache -o $ExePath examples/docs_capture_win.up
 if ($LASTEXITCODE -ne 0) { throw "up build failed" }
 
 Add-Type -AssemblyName System.Drawing
-Add-Type @"
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 using System.Drawing;
