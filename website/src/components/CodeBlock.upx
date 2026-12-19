@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { highlightLine, highlightCode } from 'wrapup'
 import { runUpkitSnippet } from '../lib/upkitRunner.upx'
+import { trackCodeRun } from '../lib/analytics.upx'
 
 export { highlightLine, highlightCode }
 
-export func CodeBlock({ code, title, lang, runnable, output, onRun, onExecute, actionLabel, onAction, showLineNumbers, highlightLines }) {
+export func CodeBlock({ code, title, lang, runnable, output, onRun, onExecute, actionLabel, onAction, showLineNumbers, highlightLines, gaSurface, gaPreset, gaModified }) {
     const [copied, setCopied] = useState(false)
     const [running, setRunning] = useState(false)
     const [runResult, setRunResult] = useState(null)
     const runSeqRef = useRef(0)
+
+    const surface = gaSurface || "code_block"
+    const preset = gaPreset || title || lang || "snippet"
+    const modified = Boolean(gaModified)
 
     useEffect(() => {
         runSeqRef.current = runSeqRef.current + 1
@@ -29,6 +34,7 @@ export func CodeBlock({ code, title, lang, runnable, output, onRun, onExecute, a
         const seq = runSeqRef.current + 1
         runSeqRef.current = seq
         setRunning(true)
+        const t0 = typeof performance !== "undefined" ? performance.now() : Date.now()
         let res = null
         try {
             if onExecute {
@@ -36,18 +42,43 @@ export func CodeBlock({ code, title, lang, runnable, output, onRun, onExecute, a
             } else {
                 res = await runUpkitSnippet(code, output)
             }
+            if !res || typeof res !== "object" {
+                const elapsedFallback = Math.max(0, Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0))
+                res = {
+                    ok: false,
+                    output: "",
+                    error: "Execution returned no result",
+                    engine: "up 0.4.2",
+                    elapsedMs: elapsedFallback
+                }
+            }
         } catch (err) {
+            const elapsedErr = Math.max(0, Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0))
             res = {
                 ok: false,
                 output: "",
                 error: err && err.message ? err.message : String(err),
                 engine: "up 0.4.2",
-                elapsedMs: 0
+                elapsedMs: elapsedErr
             }
         }
         if runSeqRef.current !== seq { return }
         setRunResult(res)
         setRunning(false)
+        trackCodeRun({
+            site: "upkit",
+            surface: surface,
+            preset: preset,
+            modified: modified,
+            code: code,
+            ok: Boolean(res.ok),
+            engine: res.engine,
+            elapsedMs: res.elapsedMs,
+            error: res.error,
+            errorLine: res.errorLine,
+            blockedCapability: res.blockedCapability,
+            fallbackReason: res.fallbackReason
+        })
     }
 
     const hasVerifiedOutput = typeof output === "string" && output.length > 0
@@ -61,7 +92,7 @@ export func CodeBlock({ code, title, lang, runnable, output, onRun, onExecute, a
                 <span>{title || lang || "up"}</span>
             </span>
             <div className="code-actions">
-                {runnable && <button type="button" className="code-action-btn code-run-btn" onClick={handleRun} disabled={running} aria-label={running ? "Running code snippet" : "Run code snippet"} data-ga-event="code_run" data-ga-site="upkit" data-ga-surface="code_block">
+                {runnable && <button type="button" className="code-action-btn code-run-btn" onClick={handleRun} disabled={running} aria-label={running ? "Running code snippet" : "Run code snippet"} data-ga-event="code_run" data-ga-site="upkit" data-ga-surface={surface}>
                     <i className={running ? "ri-loader-4-line" : "ri-play-fill"} aria-hidden="true" />
                     <span>{running ? "Running..." : "Run"}</span>
                 </button>}
@@ -107,7 +138,7 @@ export func CodeBlock({ code, title, lang, runnable, output, onRun, onExecute, a
                     <span className="code-output-time tnum">verified with up 0.4.2</span>
                 </div>
                 {runnable && <div className="code-actions">
-                    <button type="button" className="code-action-btn" onClick={handleRun} disabled={running} aria-label="Run code snippet" data-ga-event="code_run" data-ga-site="upkit" data-ga-surface="code_block">
+                    <button type="button" className="code-action-btn" onClick={handleRun} disabled={running} aria-label="Run code snippet" data-ga-event="code_run" data-ga-site="upkit" data-ga-surface={surface}>
                         <i className="ri-play-line" aria-hidden="true" />
                         <span>Run</span>
                     </button>

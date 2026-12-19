@@ -582,6 +582,9 @@ export func PlaygroundPage({ initialPreset, appTheme }) {
                         code={liveCode}
                         runnable={true}
                         output={liveOutput}
+                        gaSurface="playground"
+                        gaPreset={preset}
+                        gaModified={notes !== INITIAL_NOTES || sidebarWidth !== 220 || density !== 12 || !showTray || !showStatus || paletteQuery !== "split"}
                     />
                 </div>
             </div>

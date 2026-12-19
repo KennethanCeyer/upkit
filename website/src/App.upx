@@ -8,6 +8,7 @@ import { BenchmarksPage } from './pages/BenchmarksPage.upx'
 import { PlaygroundPage } from './pages/PlaygroundPage.upx'
 import { InstallPage } from './pages/InstallPage.upx'
 import { DOC_CHAPTERS, findDocChapter } from './data/docs.upx'
+import { trackPageView } from './lib/analytics.upx'
 
 func normalizePath(p) {
     if !p || p === "" { return "/" }
@@ -97,6 +98,7 @@ export func App({ initialPath }) {
         const meta = getRouteMeta(route)
         document.title = meta.title
         setLiveStatus("Page loaded: " + meta.title)
+        trackPageView(route, meta)
     }, [route])
 
     const toggleTheme = () => {

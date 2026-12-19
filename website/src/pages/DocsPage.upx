@@ -319,6 +319,8 @@ export func DocsPage({ slug, navigate, openStudioPreset, theme }) {
                         onRun={(sec.studioPreset || sec.actionLabel) && openStudioPreset ? () => openStudioPreset(sec.studioPreset || "notes") : undefined}
                         showLineNumbers={Boolean(sec.showLineNumbers)}
                         highlightLines={sec.highlightLines}
+                        gaSurface="code_block"
+                        gaPreset={chapter.slug + "/" + (sec.codeTitle || sec.id)}
                     />}
 
                     {sec.result && sec.result.kind === "preview" && sec.result.widget && <div className="docs-result" role="region" aria-label={sec.result.label || "Preview"}>

@@ -843,6 +843,9 @@ export func HeroAppDemo({ appTheme, openStudioPreset }) {
                         output={"App: " + projectName + " | theme: " + winTheme + " | items: " + notes.length}
                         actionLabel={openStudioPreset ? "Studio" : undefined}
                         onRun={openStudioPreset ? () => openStudioPreset("notes") : undefined}
+                        gaSurface="hero"
+                        gaPreset="hero_demo"
+                        gaModified={notes !== INITIAL_NOTES || projectName !== "upkit-notes" || sidebarWidth !== 172}
                     />
                 </div>}
 
