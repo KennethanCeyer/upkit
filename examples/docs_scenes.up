@@ -1,0 +1,879 @@
+# upkit/examples/docs_scenes.up - Platform-independent GuiScene builders for real Cross-OS Docs Captures
+# Executes live upkit layout solvers, widget models, theme registry, and A11y/focus APIs.
+
+import Rect, SplitAxis, SplitNode, splitMakeBranch, layoutComputeGrid, layoutComputeSplit, layoutHitTest from src.core.layout
+import LayoutKind, FlexWrap, LayoutJustify, LayoutAlign, insetsAll, LayoutStyle, LayoutNode, layoutSolve, VirtualList from src.layout.engine
+import ShortcutRegistry from src.core.events
+import PaletteItem, fuzzyScore, validateRequired, validateRange from src.widgets.widgets
+import TextInputModel from src.widgets.text_input
+import FocusNode, FocusTreeManager, a11yMapPlatformRole from src.widgets.a11y
+import ThemeRegistry from src.theme.tokens
+import GuiScene, SC_FONT_MONO, SC_FONT_MONO_BOLD, SC_FONT_UI, SC_FONT_UI_BOLD, SC_FONT_SMALL from src.native.shared_paint
+
+class DocsPalette {
+    bgCanvas: int
+    bgHeader: int
+    bgPanel: int
+    bgElevated: int
+    bgActive: int
+    bgPrimary: int
+    fgPrimaryBtn: int
+    fgPrimary: int
+    fgSecondary: int
+    fgMuted: int
+    fgCode: int
+    border: int
+    borderStrong: int
+    accent: int
+
+    func init(isDark: bool) {
+        if isDark {
+            this.bgCanvas = 0x0E0E10
+            this.bgHeader = 0x151518
+            this.bgPanel = 0x131316
+            this.bgElevated = 0x1D1D22
+            this.bgActive = 0x26262D
+            this.bgPrimary = 0xF4F4F5
+            this.fgPrimaryBtn = 0x09090B
+            this.fgPrimary = 0xF4F4F5
+            this.fgSecondary = 0xA1A1AA
+            this.fgMuted = 0x71717A
+            this.fgCode = 0xD4D4D8
+            this.border = 0x27272A
+            this.borderStrong = 0x3F3F46
+            this.accent = 0xFFFFFF
+        } else {
+            this.bgCanvas = 0xFFFFFF
+            this.bgHeader = 0xF6F6F7
+            this.bgPanel = 0xFAFAFB
+            this.bgElevated = 0xFFFFFF
+            this.bgActive = 0xEAEAEF
+            this.bgPrimary = 0x111113
+            this.fgPrimaryBtn = 0xFFFFFF
+            this.fgPrimary = 0x111113
+            this.fgSecondary = 0x52525B
+            this.fgMuted = 0x71717A
+            this.fgCode = 0x27272A
+            this.border = 0xE4E4E7
+            this.borderStrong = 0xD4D4D8
+            this.accent = 0x09090B
+        }
+    }
+}
+
+func docsHexParse(s: str, fallback: int) -> int {
+    t = s.trim()
+    if t.startsWith("#") { t = t.slice(1, len(t)) }
+    if len(t) != 6 { return fallback }
+    val = 0
+    for i in range(6) {
+        b = t.byteAt(i)
+        d = 0
+        if b >= 48 && b <= 57 { d = b - 48 }
+        else if b >= 65 && b <= 70 { d = b - 55 }
+        else if b >= 97 && b <= 102 { d = b - 87 }
+        else { return fallback }
+        val = (val << 4) | d
+    }
+    return val
+}
+
+func docsPaintHeader(sc: GuiScene, p: DocsPalette, title: str, subtitle: str, badge: str) -> nil {
+    w = sc.width
+    sc.fillRect(0, 0, w, sc.height, p.bgCanvas)
+    sc.fillRect(0, 0, w, 46, p.bgHeader)
+    sc.line(0, 45, w, 45, p.border, 1.0)
+    leftX = 16
+    if sc.isMac { leftX = 82 }
+    sc.drawText(leftX, 7, 460, 18, p.fgPrimary, SC_FONT_UI_BOLD, title)
+    sc.drawText(leftX, 25, 520, 14, p.fgMuted, SC_FONT_SMALL, subtitle)
+    bw = len(badge) * 7 + 22
+    if bw < 76 { bw = 76 }
+    bx = w - bw - 14
+    sc.fillRound(bx, 11, bw, 24, 5.0, p.bgElevated)
+    sc.strokeRound(bx, 11, bw, 24, 5.0, p.borderStrong, 1.0)
+    sc.drawText(bx + 10, 16, bw - 16, 14, p.fgSecondary, SC_FONT_SMALL, badge)
+}
+
+func docsPaintStatusBar(sc: GuiScene, p: DocsPalette, leftText: str, rightText: str) -> nil {
+    y = sc.height - 28
+    sc.fillRect(0, y, sc.width, 28, p.bgHeader)
+    sc.line(0, y, sc.width, y, p.border, 1.0)
+    sc.drawText(14, y + 7, 480, 14, p.fgSecondary, SC_FONT_SMALL, leftText)
+    rw = len(rightText) * 7 + 12
+    sc.drawText(sc.width - rw - 10, y + 7, rw, 14, p.fgSecondary, SC_FONT_SMALL, rightText)
+}
+
+func docsSceneSampleApp(w: int, h: int, isDark: bool, isMac: bool, activeIdx: int) -> GuiScene {
+    sc = GuiScene(w, h, isDark, isMac)
+    p = DocsPalette(isDark)
+    osLabel = "Win32 Native"
+    if isMac { osLabel = "AppKit Native" }
+    badge = "Mono Dark"
+    if !isDark { badge = "Mono Light" }
+    docsPaintHeader(sc, p, "Notes - upkit", "~/workspace/upkit", badge)
+
+    sideW = 248
+    bodyH = h - 46 - 28
+    sc.fillRect(0, 46, sideW, bodyH, p.bgPanel)
+    sc.line(sideW - 1, 46, sideW - 1, h - 28, p.border, 1.0)
+    sc.drawText(14, 60, 180, 14, p.fgMuted, SC_FONT_SMALL, "WORKSPACE FILES")
+
+    sc.fillRound(12, 82, sideW - 24, 30, 6.0, p.bgElevated)
+    sc.strokeRound(12, 82, sideW - 24, 30, 6.0, p.borderStrong, 1.0)
+    sc.icon(26, 97, 13, p.fgMuted, "search")
+    sc.drawText(38, 90, 180, 16, p.fgMuted, SC_FONT_SMALL, "Filter files (Ctrl+P)...")
+
+    titles = ["release-notes.md", "architecture.md", "upkg.toml", "tray-config.up"]
+    metas = ["docs/   1.4 KB", "docs/   2.8 KB", "root/   112 B", "src/    0.9 KB"]
+    bodies = [
+        "# upkit 0.4\nNative desktop UI in pure up.\n\n- GTK3, Win32 DWM, AppKit backends\n- 2-pass Flexbox & CSS Grid engine\n- 88 flat monochrome & IDE themes\n- 0-byte leak strict teardown",
+        "# Architecture\nSingle-source layout and scene graph.\n\nGuiScene -> CoreGraphics / GDI / Cairo\nStateStore -> beginBatch / commitBatch\nFocusTreeManager -> Tab & Modal traps",
+        "[package]\nname = \"upkit-notes\"\nversion = \"0.4.2\"\n\n[toolchain]\nup = \"0.4.2\"\n\n[dependencies]\nupkit = \"../upkit\"",
+        "import NativeHost from upkit.platform.native_host\n\nfunc attachTray(host: NativeHost) -> int {\n    host.setWindowIcon(\"docs/assets/app_icon.png\")\n    tray = host.trayCreate(\"notes\", \"icon.png\", \"Synced\")\n    host.traySetTooltip(tray, \"upkit Notes | Ready\")\n    return tray\n}"
+    ]
+    sel = activeIdx
+    if sel < 0 || sel >= len(titles) { sel = 0 }
+
+    for i in range(len(titles)) {
+        ry = 124 + i * 54
+        if i == sel {
+            sc.fillRound(10, ry, sideW - 20, 48, 6.0, p.bgActive)
+            sc.strokeRound(10, ry, sideW - 20, 48, 6.0, p.borderStrong, 1.0)
+        }
+        tc = p.fgSecondary
+        if i == sel { tc = p.fgPrimary }
+        sc.drawText(22, ry + 9, 200, 16, tc, SC_FONT_UI_BOLD, titles[i])
+        sc.drawText(22, ry + 27, 200, 14, p.fgMuted, SC_FONT_SMALL, metas[i])
+    }
+
+    edX = sideW
+    edW = w - sideW
+    sc.fillRect(edX, 46, edW, 42, p.bgPanel)
+    sc.line(edX, 87, w, 87, p.border, 1.0)
+    sc.drawText(edX + 18, 60, 240, 16, p.fgPrimary, SC_FONT_UI_BOLD, titles[sel])
+
+    sc.fillRound(w - 144, 54, 66, 26, 6.0, p.bgElevated)
+    sc.strokeRound(w - 144, 54, 66, 26, 6.0, p.borderStrong, 1.0)
+    sc.drawText(w - 131, 60, 46, 14, p.fgPrimary, SC_FONT_SMALL, "Format")
+
+    sc.fillRound(w - 70, 54, 56, 26, 6.0, p.bgPrimary)
+    sc.drawText(w - 56, 60, 36, 14, p.fgPrimaryBtn, SC_FONT_SMALL, "Save")
+
+    lines = bodies[sel].split("\n")
+    for li in range(len(lines)) {
+        ly = 106 + li * 22
+        if ly > h - 46 { break }
+        ln = lines[li]
+        sc.drawText(edX + 18, ly, 24, 16, p.fgMuted, SC_FONT_SMALL, str(li + 1))
+        fc = p.fgCode
+        fk = SC_FONT_MONO
+        if ln.startsWith("#") {
+            fc = p.accent
+            fk = SC_FONT_MONO_BOLD
+        } else if ln.startsWith("import ") || ln.startsWith("func ") || ln.startsWith("[") {
+            fc = p.fgPrimary
+        }
+        sc.drawText(edX + 46, ly, edW - 60, 18, fc, fk, ln)
+    }
+    sc.line(edX + 43, 105, edX + 43, 122, p.fgPrimary, 1.0)
+    docsPaintStatusBar(sc, p, titles[sel] + "   UTF-8   LF", osLabel + "   Tray Ready")
+    return sc
+}
+
+func docsSceneFlexbox(w: int, h: int, isDark: bool, isMac: bool) -> GuiScene {
+    sc = GuiScene(w, h, isDark, isMac)
+    p = DocsPalette(isDark)
+    badge = "2-Pass Flex"
+    docsPaintHeader(sc, p, "Flexbox Layout Engine - upkit", "layoutSolve(Row/Column/Wrap)   flexGrow / flexShrink / minSize / gap", badge)
+
+    root = LayoutNode("root", LayoutKind.Column)
+    root.style.gap = 12.0
+    root.style.padding = insetsAll(16.0)
+
+    topRow = LayoutNode("top-row", LayoutKind.Row)
+    topRow.style.height = 54.0
+    topRow.style.gap = 10.0
+    topRow.style.alignItems = LayoutAlign.Stretch
+
+    bLogo = LayoutNode("brand", LayoutKind.Leaf)
+    bLogo.style.width = 160.0
+    bSearch = LayoutNode("search", LayoutKind.Leaf)
+    bSearch.style.flexGrow = 1.0
+    bSearch.style.minW = 220.0
+    bAct = LayoutNode("actions", LayoutKind.Leaf)
+    bAct.style.width = 180.0
+    _ = topRow.add(bLogo)
+    _ = topRow.add(bSearch)
+    _ = topRow.add(bAct)
+
+    midRow = LayoutNode("mid-row", LayoutKind.Row)
+    midRow.style.flexGrow = 1.0
+    midRow.style.gap = 12.0
+
+    rail = LayoutNode("sidebar", LayoutKind.Leaf)
+    rail.style.width = 210.0
+    rail.style.minW = 180.0
+
+    mainCol = LayoutNode("main-col", LayoutKind.Column)
+    mainCol.style.flexGrow = 1.0
+    mainCol.style.gap = 12.0
+
+    hero = LayoutNode("content", LayoutKind.Leaf)
+    hero.style.flexGrow = 1.0
+
+    chips = LayoutNode("chip-wrap", LayoutKind.Row)
+    chips.style.height = 86.0
+    chips.style.wrap = FlexWrap.Wrap
+    chips.style.gap = 8.0
+    chips.style.padding = insetsAll(10.0)
+    chipNames = ["flexGrow:1", "flexShrink:1", "minW:180", "gap:12", "wrap:Wrap", "align:Stretch", "justify:Start"]
+    for i in range(len(chipNames)) {
+        ch = LayoutNode("chip-" + str(i), LayoutKind.Leaf)
+        ch.style.width = 112.0
+        ch.style.height = 28.0
+        _ = chips.add(ch)
+    }
+
+    _ = mainCol.add(hero)
+    _ = mainCol.add(chips)
+    _ = midRow.add(rail)
+    _ = midRow.add(mainCol)
+    _ = root.add(topRow)
+    _ = root.add(midRow)
+
+    rects = layoutSolve(root, Rect(0.0, 46.0, float(w), float(h - 74)))
+
+    boxIds = ["brand", "search", "actions", "sidebar", "content", "chip-wrap"]
+    boxTitles = [
+        "Brand  (w:160, grow:0)",
+        "Search Bar  (flexGrow:1.0)",
+        "Actions  (w:180, grow:0)",
+        "Sidebar Rail\nwidth: 210px\nminWidth: 180px\nflexGrow: 0.0",
+        "Primary Content Surface\nflexGrow: 1.0   crossAxis: Stretch",
+        "Wrapped Row Container  (FlexWrap.Wrap, gap: 8px)"
+    ]
+    for i in range(len(boxIds)) {
+        r = rects[boxIds[i]]
+        rx = int(r.x)
+        ry = int(r.y)
+        rw = int(r.width)
+        rh = int(r.height)
+        fill = p.bgPanel
+        if boxIds[i] == "search" || boxIds[i] == "content" { fill = p.bgElevated }
+        sc.fillRound(rx, ry, rw, rh, 6.0, fill)
+        sc.strokeRound(rx, ry, rw, rh, 6.0, p.borderStrong, 1.0)
+        lines = boxTitles[i].split("\n")
+        for li in range(len(lines)) {
+            fk = SC_FONT_UI_BOLD
+            fc = p.fgPrimary
+            if li > 0 { fk = SC_FONT_MONO; fc = p.fgSecondary }
+            sc.drawText(rx + 12, ry + 10 + li * 18, rw - 24, 16, fc, fk, lines[li])
+        }
+        dim = str(rw) + "x" + str(rh) + " @(" + str(rx) + "," + str(ry) + ")"
+        sc.drawText(rx + 12, ry + rh - 20, rw - 24, 14, p.fgMuted, SC_FONT_SMALL, dim)
+    }
+
+    for i in range(len(chipNames)) {
+        r = rects["chip-" + str(i)]
+        rx = int(r.x)
+        ry = int(r.y) + 18
+        rw = int(r.width)
+        rh = int(r.height)
+        if ry + rh < h - 38 {
+            sc.fillRound(rx, ry, rw, rh, 5.0, p.bgActive)
+            sc.strokeRound(rx, ry, rw, rh, 5.0, p.borderStrong, 1.0)
+            sc.drawText(rx + 10, ry + 7, rw - 16, 14, p.fgPrimary, SC_FONT_SMALL, chipNames[i])
+        }
+    }
+
+    docsPaintStatusBar(sc, p, "layoutSolve()   nodes=" + str(len(rects)) + "   2-pass deterministic", "Flexbox Engine   0 B leak")
+    return sc
+}
+
+func docsSceneGrid(w: int, h: int, isDark: bool, isMac: bool) -> GuiScene {
+    sc = GuiScene(w, h, isDark, isMac)
+    p = DocsPalette(isDark)
+    docsPaintHeader(sc, p, "CSS Grid Layout - upkit", "layoutComputeGrid(cols: 3, rowHeight: 192, colGap: 14, rowGap: 14)", "3-Col Grid")
+
+    ids = ["c0", "c1", "c2", "c3", "c4", "c5"]
+    titles = ["Cold Start", "60-Frame Draw", "Peak Tree RSS", "Stripped Binary", "Theme Palettes", "Test Coverage"]
+    vals = ["29.8 ms", "43.5 ms", "7.2 MB", "0.08 MB", "88", "95.2%"]
+    subs = ["#1 vs 7 frameworks", "X11 + Cairo / AppKit", "0 B leak teardown", "-O3 LTO stripped", "Light & Dark AAA", "55 suites passing"]
+
+    bounds = Rect(20.0, 66.0, float(w - 40), float(h - 110))
+    rowH = float((h - 128) / 2)
+    boxes = layoutComputeGrid(bounds, 3, rowH, 14.0, 14.0, ids)
+
+    for i in range(len(boxes)) {
+        b = boxes[i]
+        rx = int(b.rect.x)
+        ry = int(b.rect.y)
+        rw = int(b.rect.width)
+        rh = int(b.rect.height)
+        sc.fillRound(rx, ry, rw, rh, 8.0, p.bgPanel)
+        sc.strokeRound(rx, ry, rw, rh, 8.0, p.borderStrong, 1.0)
+        sc.fillRect(rx + 1, ry + 1, rw - 2, 30, p.bgElevated)
+        sc.line(rx + 1, ry + 31, rx + rw - 1, ry + 31, p.border, 1.0)
+        sc.drawText(rx + 14, ry + 9, rw - 90, 14, p.fgSecondary, SC_FONT_SMALL, titles[i])
+        sc.drawText(rx + rw - 62, ry + 9, 50, 14, p.fgMuted, SC_FONT_SMALL, "col " + str((i % 3) + 1))
+
+        sc.drawText(rx + 14, ry + 54, rw - 28, 24, p.fgPrimary, SC_FONT_UI_BOLD, vals[i])
+        sc.drawText(rx + 14, ry + 84, rw - 28, 16, p.fgSecondary, SC_FONT_UI, subs[i])
+        dim = "Rect(" + str(rx) + ", " + str(ry) + ", " + str(rw) + ", " + str(rh) + ")"
+        sc.drawText(rx + 14, ry + rh - 24, rw - 28, 14, p.fgMuted, SC_FONT_SMALL, dim)
+    }
+
+    docsPaintStatusBar(sc, p, "layoutComputeGrid()   6 cards   equal track rhythm", "colGap=14px   rowGap=14px")
+    return sc
+}
+
+func docsSceneSplits(w: int, h: int, isDark: bool, isMac: bool) -> GuiScene {
+    sc = GuiScene(w, h, isDark, isMac)
+    p = DocsPalette(isDark)
+    docsPaintHeader(sc, p, "Split Panes & Hit-Testing - upkit", "SplitNode + splitMakeBranch(Horizontal 0.30, Vertical 0.58) + layoutHitTest", "SplitView")
+
+    left = SplitNode("n-tree", "Explorer Tree")
+    rightCol = splitMakeBranch("split-r", SplitAxis.Vertical, 0.58, SplitNode("n-ed", "Editor Pane"), SplitNode("n-out", "Diagnostics & Output"))
+    root = splitMakeBranch("split-root", SplitAxis.Horizontal, 0.30, left, rightCol)
+
+    area = Rect(16.0, 60.0, float(w - 32), float(h - 102))
+    boxes = layoutComputeSplit(root, area, 6.0)
+    hitId = layoutHitTest(boxes, float(w) * 0.65, float(h) * 0.72)
+
+    paneCode = [
+        "src/\n  layout/engine.up\n  widgets/controls.up\n  widgets/a11y.up\n  native/shared_paint.up\ntests/\n  layout_engine_test.up",
+        "import Rect, SplitAxis, SplitNode, splitMakeBranch from upkit.core.layout\n\nroot = splitMakeBranch(\"root\", SplitAxis.Horizontal, 0.30, left, rightCol)\nboxes = layoutComputeSplit(root, viewport, 6.0)\nactive = layoutHitTest(boxes, mouseX, mouseY)",
+        "[up test] 55 passed, 0 failed (95.2% coverage)\n[hit-test] pointer(65%, 72%) -> " + hitId + "\n[sash] drag min-width clamp: 180px"
+    ]
+
+    for i in range(len(boxes)) {
+        b = boxes[i]
+        rx = int(b.rect.x)
+        ry = int(b.rect.y)
+        rw = int(b.rect.width)
+        rh = int(b.rect.height)
+        isHit = b.id == hitId
+        borderCol = p.borderStrong
+        if isHit { borderCol = p.accent }
+        sc.fillRound(rx, ry, rw, rh, 6.0, p.bgPanel)
+        sc.strokeRound(rx, ry, rw, rh, 6.0, borderCol, 1.5)
+        sc.fillRect(rx + 1, ry + 1, rw - 2, 30, p.bgElevated)
+        sc.line(rx + 1, ry + 31, rx + rw - 1, ry + 31, p.border, 1.0)
+        sc.drawText(rx + 12, ry + 8, rw - 110, 15, p.fgPrimary, SC_FONT_UI_BOLD, b.id)
+        dim = str(rw) + "x" + str(rh)
+        sc.drawText(rx + rw - 72, ry + 9, 62, 14, p.fgMuted, SC_FONT_SMALL, dim)
+
+        if i < len(paneCode) {
+            lns = paneCode[i].split("\n")
+            for li in range(len(lns)) {
+                ly = ry + 44 + li * 20
+                if ly > ry + rh - 22 { break }
+                sc.drawText(rx + 14, ly, rw - 26, 16, p.fgCode, SC_FONT_MONO, lns[li])
+            }
+        }
+    }
+
+    docsPaintStatusBar(sc, p, "layoutComputeSplit()   panes=" + str(len(boxes)) + "   sash=6px", "Hit: " + hitId)
+    return sc
+}
+
+func docsSceneVirtual(w: int, h: int, isDark: bool, isMac: bool) -> GuiScene {
+    sc = GuiScene(w, h, isDark, isMac)
+    p = DocsPalette(isDark)
+    docsPaintHeader(sc, p, "Virtual Scrolling (100,000 Rows) - upkit", "VirtualList(total: 100000, rowHeight: 34px)   O(1) visibleRange()", "O(1) Slice")
+
+    vlist = VirtualList(100000, 34.0, float(h - 140), 2)
+    vlist.scrollToIndex(400, "start")
+    sl = vlist.visibleRange()
+
+    # Top telemetry bar
+    sc.fillRound(18, 60, w - 36, 42, 6.0, p.bgPanel)
+    sc.strokeRound(18, 60, w - 36, 42, 6.0, p.borderStrong, 1.0)
+    stat = "Total: 100,000 rows   |   Mounted DOM/Scene rows: " + str(sl.endIdx - sl.startIdx) + "   |   Window: #" + str(sl.startIdx) + " .. #" + str(sl.endIdx - 1) + "   |   offsetY: " + str(int(sl.offsetY)) + "px"
+    sc.drawText(30, 74, w - 60, 16, p.fgPrimary, SC_FONT_MONO, stat)
+
+    # Virtual list frame
+    lx = 18
+    ly = 114
+    lw = w - 36
+    lh = h - 156
+    sc.fillRound(lx, ly, lw, lh, 6.0, p.bgPanel)
+    sc.strokeRound(lx, ly, lw, lh, 6.0, p.borderStrong, 1.0)
+
+    maxVis = (lh - 16) / 34
+    for i in range(maxVis) {
+        rowIdx = sl.startIdx + i
+        if rowIdx >= sl.endIdx { break }
+        ry = ly + 8 + i * 34
+        isFocus = rowIdx == 403
+        if isFocus {
+            sc.fillRound(lx + 8, ry, lw - 30, 30, 5.0, p.bgActive)
+            sc.strokeRound(lx + 8, ry, lw - 30, 30, 5.0, p.accent, 1.0)
+        } else if i % 2 == 1 {
+            sc.fillRound(lx + 8, ry, lw - 30, 30, 4.0, p.bgElevated)
+        }
+        sc.drawText(lx + 20, ry + 8, 90, 15, p.fgMuted, SC_FONT_MONO, "#" + str(rowIdx))
+        sc.drawText(lx + 112, ry + 8, 280, 15, p.fgPrimary, SC_FONT_UI, "event_log_entry_" + str(rowIdx) + ".up")
+        sc.drawText(lx + 410, ry + 8, 160, 15, p.fgSecondary, SC_FONT_MONO, "y=" + str(rowIdx * 34) + "px")
+        tag = "mounted"
+        if isFocus { tag = "focused" }
+        sc.drawText(lx + lw - 110, ry + 8, 72, 14, p.fgSecondary, SC_FONT_SMALL, tag)
+    }
+
+    # Scrollbar track & thumb
+    sbX = lx + lw - 14
+    sc.fillRound(sbX, ly + 8, 6, lh - 16, 3.0, p.bgElevated)
+    sc.fillRound(sbX, ly + 22, 6, 36, 3.0, p.fgSecondary)
+
+    docsPaintStatusBar(sc, p, "VirtualList.visibleRange()   complexity=O(1)   overscan=2", "100,000 rows @ 60fps")
+    return sc
+}
+
+func docsSceneWidgets(w: int, h: int, isDark: bool, isMac: bool) -> GuiScene {
+    sc = GuiScene(w, h, isDark, isMac)
+    p = DocsPalette(isDark)
+    docsPaintHeader(sc, p, "Core Widgets - upkit", "uiButton   uiBadge   uiTabBar   TreeViewModel   uiSlider   uiToggle", "Widgets")
+
+    midX = w / 2
+    # Left card: Buttons, Badges, Tabs
+    sc.fillRound(18, 62, midX - 28, h - 106, 8.0, p.bgPanel)
+    sc.strokeRound(18, 62, midX - 28, h - 106, 8.0, p.borderStrong, 1.0)
+    sc.drawText(34, 78, 300, 18, p.fgPrimary, SC_FONT_UI_BOLD, "Buttons, Badges & Tabs")
+
+    # Tab bar
+    sc.fillRound(34, 108, midX - 60, 34, 6.0, p.bgElevated)
+    sc.strokeRound(34, 108, midX - 60, 34, 6.0, p.border, 1.0)
+    sc.fillRound(38, 112, 104, 26, 5.0, p.bgPrimary)
+    sc.drawText(58, 118, 72, 14, p.fgPrimaryBtn, SC_FONT_SMALL, "Overview")
+    sc.drawText(160, 118, 80, 14, p.fgSecondary, SC_FONT_SMALL, "Inspector")
+    sc.drawText(260, 118, 72, 14, p.fgSecondary, SC_FONT_SMALL, "Console")
+
+    # Buttons row
+    sc.drawText(34, 160, 200, 14, p.fgMuted, SC_FONT_SMALL, "BUTTON VARIANTS")
+    sc.fillRound(34, 182, 110, 34, 6.0, p.bgPrimary)
+    sc.drawText(60, 192, 68, 15, p.fgPrimaryBtn, SC_FONT_UI_BOLD, "Primary")
+
+    sc.fillRound(154, 182, 110, 34, 6.0, p.bgElevated)
+    sc.strokeRound(154, 182, 110, 34, 6.0, p.borderStrong, 1.0)
+    sc.drawText(174, 192, 76, 15, p.fgPrimary, SC_FONT_UI, "Secondary")
+
+    sc.fillRound(274, 182, 92, 34, 6.0, p.bgPanel)
+    sc.strokeRound(274, 182, 92, 34, 6.0, p.border, 1.0)
+    sc.drawText(300, 192, 50, 15, p.fgSecondary, SC_FONT_UI, "Ghost")
+
+    # Badges row
+    sc.drawText(34, 236, 200, 14, p.fgMuted, SC_FONT_SMALL, "STATUS BADGES")
+    badges = ["v0.4.2", "GTK3 / Win32 / AppKit", "0 B Leak", "WCAG AAA"]
+    bx = 34
+    for i in range(len(badges)) {
+        bw = len(badges[i]) * 7 + 18
+        if bx + bw > midX - 24 { break }
+        sc.fillRound(bx, 258, bw, 24, 4.0, p.bgElevated)
+        sc.strokeRound(bx, 258, bw, 24, 4.0, p.borderStrong, 1.0)
+        sc.drawText(bx + 9, 263, bw - 14, 14, p.fgPrimary, SC_FONT_SMALL, badges[i])
+        bx = bx + bw + 8
+    }
+
+    # Slider & Toggle
+    sc.drawText(34, 304, 240, 14, p.fgMuted, SC_FONT_SMALL, "SLIDER & TOGGLE CONTROLS")
+    sc.line(34, 336, midX - 34, 336, p.borderStrong, 2.0)
+    sc.line(34, 336, 210, 336, p.accent, 2.0)
+    sc.fillRound(203, 329, 14, 14, 7.0, p.bgElevated)
+    sc.strokeRound(203, 329, 14, 14, 7.0, p.accent, 1.5)
+    sc.drawText(34, 352, 260, 14, p.fgSecondary, SC_FONT_SMALL, "Opacity: 72%   (step: 1%)")
+
+    sc.fillRound(34, 384, midX - 60, 42, 6.0, p.bgElevated)
+    sc.strokeRound(34, 384, midX - 60, 42, 6.0, p.border, 1.0)
+    sc.drawText(48, 398, 220, 16, p.fgPrimary, SC_FONT_UI, "Hardware Acceleration")
+    sc.fillRound(midX - 78, 395, 38, 20, 10.0, p.bgPrimary)
+    sc.fillRound(midX - 57, 398, 14, 14, 7.0, p.fgPrimaryBtn)
+
+    # Right card: TreeView & Checkbox/Radio
+    rx = midX + 10
+    rw = w - midX - 28
+    sc.fillRound(rx, 62, rw, h - 106, 8.0, p.bgPanel)
+    sc.strokeRound(rx, 62, rw, h - 106, 8.0, p.borderStrong, 1.0)
+    sc.drawText(rx + 16, 78, 300, 18, p.fgPrimary, SC_FONT_UI_BOLD, "TreeView & Selection Controls")
+
+    treeRows = [
+        "v  src/",
+        "   v  layout/",
+        "        engine.up   (783 L)",
+        "   v  widgets/",
+        "        controls.up   (912 L)",
+        "        a11y.up   (501 L)",
+        ">  tests/   (12 suites)"
+    ]
+    for i in range(len(treeRows)) {
+        ty = 112 + i * 32
+        if i == 2 {
+            sc.fillRound(rx + 14, ty - 2, rw - 28, 28, 5.0, p.bgActive)
+            sc.strokeRound(rx + 14, ty - 2, rw - 28, 28, 5.0, p.borderStrong, 1.0)
+        }
+        sc.drawText(rx + 24, ty + 5, rw - 48, 16, p.fgPrimary, SC_FONT_MONO, treeRows[i])
+    }
+
+    # Checkboxes
+    sc.drawText(rx + 16, 352, 220, 14, p.fgMuted, SC_FONT_SMALL, "CHECKBOX & RADIO GROUP")
+    sc.fillRound(rx + 16, 376, 16, 16, 3.0, p.bgPrimary)
+    sc.drawText(rx + 42, 376, 260, 16, p.fgPrimary, SC_FONT_UI, "Show hidden dotfiles")
+    sc.fillRound(rx + 16, 404, 16, 16, 3.0, p.bgElevated)
+    sc.strokeRound(rx + 16, 404, 16, 16, 3.0, p.borderStrong, 1.0)
+    sc.drawText(rx + 42, 404, 260, 16, p.fgSecondary, SC_FONT_UI, "Follow symlinks in tree")
+
+    docsPaintStatusBar(sc, p, "upkit.widgets.widgets + upkit.widgets.controls", "Flat Monochrome   Zero Shadows")
+    return sc
+}
+
+func docsSceneForms(w: int, h: int, isDark: bool, isMac: bool) -> GuiScene {
+    sc = GuiScene(w, h, isDark, isMac)
+    p = DocsPalette(isDark)
+    docsPaintHeader(sc, p, "Forms, TextInput & Validation - upkit", "TextInputModel (UTF-8 / IME / Undo)   validateRequired / validateRange", "Validated")
+
+    rName = validateRequired("workspace-notes", "Project Name")
+    rPort = validateRange(8080, 1024, 65535, "Port")
+    ti = TextInputModel("Native UTF-8 editor with Undo/Redo\nIME preedit cursor alignment ready", true)
+
+    lx = 22
+    lw = w / 2 - 34
+    sc.fillRound(lx, 64, lw, h - 110, 8.0, p.bgPanel)
+    sc.strokeRound(lx, 64, lw, h - 110, 8.0, p.borderStrong, 1.0)
+    sc.drawText(lx + 18, 80, lw - 36, 18, p.fgPrimary, SC_FONT_UI_BOLD, "Project Configuration Form")
+
+    # Input 1
+    sc.drawText(lx + 18, 114, 200, 14, p.fgMuted, SC_FONT_SMALL, "PROJECT NAME")
+    sc.fillRound(lx + 18, 134, lw - 36, 36, 6.0, p.bgElevated)
+    sc.strokeRound(lx + 18, 134, lw - 36, 36, 6.0, p.borderStrong, 1.0)
+    sc.drawText(lx + 30, 144, lw - 120, 16, p.fgPrimary, SC_FONT_MONO, "workspace-notes")
+    if rName.ok {
+        sc.drawText(lx + lw - 66, 145, 42, 14, p.fgSecondary, SC_FONT_SMALL, "OK")
+    }
+
+    # Input 2
+    sc.drawText(lx + 18, 188, 200, 14, p.fgMuted, SC_FONT_SMALL, "DEV SERVER PORT (1024 - 65535)")
+    sc.fillRound(lx + 18, 208, lw - 36, 36, 6.0, p.bgElevated)
+    sc.strokeRound(lx + 18, 208, lw - 36, 36, 6.0, p.borderStrong, 1.0)
+    sc.drawText(lx + 30, 218, lw - 120, 16, p.fgPrimary, SC_FONT_MONO, "8080")
+    if rPort.ok {
+        sc.drawText(lx + lw - 66, 219, 42, 14, p.fgSecondary, SC_FONT_SMALL, "OK")
+    }
+
+    # Invalid example
+    sc.drawText(lx + 18, 262, 260, 14, p.fgMuted, SC_FONT_SMALL, "FONT SIZE (VALIDATION GUARD)")
+    sc.fillRound(lx + 18, 282, lw - 36, 36, 6.0, p.bgElevated)
+    sc.strokeRound(lx + 18, 282, lw - 36, 36, 6.0, p.accent, 1.5)
+    sc.drawText(lx + 30, 292, lw - 120, 16, p.fgPrimary, SC_FONT_MONO, "6")
+    sc.drawText(lx + 18, 326, lw - 36, 14, p.fgSecondary, SC_FONT_SMALL, "Font Size must be between 10 and 24")
+
+    sc.fillRound(lx + 18, 368, 128, 34, 6.0, p.bgPrimary)
+    sc.drawText(lx + 36, 378, 96, 15, p.fgPrimaryBtn, SC_FONT_UI_BOLD, "Save Changes")
+    sc.fillRound(lx + 156, 368, 86, 34, 6.0, p.bgElevated)
+    sc.strokeRound(lx + 156, 368, 86, 34, 6.0, p.borderStrong, 1.0)
+    sc.drawText(lx + 180, 378, 48, 15, p.fgPrimary, SC_FONT_UI, "Reset")
+
+    # Right card: TextInputModel multiline & IME
+    rx = w / 2 + 12
+    rw = w / 2 - 34
+    sc.fillRound(rx, 64, rw, h - 110, 8.0, p.bgPanel)
+    sc.strokeRound(rx, 64, rw, h - 110, 8.0, p.borderStrong, 1.0)
+    sc.drawText(rx + 18, 80, rw - 36, 18, p.fgPrimary, SC_FONT_UI_BOLD, "TextInputModel (Multiline + IME)")
+
+    sc.fillRound(rx + 18, 114, rw - 36, 156, 6.0, p.bgElevated)
+    sc.strokeRound(rx + 18, 114, rw - 36, 156, 6.0, p.borderStrong, 1.0)
+    tiLines = ti.text.split("\n")
+    for li in range(len(tiLines)) {
+        sc.drawText(rx + 30, 130 + li * 24, rw - 60, 18, p.fgPrimary, SC_FONT_MONO, tiLines[li])
+    }
+    # Simulated active selection + IME preedit underline
+    sc.fillRound(rx + 30, 182, 128, 22, 3.0, p.bgActive)
+    sc.drawText(rx + 36, 185, 118, 16, p.fgPrimary, SC_FONT_MONO, "IME preedit")
+    sc.line(rx + 34, 204, rx + 154, 204, p.accent, 1.5)
+
+    sc.drawText(rx + 18, 290, rw - 36, 14, p.fgMuted, SC_FONT_SMALL, "MODEL TELEMETRY")
+    sc.drawText(rx + 18, 314, rw - 36, 16, p.fgSecondary, SC_FONT_MONO, "length: " + str(len(ti.text)) + " bytes   multiline: true")
+    sc.drawText(rx + 18, 338, rw - 36, 16, p.fgSecondary, SC_FONT_MONO, "undoDepth: " + str(len(ti.undoStack)) + "   redoDepth: " + str(len(ti.redoStack)))
+    sc.drawText(rx + 18, 362, rw - 36, 16, p.fgSecondary, SC_FONT_MONO, "wordNav: Ctrl+Left/Right   clipboard: ready")
+
+    docsPaintStatusBar(sc, p, "validateRequired() + validateRange() + TextInputModel", "Zero-Allocation Validators")
+    return sc
+}
+
+func docsScenePalette(w: int, h: int, isDark: bool, isMac: bool) -> GuiScene {
+    sc = GuiScene(w, h, isDark, isMac)
+    p = DocsPalette(isDark)
+    chordMod = "Ctrl"
+    if isMac { chordMod = "Cmd" }
+    docsPaintHeader(sc, p, "Command Palette (" + chordMod + "+K) - upkit", "uiCommandPalette + fuzzyScore(\"split\") + Modal Focus Trap", chordMod + "+K")
+
+    # Background dimmed workspace panes
+    sc.fillRect(16, 60, 220, h - 102, p.bgPanel)
+    sc.strokeRect(16, 60, 220, h - 102, p.border, 1.0)
+    sc.fillRect(248, 60, w - 264, h - 102, p.bgPanel)
+    sc.strokeRect(248, 60, w - 264, h - 102, p.border, 1.0)
+
+    # Centered modal Command Palette overlay
+    pw = 540
+    ph = 340
+    px = (w - pw) / 2
+    py = 96
+    sc.fillRound(px, py, pw, ph, 10.0, p.bgCanvas)
+    sc.strokeRound(px, py, pw, ph, 10.0, p.accent, 1.5)
+
+    sc.icon(px + 24, py + 24, 14, p.fgSecondary, "search")
+    sc.drawText(px + 42, py + 16, 360, 18, p.fgPrimary, SC_FONT_MONO, "split")
+    sc.line(px + 86, py + 15, px + 86, py + 33, p.accent, 1.5)
+    sc.drawText(px + pw - 48, py + 17, 34, 14, p.fgMuted, SC_FONT_SMALL, "ESC")
+    sc.line(px + 1, py + 48, px + pw - 1, py + 48, p.border, 1.0)
+
+    items = [
+        PaletteItem("split-h", "Split Pane Horizontally", chordMod + "+D", "ri-layout-column-line", "Workspace"),
+        PaletteItem("split-v", "Split Pane Vertically", chordMod + "+Shift+D", "ri-layout-row-line", "Workspace"),
+        PaletteItem("split-eq", "Equalize Split Ratios", chordMod + "+0", "ri-equalizer-line", "Workspace"),
+        PaletteItem("theme", "Toggle Light and Dark Theme", chordMod + "+Shift+L", "ri-contrast-2-line", "Theme")
+    ]
+    rowIdx = 0
+    for i in range(len(items)) {
+        it = items[i]
+        score = fuzzyScore("split", it.title + " " + it.category)
+        if score <= 0 { continue }
+        iy = py + 58 + rowIdx * 62
+        if rowIdx == 0 {
+            sc.fillRound(px + 12, iy, pw - 24, 54, 6.0, p.bgActive)
+            sc.strokeRound(px + 12, iy, pw - 24, 54, 6.0, p.borderStrong, 1.0)
+        }
+        sc.icon(px + 30, iy + 27, 14, p.fgPrimary, "split")
+        sc.drawText(px + 48, iy + 10, 320, 16, p.fgPrimary, SC_FONT_UI_BOLD, it.title)
+        sc.drawText(px + 48, iy + 30, 260, 14, p.fgMuted, SC_FONT_SMALL, it.category + "   fuzzyScore=" + str(score))
+
+        kw = len(it.shortcut) * 7 + 16
+        kx = px + pw - kw - 22
+        sc.fillRound(kx, iy + 15, kw, 24, 4.0, p.bgElevated)
+        sc.strokeRound(kx, iy + 15, kw, 24, 4.0, p.borderStrong, 1.0)
+        sc.drawText(kx + 8, iy + 20, kw - 12, 14, p.fgSecondary, SC_FONT_SMALL, it.shortcut)
+        rowIdx += 1
+    }
+
+    sc.line(px + 1, py + ph - 36, px + pw - 1, py + ph - 36, p.border, 1.0)
+    sc.drawText(px + 16, py + ph - 24, pw - 32, 14, p.fgMuted, SC_FONT_SMALL, str(rowIdx) + " matched   1 filtered   Enter to execute   Tab trapped in modal")
+    docsPaintStatusBar(sc, p, "uiCommandPalette()   query=\"split\"   matches=" + str(rowIdx), "Focus Trap Active")
+    return sc
+}
+
+func docsSceneThemes(w: int, h: int, isDark: bool, isMac: bool) -> GuiScene {
+    sc = GuiScene(w, h, isDark, isMac)
+    p = DocsPalette(isDark)
+    docsPaintHeader(sc, p, "ThemeRegistry (88 Palettes) - upkit", "Live token rendering from upkit.theme.tokens + ReactiveThemeManager", "88 Themes")
+
+    reg = ThemeRegistry()
+    ids = ["mono-dark", "mono-light", "tokyo-night", "dracula", "catppuccin-mocha", "nord"]
+    padX = 20
+    padY = 62
+    gap = 14
+    cardW = (w - padX * 2 - gap * 2) / 3
+    cardH = (h - padY - 40 - gap) / 2
+
+    for i in range(len(ids)) {
+        spec = reg.get(ids[i])
+        col = i % 3
+        row = i / 3
+        cx = padX + col * (cardW + gap)
+        cy = padY + row * (cardH + gap)
+
+        tBg = docsHexParse(spec.bgCanvas, 0x0B0B0C)
+        tSub = docsHexParse(spec.bgSubtle, 0x141416)
+        tElev = docsHexParse(spec.bgElevated, 0x1D1D20)
+        tFg1 = docsHexParse(spec.textPrimary, 0xF4F4F5)
+        tFg2 = docsHexParse(spec.textSecondary, 0xA1A1AA)
+        tTermBg = docsHexParse(spec.termBg, tBg)
+        tTermFg = docsHexParse(spec.termFg, tFg1)
+        cb = p.borderStrong
+        if spec.mode == "light" { cb = 0xD4D4D8 }
+
+        sc.fillRound(cx, cy, cardW, cardH, 8.0, tBg)
+        sc.strokeRound(cx, cy, cardW, cardH, 8.0, cb, 1.0)
+        sc.fillRect(cx + 1, cy + 1, cardW - 2, 32, tSub)
+        sc.line(cx + 1, cy + 33, cx + cardW - 1, cy + 33, cb, 1.0)
+        sc.drawText(cx + 12, cy + 10, cardW - 72, 16, tFg1, SC_FONT_UI_BOLD, spec.name)
+        sc.drawText(cx + cardW - 48, cy + 11, 40, 14, tFg2, SC_FONT_SMALL, spec.mode)
+
+        sc.fillRound(cx + 12, cy + 44, cardW - 24, 72, 6.0, tTermBg)
+        sc.strokeRound(cx + 12, cy + 44, cardW - 24, 72, 6.0, tElev, 1.0)
+        sc.drawText(cx + 20, cy + 54, cardW - 40, 14, tFg2, SC_FONT_SMALL, "id: " + spec.id)
+        sc.drawText(cx + 20, cy + 72, cardW - 40, 14, tTermFg, SC_FONT_SMALL, "bg: " + spec.bgCanvas)
+        sc.drawText(cx + 20, cy + 90, cardW - 40, 14, tTermFg, SC_FONT_SMALL, "fg: " + spec.textPrimary)
+
+        swY = cy + cardH - 34
+        nSw = min(8, len(spec.ansiPalette))
+        swW = (cardW - 24 - (nSw - 1) * 5) / nSw
+        for si in range(nSw) {
+            swCol = docsHexParse(spec.ansiPalette[si], tFg1)
+            sx = cx + 12 + si * (swW + 5)
+            sc.fillRound(sx, swY, swW, 18, 4.0, swCol)
+            sc.strokeRound(sx, swY, swW, 18, 4.0, cb, 1.0)
+        }
+    }
+
+    docsPaintStatusBar(sc, p, "ThemeRegistry.listIds() = " + str(len(reg.listIds())) + " palettes   designAuditCss() = 0 issues", "UpLight + Monochrome")
+    return sc
+}
+
+func docsSceneMedia(w: int, h: int, isDark: bool, isMac: bool) -> GuiScene {
+    sc = GuiScene(w, h, isDark, isMac)
+    p = DocsPalette(isDark)
+    docsPaintHeader(sc, p, "Inline Media & Custom Canvas - upkit", "uiImageView   uiMediaLightbox (25%-400%)   uiAudioPlayer   GuiScene", "Media & Canvas")
+
+    pad = 20
+    gap = 16
+    cardW = (w - pad * 2 - gap) / 2
+    cardY = 64
+    cardH = h - cardY - 40
+
+    # Left card: ImageView + Lightbox
+    sc.fillRound(pad, cardY, cardW, cardH, 8.0, p.bgPanel)
+    sc.strokeRound(pad, cardY, cardW, cardH, 8.0, p.borderStrong, 1.0)
+    sc.drawText(pad + 16, cardY + 12, 220, 16, p.fgPrimary, SC_FONT_UI_BOLD, "layout_preview.svg")
+    sc.drawText(pad + cardW - 110, cardY + 13, 96, 14, p.fgSecondary, SC_FONT_SMALL, "150% Lightbox")
+    sc.line(pad + 1, cardY + 38, pad + cardW - 1, cardY + 38, p.border, 1.0)
+
+    px = pad + 16
+    py = cardY + 52
+    pw = cardW - 32
+    ph = cardH - 114
+    sc.fillRound(px, py, pw, ph, 6.0, p.bgCanvas)
+    sc.strokeRound(px, py, pw, ph, 6.0, p.border, 1.0)
+    sc.fillRound(px + 16, py + 16, pw - 32, 28, 4.0, p.bgElevated)
+    sc.strokeRound(px + 16, py + 16, pw - 32, 28, 4.0, p.borderStrong, 1.0)
+    sc.drawText(px + 26, py + 23, 180, 14, p.fgSecondary, SC_FONT_SMALL, "HeaderBar   44px")
+    sc.fillRound(px + 16, py + 54, 96, ph - 70, 4.0, p.bgElevated)
+    sc.strokeRound(px + 16, py + 54, 96, ph - 70, 4.0, p.borderStrong, 1.0)
+    sc.drawText(px + 26, py + 66, 76, 14, p.fgSecondary, SC_FONT_SMALL, "Sidebar")
+    sc.fillRound(px + 122, py + 54, pw - 138, ph - 70, 4.0, p.bgElevated)
+    sc.strokeRound(px + 122, py + 54, pw - 138, ph - 70, 4.0, p.borderStrong, 1.0)
+    sc.drawText(px + 134, py + 66, 180, 14, p.fgPrimary, SC_FONT_SMALL, "Canvas Viewport 2x")
+
+    zy = cardY + cardH - 46
+    sc.line(pad + 1, zy - 6, pad + cardW - 1, zy - 6, p.border, 1.0)
+    sc.drawText(pad + 16, zy + 10, 220, 14, p.fgSecondary, SC_FONT_SMALL, "25%  100%  150%  400%")
+    sc.fillRound(pad + cardW - 98, zy + 4, 82, 26, 5.0, p.bgPrimary)
+    sc.drawText(pad + cardW - 86, zy + 10, 66, 14, p.fgPrimaryBtn, SC_FONT_SMALL, "Zoom 150%")
+
+    # Right card: Audio player waveform
+    rx = pad + cardW + gap
+    sc.fillRound(rx, cardY, cardW, cardH, 8.0, p.bgPanel)
+    sc.strokeRound(rx, cardY, cardW, cardH, 8.0, p.borderStrong, 1.0)
+    sc.drawText(rx + 16, cardY + 12, 200, 16, p.fgPrimary, SC_FONT_UI_BOLD, "voice_note.wav")
+    sc.drawText(rx + cardW - 110, cardY + 13, 96, 14, p.fgSecondary, SC_FONT_SMALL, "48 kHz PCM")
+    sc.line(rx + 1, cardY + 38, rx + cardW - 1, cardY + 38, p.border, 1.0)
+
+    wx = rx + 16
+    wy = cardY + 52
+    ww = cardW - 32
+    wh = cardH - 114
+    sc.fillRound(wx, wy, ww, wh, 6.0, p.bgCanvas)
+    sc.strokeRound(wx, wy, ww, wh, 6.0, p.border, 1.0)
+
+    bars = [20, 36, 54, 30, 72, 88, 50, 76, 94, 62, 46, 82, 96, 70, 56, 88, 64, 42, 76, 58, 40, 68, 84, 52]
+    nBars = len(bars)
+    barW = (ww - 36 - (nBars - 1) * 4) / nBars
+    midY = wy + wh / 2
+    for bi in range(nBars) {
+        bh = max(8, (wh * 62 * bars[bi]) / 10000)
+        bx = wx + 18 + bi * (barW + 4)
+        bc = p.fgPrimary
+        if bi >= 14 { bc = p.fgMuted }
+        sc.fillRound(bx, midY - bh / 2, barW, bh, 2.0, bc)
+    }
+
+    sc.line(rx + 1, zy - 6, rx + cardW - 1, zy - 6, p.border, 1.0)
+    sc.fillRound(rx + 16, zy + 4, 62, 26, 5.0, p.bgPrimary)
+    sc.drawText(rx + 32, zy + 10, 36, 14, p.fgPrimaryBtn, SC_FONT_SMALL, "Play")
+    sc.drawText(rx + 92, zy + 10, 220, 14, p.fgSecondary, SC_FONT_SMALL, "0:02.3 / 0:04.0   waveform")
+
+    docsPaintStatusBar(sc, p, "uiImageView + uiMediaLightbox + uiAudioPlayer", "Custom Scene Canvas")
+    return sc
+}
+
+func docsSceneA11y(w: int, h: int, isDark: bool, isMac: bool) -> GuiScene {
+    sc = GuiScene(w, h, isDark, isMac)
+    p = DocsPalette(isDark)
+    plat = "windows"
+    if isMac { plat = "macos" }
+    sr = ShortcutRegistry(plat)
+    sr.register("Mod+K", "palette:open", "Command Palette", "global")
+    sr.register("Mod+Shift+H", "theme:hc", "Toggle High Contrast", "global")
+    sr.register("F6", "focus:landmark", "Cycle Window Landmark", "global")
+
+    fm = FocusTreeManager()
+    fm.register(FocusNode("tab-bar", "tabs", 0, Rect(34.0, 116.0, 380.0, 40.0)))
+    fm.register(FocusNode("editor", "main", 0, Rect(34.0, 170.0, 380.0, 40.0)))
+    fm.register(FocusNode("save-btn", "toolbar", 0, Rect(34.0, 224.0, 380.0, 40.0)))
+    _ = fm.focusByKeyboard("save-btn")
+
+    docsPaintHeader(sc, p, "Shortcuts, Focus Ring & Accessibility - upkit", "FocusTreeManager   ShortcutRegistry(Mod+)   NSAccessibility / UIA / AT-SPI", "WCAG AAA")
+
+    # Left: Focus ring & modal trap demonstration
+    lw = w / 2 - 28
+    sc.fillRound(18, 62, lw, h - 106, 8.0, p.bgPanel)
+    sc.strokeRound(18, 62, lw, h - 106, 8.0, p.borderStrong, 1.0)
+    sc.drawText(34, 78, lw - 32, 18, p.fgPrimary, SC_FONT_UI_BOLD, "Keyboard Focus Ring & Trap")
+
+    labels = ["1. Tab Bar Landmark (F6)", "2. Editor Pane (F6)", "3. Save Action Button (Focused)"]
+    for i in range(len(labels)) {
+        iy = 116 + i * 54
+        isFoc = i == 2
+        sc.fillRound(34, iy, lw - 32, 40, 6.0, p.bgElevated)
+        if isFoc {
+            sc.strokeRound(31, iy - 3, lw - 26, 46, 8.0, p.accent, 2.0)
+        } else {
+            sc.strokeRound(34, iy, lw - 32, 40, 6.0, p.borderStrong, 1.0)
+        }
+        sc.drawText(48, iy + 12, lw - 60, 16, p.fgPrimary, SC_FONT_UI, labels[i])
+    }
+
+    sc.drawText(34, 294, lw - 32, 14, p.fgMuted, SC_FONT_SMALL, "ACTIVE SHORTCUTS (" + plat + ")")
+    chords = ["Mod+K -> " + sr.displayChord("Mod+K"), "Mod+Shift+H -> " + sr.displayChord("Mod+Shift+H"), "F6 -> Cycle Tab / Split / Modal"]
+    for i in range(len(chords)) {
+        sc.drawText(34, 318 + i * 24, lw - 32, 16, p.fgCode, SC_FONT_MONO, chords[i])
+    }
+    sc.drawText(34, 398, lw - 32, 14, p.fgSecondary, SC_FONT_SMALL, "focusedId=" + fm.focusedId + "   ringVisible=" + str(fm.ringVisible))
+
+    # Right: 3-OS Platform A11y Role Bridge
+    rx = w / 2 + 10
+    rw = w - rx - 18
+    sc.fillRound(rx, 62, rw, h - 106, 8.0, p.bgPanel)
+    sc.strokeRound(rx, 62, rw, h - 106, 8.0, p.borderStrong, 1.0)
+    sc.drawText(rx + 16, 78, rw - 32, 18, p.fgPrimary, SC_FONT_UI_BOLD, "Cross-OS A11y Role Bridge")
+
+    roles = ["button", "textbox", "listbox", "dialog", "tablist", "tree"]
+    sc.fillRect(rx + 14, 112, rw - 28, 28, p.bgElevated)
+    sc.drawText(rx + 22, 119, 80, 14, p.fgMuted, SC_FONT_SMALL, "ROLE")
+    sc.drawText(rx + 104, 119, 130, 14, p.fgMuted, SC_FONT_SMALL, "macOS (AX)")
+    sc.drawText(rx + 236, 119, 160, 14, p.fgMuted, SC_FONT_SMALL, "Win32 (UIA)")
+    for i in range(len(roles)) {
+        ry = 148 + i * 42
+        sc.line(rx + 14, ry + 36, rx + rw - 14, ry + 36, p.border, 1.0)
+        sc.drawText(rx + 22, ry + 10, 78, 16, p.fgPrimary, SC_FONT_MONO, roles[i])
+        sc.drawText(rx + 104, ry + 10, 128, 16, p.fgSecondary, SC_FONT_MONO, a11yMapPlatformRole(roles[i], "macos"))
+        sc.drawText(rx + 236, ry + 10, rw - 252, 16, p.fgSecondary, SC_FONT_MONO, a11yMapPlatformRole(roles[i], "windows"))
+    }
+
+    docsPaintStatusBar(sc, p, "FocusTreeManager + A11yTree + SystemPreferences", "Keyboard & Screen Reader Ready")
+    return sc
+}
+
+func docsBuildScene(scene: str, w: int, h: int, isDark: bool, isMac: bool) -> GuiScene {
+    if scene == "sample_app" { return docsSceneSampleApp(w, h, isDark, isMac, 0) }
+    if scene == "sample_selected" { return docsSceneSampleApp(w, h, isDark, isMac, 3) }
+    if scene == "flexbox" { return docsSceneFlexbox(w, h, isDark, isMac) }
+    if scene == "grid" { return docsSceneGrid(w, h, isDark, isMac) }
+    if scene == "splits" { return docsSceneSplits(w, h, isDark, isMac) }
+    if scene == "virtual" { return docsSceneVirtual(w, h, isDark, isMac) }
+    if scene == "widgets" { return docsSceneWidgets(w, h, isDark, isMac) }
+    if scene == "forms" { return docsSceneForms(w, h, isDark, isMac) }
+    if scene == "palette" { return docsScenePalette(w, h, isDark, isMac) }
+    if scene == "themes" { return docsSceneThemes(w, h, isDark, isMac) }
+    if scene == "media" { return docsSceneMedia(w, h, isDark, isMac) }
+    if scene == "a11y" { return docsSceneA11y(w, h, isDark, isMac) }
+    return docsSceneFlexbox(w, h, isDark, isMac)
+}

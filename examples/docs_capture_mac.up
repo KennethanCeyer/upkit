@@ -1,0 +1,161 @@
+# upkit/examples/docs_capture_mac.up - Real live macOS AppKit NSWindow launcher for docs captures
+
+import c
+import os
+import time
+import MacDeskCtx from src.native.macos_desktop_gui
+import macLoadFrameworks, macCls, macSel, macNsStr, macInvokeWindowInit, macInvokeGetF64, macMsgPtr0, macMsgPtr1, macMsgPtrNextEvent, macMsgVoid0, macMsgVoid1, macMsgVoidBool, macMsgVoidI64, macMsgBool0, macMsgU64, macMsgU16, macCgBitmapCreateImage, macCgImageRelease, macCgSave, macCgRestore, macCgScale, macCgSetLineWidth, macCgSetAntialias, macCgSetAllowsFontSmooth, macCgSetShouldSmoothFonts, macSetHexFill, macSetHexStroke, macFillRectTd, macStrokeRectTd, macFillRoundRectTd, macStrokeRoundRectTd, macPathRectTopDown, macCgClip from src.native.macos_api
+import GuiScene, SC_FILL_RECT, SC_FILL_ROUND, SC_STROKE_RECT, SC_STROKE_ROUND, SC_LINE, SC_TEXT, SC_ICON, SC_CLIP_PUSH, SC_CLIP_POP, SC_FONT_MONO, SC_FONT_MONO_BOLD, SC_FONT_UI, SC_FONT_UI_BOLD, SC_FONT_SMALL from src.native.shared_paint
+import docsBuildScene from examples.docs_scenes
+
+func parsePosInt(s: str, fallback: int) -> int {
+    t = s.trim()
+    if len(t) == 0 { return fallback }
+    v = 0
+    for i in range(len(t)) {
+        b = t.byteAt(i)
+        if b < 48 || b > 57 { return fallback }
+        v = v * 10 + (b - 48)
+    }
+    if v <= 0 { return fallback }
+    return v
+}
+
+func macPlayScene(ctx: MacDeskCtx, sc: GuiScene) -> nil {
+    cg = ctx.cgCtx
+    if cg.isNull() { return }
+    fh = float(sc.height)
+    macCgSave(cg)
+    if ctx.scale != 1.0 { macCgScale(cg, ctx.scale, ctx.scale) }
+    macCgSetAntialias(cg, 1)
+    macCgSetAllowsFontSmooth(cg, 1)
+    macCgSetShouldSmoothFonts(cg, 1)
+
+    n = sc.count()
+    for i in range(n) {
+        op = sc.ops[i]
+        rx = float(sc.x[i])
+        ry = float(sc.y[i])
+        rw = float(sc.w[i])
+        rh = float(sc.h[i])
+        col = sc.color[i]
+        if op == SC_FILL_RECT {
+            macSetHexFill(cg, col, 1.0)
+            macFillRectTd(cg, fh, rx, ry, rw, rh)
+        } else if op == SC_FILL_ROUND {
+            macSetHexFill(cg, col, 1.0)
+            macFillRoundRectTd(cg, fh, rx, ry, rw, rh, sc.rad[i])
+        } else if op == SC_STROKE_RECT {
+            macSetHexStroke(cg, col, 1.0)
+            macCgSetLineWidth(cg, max(1.0, sc.rad[i]))
+            macStrokeRectTd(cg, fh, rx, ry, rw, rh)
+        } else if op == SC_STROKE_ROUND {
+            macSetHexStroke(cg, col, 1.0)
+            lw = float(sc.aux[i]) / 10.0
+            if lw < 1.0 { lw = 1.0 }
+            macCgSetLineWidth(cg, lw)
+            macStrokeRoundRectTd(cg, fh, rx, ry, rw, rh, sc.rad[i])
+        } else if op == SC_LINE {
+            ctx.drawLine(fh, rx, ry, rw, rh, col, max(1.0, sc.rad[i]))
+        } else if op == SC_TEXT {
+            fk = sc.aux[i]
+            font = ctx.fontUi
+            asc = 11.5
+            if fk == SC_FONT_MONO { font = ctx.fontMono; asc = 11.5 }
+            else if fk == SC_FONT_MONO_BOLD { font = ctx.fontMonoBold; asc = 11.5 }
+            else if fk == SC_FONT_UI_BOLD { font = ctx.fontUiBold; asc = 12.5 }
+            else if fk == SC_FONT_SMALL { font = ctx.fontMonoSm; asc = 10.0 }
+            ctx.drawText(fh, font, sc.text[i], rx, ry, asc, col)
+        } else if op == SC_ICON {
+            ctx.drawIcon(fh, sc.text[i], rx, ry, rw, col)
+        } else if op == SC_CLIP_PUSH {
+            macCgSave(cg)
+            macPathRectTopDown(cg, fh, rx, ry, rw, rh)
+            macCgClip(cg)
+        } else if op == SC_CLIP_POP {
+            macCgRestore(cg)
+        }
+    }
+    macCgRestore(cg)
+}
+
+func main() {
+    args = os.args()
+    sceneName = "flexbox"
+    mode = "dark"
+    autoCloseMs = 3500
+    if len(args) >= 2 && args[1] != "" { sceneName = args[1] }
+    if len(args) >= 3 && args[2] != "" { mode = args[2] }
+    if len(args) >= 4 { autoCloseMs = parsePosInt(args[3], 3500) }
+
+    if !macLoadFrameworks() { os.exit(1) }
+    w = 920
+    h = 560
+    isDark = mode != "light"
+
+    nsApp = macMsgPtr0(macCls("NSApplication"), macSel("sharedApplication"))
+    if nsApp.isNull() { os.exit(2) }
+    macMsgVoidI64(nsApp, macSel("setActivationPolicy:"), 0)
+    macMsgVoid0(nsApp, macSel("finishLaunching"))
+
+    winAlloc = macMsgPtr0(macCls("NSWindow"), macSel("alloc"))
+    nsWin = macInvokeWindowInit(winAlloc, 120.0, 120.0, float(w), float(h), 32783, 2, 0)
+    if nsWin.isNull() { os.exit(3) }
+
+    macMsgVoid1(nsWin, macSel("setTitle:"), macNsStr("upkit - " + sceneName))
+    macMsgVoidBool(nsWin, macSel("setTitlebarAppearsTransparent:"), 1)
+    macMsgVoidI64(nsWin, macSel("setTitleVisibility:"), 1)
+    macMsgVoid0(nsWin, macSel("center"))
+    macMsgVoid1(nsWin, macSel("makeKeyAndOrderFront:"), c.null())
+    macMsgVoidBool(nsApp, macSel("activateIgnoringOtherApps:"), 1)
+
+    contentView = macMsgPtr0(nsWin, macSel("contentView"))
+    macMsgVoidBool(contentView, macSel("setWantsLayer:"), 1)
+    layer = macMsgPtr0(contentView, macSel("layer"))
+
+    ctx = MacDeskCtx()
+    scene = docsBuildScene(sceneName, w, h, isDark, true)
+    nsDefaultMode = macNsStr("kCFRunLoopDefaultMode")
+    distantPast = macMsgPtr0(macCls("NSDate"), macSel("distantPast"))
+    startMs = time.nowMs()
+    dirty = true
+    running = true
+
+    while running {
+        pool = macMsgPtr0(macMsgPtr0(macCls("NSAutoreleasePool"), macSel("alloc")), macSel("init"))
+        if autoCloseMs > 0 && time.nowMs() - startMs >= autoCloseMs { running = false }
+        sc = macInvokeGetF64(nsWin, "backingScaleFactor", 2.0)
+        if sc < 1.0 || sc > 3.0 { sc = 2.0 }
+
+        hadEv = false
+        for _ in range(16) {
+            ev = macMsgPtrNextEvent(nsApp, macSel("nextEventMatchingMask:untilDate:inMode:dequeue:"), 0xFFFFFFFFFFFFFFFF, distantPast, nsDefaultMode, 1)
+            if ev.isNull() { break }
+            hadEv = true
+            evType = macMsgU64(ev, macSel("type"))
+            if evType == 10 {
+                kc = int(macMsgU16(ev, macSel("keyCode")))
+                if kc == 53 || kc == 12 { running = false; break }
+            } else {
+                macMsgVoid1(nsApp, macSel("sendEvent:"), ev)
+            }
+        }
+        macMsgVoid0(nsApp, macSel("updateWindows"))
+        if macMsgBool0(nsWin, macSel("isVisible")) == 0 { running = false }
+
+        if running && dirty {
+            dirty = false
+            if ctx.ensureSurface(w, h, sc) {
+                macPlayScene(ctx, scene)
+                cgImg = macCgBitmapCreateImage(ctx.cgCtx)
+                if !cgImg.isNull() {
+                    if !layer.isNull() { macMsgVoid1(layer, macSel("setContents:"), cgImg) }
+                    macCgImageRelease(cgImg)
+                }
+            }
+        }
+        if !pool.isNull() { macMsgVoid0(pool, macSel("drain")) }
+        if !hadEv { time.sleepMs(10) }
+    }
+    ctx.cleanup()
+}

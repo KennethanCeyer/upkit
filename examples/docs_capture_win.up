@@ -1,0 +1,264 @@
+# upkit/examples/docs_capture_win.up - Real live Windows Win32 + DWM HWND launcher for docs captures
+
+import c
+import os
+import decodeRemixIcon from src.native.remix_icons
+import GuiScene, SC_FILL_RECT, SC_FILL_ROUND, SC_STROKE_RECT, SC_STROKE_ROUND, SC_LINE, SC_TEXT, SC_ICON, SC_CLIP_PUSH, SC_CLIP_POP, SC_FONT_MONO, SC_FONT_MONO_BOLD, SC_FONT_UI, SC_FONT_UI_BOLD, SC_FONT_SMALL from src.native.shared_paint
+import WinRect, WinWndClassExW, WinMsg, WinPaintStruct, rgbToCref, wGetModuleHandleW, wRegisterClassExW, wCreateWindowExW, wDestroyWindow, wShowWindow, wUpdateWindow, wGetClientRect, wInvalidateRect, wBeginPaint, wEndPaint, wDefWindowProcW, wGetMessageW, wTranslateMessage, wDispatchMessageW, wPostQuitMessage, wSetTimer, wKillTimer, wLoadCursorW, wFillRect, wSetProcessDpiAware, wCreateCompatibleDC, wDeleteDC, wCreateCompatibleBitmap, wSelectObject, wDeleteObject, wGetStockObject, wCreateSolidBrush, wCreatePen, wMoveToEx, wLineTo, wRectangle, wRoundRect, wSaveDC, wRestoreDC, wIntersectClipRect, wSetPolyFillMode, wPolyPolygon, wBitBlt, wSetBkMode, wSetTextColor, wTextOutW, wCreateFontW, wDwmSetWinAttr from src.native.win32_api
+import docsBuildScene from examples.docs_scenes
+
+class WinDocsRunner {
+    scene: GuiScene
+    fontUi: Ptr
+    fontUiBold: Ptr
+    fontMono: Ptr
+    fontMonoBold: Ptr
+    fontSmall: Ptr
+    autoCloseMs: int
+
+    func init(sc: GuiScene, autoMs: int) {
+        this.scene = sc
+        this.autoCloseMs = autoMs
+        fSegoe = c.utf16("Segoe UI")
+        fCons = c.utf16("Consolas")
+        this.fontUi = wCreateFontW(-14, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, fSegoe.ptr())
+        this.fontUiBold = wCreateFontW(-15, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, fSegoe.ptr())
+        this.fontMono = wCreateFontW(-13, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, fCons.ptr())
+        this.fontMonoBold = wCreateFontW(-13, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, fCons.ptr())
+        this.fontSmall = wCreateFontW(-12, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, fCons.ptr())
+    }
+
+    func drawIcon(hdc: Ptr, name: str, cx: int, cy: int, sz: int, rgb: int) -> nil {
+        subs = decodeRemixIcon(name)
+        if len(subs) == 0 { return }
+        totalPts = 0
+        for s in range(len(subs)) { totalPts += len(subs[s].xs) }
+        if totalPts < 3 { return }
+        pts = c.alloc(totalPts * 8)
+        counts = c.alloc(len(subs) * 4)
+        pIdx = 0
+        x0 = float(cx) - float(sz) * 0.5
+        y0 = float(cy) - float(sz) * 0.5
+        sc = float(sz) / 24.0
+        for s in range(len(subs)) {
+            sp = subs[s]
+            n = len(sp.xs)
+            counts.writeI32(s * 4, n)
+            for k in range(n) {
+                pts.writeI32(pIdx * 8, int(x0 + sp.xs[k] * sc + 0.5))
+                pts.writeI32(pIdx * 8 + 4, int(y0 + sp.ys[k] * sc + 0.5))
+                pIdx += 1
+            }
+        }
+        br = wCreateSolidBrush(rgbToCref(rgb))
+        oldBr = wSelectObject(hdc, br)
+        oldPen = wSelectObject(hdc, wGetStockObject(8))
+        wSetPolyFillMode(hdc, 1)
+        wPolyPolygon(hdc, pts.ptr(), counts.ptr(), len(subs))
+        wSelectObject(hdc, oldPen)
+        wSelectObject(hdc, oldBr)
+        wDeleteObject(br)
+    }
+
+    func paint(hdc: Ptr, cw: int, ch: int) -> nil {
+        memDc = wCreateCompatibleDC(hdc)
+        bmp = wCreateCompatibleBitmap(hdc, cw, ch)
+        oldBmp = wSelectObject(memDc, bmp)
+        wSetBkMode(memDc, 1)
+
+        sc = this.scene
+        n = sc.count()
+        for i in range(n) {
+            op = sc.ops[i]
+            rx = sc.x[i]
+            ry = sc.y[i]
+            rw = sc.w[i]
+            rh = sc.h[i]
+            col = rgbToCref(sc.color[i])
+            if op == SC_FILL_RECT {
+                rc = WinRect()
+                rc.left = rx
+                rc.top = ry
+                rc.right = rx + rw
+                rc.bottom = ry + rh
+                br = wCreateSolidBrush(col)
+                wFillRect(memDc, rc.cPtr(), br)
+                wDeleteObject(br)
+            } else if op == SC_FILL_ROUND {
+                rad = int(sc.rad[i] * 2.0)
+                br = wCreateSolidBrush(col)
+                oldBr = wSelectObject(memDc, br)
+                oldPen = wSelectObject(memDc, wGetStockObject(8))
+                wRoundRect(memDc, rx, ry, rx + rw, ry + rh, rad, rad)
+                wSelectObject(memDc, oldPen)
+                wSelectObject(memDc, oldBr)
+                wDeleteObject(br)
+            } else if op == SC_STROKE_RECT {
+                lw = max(1, int(sc.rad[i]))
+                pen = wCreatePen(0, lw, col)
+                oldPen = wSelectObject(memDc, pen)
+                oldBr = wSelectObject(memDc, wGetStockObject(5))
+                wRectangle(memDc, rx, ry, rx + rw, ry + rh)
+                wSelectObject(memDc, oldBr)
+                wSelectObject(memDc, oldPen)
+                wDeleteObject(pen)
+            } else if op == SC_STROKE_ROUND {
+                rad = int(sc.rad[i] * 2.0)
+                lw = max(1, sc.aux[i] / 10)
+                pen = wCreatePen(0, lw, col)
+                oldPen = wSelectObject(memDc, pen)
+                oldBr = wSelectObject(memDc, wGetStockObject(5))
+                wRoundRect(memDc, rx, ry, rx + rw, ry + rh, rad, rad)
+                wSelectObject(memDc, oldBr)
+                wSelectObject(memDc, oldPen)
+                wDeleteObject(pen)
+            } else if op == SC_LINE {
+                lw = max(1, int(sc.rad[i]))
+                pen = wCreatePen(0, lw, col)
+                oldPen = wSelectObject(memDc, pen)
+                wMoveToEx(memDc, rx, ry, c.null())
+                wLineTo(memDc, rw, rh)
+                wSelectObject(memDc, oldPen)
+                wDeleteObject(pen)
+            } else if op == SC_TEXT {
+                fk = sc.aux[i]
+                f = this.fontUi
+                if fk == SC_FONT_MONO { f = this.fontMono }
+                else if fk == SC_FONT_MONO_BOLD { f = this.fontMonoBold }
+                else if fk == SC_FONT_UI_BOLD { f = this.fontUiBold }
+                else if fk == SC_FONT_SMALL { f = this.fontSmall }
+                oldF = wSelectObject(memDc, f)
+                wSetTextColor(memDc, col)
+                ws = c.utf16(sc.text[i])
+                wTextOutW(memDc, rx, ry, ws.ptr(), ws.len() / 2)
+                wSelectObject(memDc, oldF)
+            } else if op == SC_ICON {
+                this.drawIcon(memDc, sc.text[i], rx, ry, rw, sc.color[i])
+            } else if op == SC_CLIP_PUSH {
+                wSaveDC(memDc)
+                wIntersectClipRect(memDc, rx, ry, rx + rw, ry + rh)
+            } else if op == SC_CLIP_POP {
+                wRestoreDC(memDc, -1)
+            }
+        }
+
+        wBitBlt(hdc, 0, 0, cw, ch, memDc, 0, 0, 0x00CC0020)
+        wSelectObject(memDc, oldBmp)
+        wDeleteObject(bmp)
+        wDeleteDC(memDc)
+    }
+
+    func cleanup() -> nil {
+        if !this.fontUi.isNull() { wDeleteObject(this.fontUi) }
+        if !this.fontUiBold.isNull() { wDeleteObject(this.fontUiBold) }
+        if !this.fontMono.isNull() { wDeleteObject(this.fontMono) }
+        if !this.fontMonoBold.isNull() { wDeleteObject(this.fontMonoBold) }
+        if !this.fontSmall.isNull() { wDeleteObject(this.fontSmall) }
+    }
+}
+
+@c.callback
+func winDocsWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
+    if msg == 15 {
+        ps = WinPaintStruct()
+        hdc = wBeginPaint(hwnd, ps.cPtr())
+        gPtr = c.getGlobal(7)
+        if !gPtr.isNull() {
+            rc = WinRect()
+            wGetClientRect(hwnd, rc.cPtr())
+            cw = max(1, int(rc.right - rc.left))
+            ch = max(1, int(rc.bottom - rc.top))
+            c.fromHandle<WinDocsRunner>(gPtr).paint(hdc, cw, ch)
+        }
+        wEndPaint(hwnd, ps.cPtr())
+        return 0
+    }
+    if msg == 20 { return 1 }
+    if msg == 275 {
+        wKillTimer(hwnd, 1)
+        wDestroyWindow(hwnd)
+        return 0
+    }
+    if msg == 256 && wp == 27 {
+        wDestroyWindow(hwnd)
+        return 0
+    }
+    if msg == 2 {
+        wPostQuitMessage(0)
+        return 0
+    }
+    return wDefWindowProcW(hwnd, msg, wp, lp)
+}
+
+func parsePosIntWin(s: str, fallback: int) -> int {
+    t = s.trim()
+    if len(t) == 0 { return fallback }
+    v = 0
+    for i in range(len(t)) {
+        b = t.byteAt(i)
+        if b < 48 || b > 57 { return fallback }
+        v = v * 10 + (b - 48)
+    }
+    if v <= 0 { return fallback }
+    return v
+}
+
+func main() {
+    args = os.args()
+    sceneName = "sample_app"
+    mode = "dark"
+    autoCloseMs = 4500
+    if len(args) >= 2 && args[1] != "" { sceneName = args[1] }
+    if len(args) >= 3 && args[2] != "" { mode = args[2] }
+    if len(args) >= 4 { autoCloseMs = parsePosIntWin(args[3], 4500) }
+
+    wSetProcessDpiAware(-4)
+    w = 920
+    h = 560
+    isDark = mode != "light"
+    scene = docsBuildScene(sceneName, w, h, isDark, false)
+    runner = WinDocsRunner(scene, autoCloseMs)
+    c.setGlobal(7, c.toHandle(runner))
+
+    hInst = wGetModuleHandleW(c.null())
+    clsName = c.utf16("UpkitDocsCaptureWnd")
+    wc = WinWndClassExW()
+    wc.cbSize = 80
+    wc.style = 3
+    wc.lpfnWndProc = c.fnPtr(winDocsWndProc)
+    wc.hInstance = hInst
+    wc.hCursor = wLoadCursorW(c.null(), c.null().offset(32512))
+    wc.lpszClassName = clsName.ptr()
+    wRegisterClassExW(wc.cPtr())
+
+    winTitle = "upkit - " + sceneName + " (Win32)"
+    if sceneName == "sample_app" || sceneName == "sample_selected" {
+        winTitle = "Notes - upkit"
+    }
+    wTitle = c.utf16(winTitle)
+    hwnd = wCreateWindowExW(0x00040000, clsName.ptr(), wTitle.ptr(), 0x00CF0000, 120, 80, w + 16, h + 39, c.null(), c.null(), hInst, c.null())
+    if hwnd.isNull() {
+        runner.cleanup()
+        os.exit(1)
+    }
+
+    # Native Windows 11 DWM immersive dark/light titlebar attribute (DWMWA_USE_IMMERSIVE_DARK_MODE = 20)
+    dkVal = c.alloc(4)
+    if isDark { dkVal.writeI32(0, 1) } else { dkVal.writeI32(0, 0) }
+    wDwmSetWinAttr(hwnd, 20, dkVal.ptr(), 4)
+
+    wShowWindow(hwnd, 5)
+    wUpdateWindow(hwnd)
+    wInvalidateRect(hwnd, c.null(), 0)
+    if autoCloseMs > 0 {
+        wSetTimer(hwnd, 1, autoCloseMs, c.null())
+    }
+
+    msg = WinMsg()
+    while wGetMessageW(msg.cPtr(), c.null(), 0, 0) > 0 {
+        wTranslateMessage(msg.cPtr())
+        wDispatchMessageW(msg.cPtr())
+    }
+    c.setGlobal(7, c.null())
+    runner.cleanup()
+}
