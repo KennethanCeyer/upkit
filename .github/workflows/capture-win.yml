@@ -1,0 +1,53 @@
+name: Capture Windows Docs Screenshots
+
+on:
+  workflow_dispatch:
+
+jobs:
+  capture-win:
+    runs-on: windows-latest
+    env:
+      UP_VERSION: "0.4.2"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install standalone up v0.4.2
+        shell: pwsh
+        run: |
+          $env:UP_VERSION = "${{ env.UP_VERSION }}"
+          irm https://raw.githubusercontent.com/KennethanCeyer/up/main/scripts/install.ps1 | iex
+          "$HOME\.local\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Install Pillow for WebP conversion
+        shell: pwsh
+        run: python -m pip install --quiet pillow
+
+      - name: Run real Win32 + DWM HWND captures
+        shell: pwsh
+        run: |
+          up --version
+          powershell -ExecutionPolicy Bypass -File scripts\capture_docs_win.ps1
+
+      - name: Verify non-blank captures
+        shell: pwsh
+        run: |
+          python -c "
+          import os, glob
+          from PIL import Image, ImageStat
+          files = sorted(glob.glob('website/public/images/captures/win_*.webp'))
+          assert len(files) == 26, f'Expected 26 captures, got {len(files)}'
+          for f in files:
+              im = Image.open(f).convert('RGB')
+              st = ImageStat.Stat(im)
+              std = sum(st.stddev) / 3.0
+              sz = os.path.getsize(f)
+              print(f'{os.path.basename(f)}: {im.width}x{im.height} {sz}B stddev={std:.1f}')
+              assert sz > 4000 and std > 8.0, f'Invalid/blank capture: {f} ({sz}B, std={std})'
+          "
+
+      - name: Upload Windows captures artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-docs-captures
+          path: website/public/images/captures/win_*.webp
+          retention-days: 3

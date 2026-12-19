@@ -44,16 +44,25 @@ public static class WinCapHelper {
         SetForegroundWindow(hwnd);
         System.Threading.Thread.Sleep(250);
         RECT rc;
-        int hr = DwmGetWindowAttribute(hwnd, 9, out rc, Marshal.SizeOf(typeof(RECT)));
-        if (hr != 0 || (rc.Right - rc.Left) < 200) {
-            if (!GetWindowRect(hwnd, out rc)) return false;
-        }
+        if (!GetWindowRect(hwnd, out rc)) return false;
         int w = rc.Right - rc.Left;
         int h = rc.Bottom - rc.Top;
         if (w < 200 || h < 150) return false;
         using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb)) {
+            bool ok = false;
             using (Graphics g = Graphics.FromImage(bmp)) {
-                g.CopyFromScreen(rc.Left, rc.Top, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy);
+                IntPtr hdc = g.GetHdc();
+                try {
+                    ok = PrintWindow(hwnd, hdc, 2);
+                    if (!ok) ok = PrintWindow(hwnd, hdc, 0);
+                } finally {
+                    g.ReleaseHdc(hdc);
+                }
+            }
+            if (!ok) {
+                using (Graphics g2 = Graphics.FromImage(bmp)) {
+                    g2.CopyFromScreen(rc.Left, rc.Top, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy);
+                }
             }
             bmp.Save(outPath, ImageFormat.Png);
         }
