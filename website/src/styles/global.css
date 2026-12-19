@@ -660,6 +660,60 @@ pre {
   tab-size: 4;
 }
 
+.code-run-btn {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.code-output {
+  border-top: 1px solid var(--border-subtle);
+  background-color: var(--bg-subtle);
+}
+
+.code-output-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.code-output-verified .code-output-bar {
+  background-color: var(--bg-subtle);
+}
+
+.code-output-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.code-output-time {
+  font-weight: 400;
+  color: var(--text-tertiary);
+}
+
+.code-output-pre {
+  margin: 0;
+  padding: 12px var(--space-4);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+}
+
+.pg-error {
+  color: var(--status-danger);
+}
+
 /* Benchmark Chart Component */
 .chart-toolbar {
   display: flex;
@@ -1623,65 +1677,65 @@ pre {
 }
 
 .hero-app-win[data-app-theme="mono-dark"] {
-  --app-bg: #0f0f11;
-  --app-bar: #17171a;
-  --app-side: #131316;
-  --app-elev: #202025;
-  --app-divider: rgba(255, 255, 255, 0.08);
+  --app-bg: #000000;
+  --app-bar: #111111;
+  --app-side: #0b0b0c;
+  --app-elev: #1a1a1a;
+  --app-divider: #262626;
+  --app-ink: #ffffff;
+  --app-muted: #a1a1aa;
+  --app-dim: #71717a;
+  --app-accent: #ffffff;
+  --app-accent-ink: #000000;
+  --app-err: #e5a0a0;
+  background-color: var(--app-bg);
+  color: var(--app-ink);
+}
+
+.hero-app-win[data-app-theme="high-contrast-dark"] {
+  --app-bg: #000000;
+  --app-bar: #0a0a0a;
+  --app-side: #000000;
+  --app-elev: #1a1a1a;
+  --app-divider: rgba(255, 255, 255, 0.32);
+  --app-ink: #ffffff;
+  --app-muted: #e4e4e7;
+  --app-dim: #a1a1aa;
+  --app-accent: #ffffff;
+  --app-accent-ink: #000000;
+  --app-err: #e5a0a0;
+  background-color: var(--app-bg);
+  color: var(--app-ink);
+}
+
+.hero-app-win[data-app-theme="high-contrast-light"] {
+  --app-bg: #ffffff;
+  --app-bar: #f4f4f5;
+  --app-side: #fafafa;
+  --app-elev: #e4e4e7;
+  --app-divider: rgba(16, 18, 22, 0.28);
+  --app-ink: #000000;
+  --app-muted: #27272a;
+  --app-dim: #52525b;
+  --app-accent: #000000;
+  --app-accent-ink: #ffffff;
+  --app-err: #991b1b;
+  background-color: var(--app-bg);
+  color: var(--app-ink);
+}
+
+.hero-app-win[data-app-theme="monochrome-ink"] {
+  --app-bg: #0b0b0c;
+  --app-bar: #141416;
+  --app-side: #111113;
+  --app-elev: #1e1e22;
+  --app-divider: rgba(255, 255, 255, 0.14);
   --app-ink: #f4f4f5;
   --app-muted: #a1a1aa;
   --app-dim: #71717a;
   --app-accent: #f4f4f5;
   --app-accent-ink: #09090b;
-  --app-err: #f87171;
-  background-color: var(--app-bg);
-  color: var(--app-ink);
-}
-
-.hero-app-win[data-app-theme="tokyo-night"] {
-  --app-bg: #1a1b26;
-  --app-bar: #16161e;
-  --app-side: #181924;
-  --app-elev: #24283b;
-  --app-divider: rgba(192, 202, 245, 0.1);
-  --app-ink: #c0caf5;
-  --app-muted: #9aa5ce;
-  --app-dim: #565f89;
-  --app-accent: #7aa2f7;
-  --app-accent-ink: #16161e;
-  --app-err: #f7768e;
-  background-color: var(--app-bg);
-  color: var(--app-ink);
-}
-
-.hero-app-win[data-app-theme="dracula"] {
-  --app-bg: #282a36;
-  --app-bar: #21222c;
-  --app-side: #242631;
-  --app-elev: #343746;
-  --app-divider: rgba(248, 248, 242, 0.1);
-  --app-ink: #f8f8f2;
-  --app-muted: #bd93f9;
-  --app-dim: #6272a4;
-  --app-accent: #bd93f9;
-  --app-accent-ink: #21222c;
-  --app-err: #ff5555;
-  background-color: var(--app-bg);
-  color: var(--app-ink);
-}
-
-.hero-app-win[data-app-theme="nord"] {
-  --app-bg: #2e3440;
-  --app-bar: #242933;
-  --app-side: #292e39;
-  --app-elev: #3b4252;
-  --app-divider: rgba(236, 239, 244, 0.1);
-  --app-ink: #eceff4;
-  --app-muted: #d8dee9;
-  --app-dim: #7b88a1;
-  --app-accent: #88c0d0;
-  --app-accent-ink: #242933;
-  --app-err: #bf616a;
+  --app-err: #e5a0a0;
   background-color: var(--app-bg);
   color: var(--app-ink);
 }

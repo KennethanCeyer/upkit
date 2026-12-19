@@ -65,6 +65,7 @@ func main() {
     ui = buildWorkspacePanel()
     print("Nodes:", uiCountNodes(ui), "| visible tree rows:", len(tree.visibleRows()))
 }`,
+                output: "Nodes: 17 | visible tree rows: 2",
                 result: {
                     kind: "preview",
                     widget: "capture:widgets",
@@ -137,6 +138,7 @@ func main() {
     matches = combo.setQuery("sh")
     print("Valid:", rName.ok, rLen.ok, rPort.ok, "| bad:", rBad.message, "| ed:", ed.text, "| matches:", len(matches))
 }`,
+                output: "Valid: true true true | bad: Font Size must be between 10 and 24 | ed: Hello upkit | matches: 4",
                 result: {
                     kind: "preview",
                     widget: "capture:forms",
@@ -212,6 +214,7 @@ func main() {
     _ = buildLauncher("split")
     print("score(split):", fuzzyScore("split", "Split Pane Horizontally Workspace"))
 }`,
+                output: "score(split): 767",
                 result: {
                     kind: "preview",
                     widget: "capture:palette",
@@ -290,7 +293,8 @@ func main() {
 
     patches = uiDiffTrees(prev, next)
     print("Subscribers notified:", len(notified), "| minimal patches:", len(patches))
-}`
+}`,
+                output: "Subscribers notified: 1 | minimal patches: 1"
             },
             {
                 id: "state-live",
@@ -352,7 +356,8 @@ func main() {
     history.push("v2b: Branched revision")
 
     print("Undo:", step1, "| Redo:", step2, "| Can redo after branch:", history.canRedo())
-}`
+}`,
+                output: "Undo: v2: Added Flexbox layout | Redo: v3: Added 88 themes | Can redo after branch: false"
             },
             {
                 id: "history-live",

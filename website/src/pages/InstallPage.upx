@@ -1,5 +1,16 @@
 import { CodeBlock } from '../components/CodeBlock.upx'
 
+export const INSTALL_VERIFY_CODE = `import Rect, layoutComputeGrid from upkit.core.layout
+import NativeHost from upkit.platform.native_host
+
+func main() {
+    host = NativeHost("native")
+    cards = layoutComputeGrid(Rect(0.0, 0.0, 624.0, 240.0), 2, 100.0, 12.0, 12.0, ["left", "right"])
+    print("upkit ABI:", host.abiVersion(), "| grid cards:", len(cards), "| card width:", cards[0].rect.width)
+}`
+
+export const INSTALL_VERIFY_OUTPUT = "upkit ABI: 1 | grid cards: 2 | card width: 306"
+
 export func InstallPage({ navigate }) {
     const go = (e, path) => {
         e.preventDefault()
@@ -36,18 +47,27 @@ up = "0.4.2"
 upkit = "^0.1.0"`}
             />
 
-            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>2. Run Your Desktop App</h2>
+            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>2. Verify Your Installation</h2>
+            <CodeBlock
+                title="verify_upkit.up"
+                lang="up"
+                code={INSTALL_VERIFY_CODE}
+                runnable={true}
+                output={INSTALL_VERIFY_OUTPUT}
+            />
+
+            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>3. Run Your Desktop App</h2>
             <CodeBlock
                 title="shell"
                 lang="bash"
                 code={`# Run directly during development
 up run main.up
 
-# Build a standalone executable (~405 KB on Linux)
+# Build a standalone executable (~80 KB minimal / ~405 KB full)
 up build -O3 -o dist/notes-app main.up`}
             />
 
-            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>3. Build from a Local Checkout</h2>
+            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>4. Build from a Local Checkout</h2>
             <p style={{ color: "var(--text-secondary)" }}>
                 To run the bundled repository examples or contribute to upkit locally:
             </p>

@@ -113,9 +113,9 @@ const PALETTE_SCENARIOS = [
 const THEME_SWATCHES = [
     { id: "mono-dark", name: "Mono Dark", bg: "#000000", fg: "#ffffff" },
     { id: "mono-light", name: "Mono Light", bg: "#ffffff", fg: "#101216" },
-    { id: "tokyo-night", name: "Tokyo Night", bg: "#1a1b26", fg: "#c0caf5" },
-    { id: "dracula", name: "Dracula", bg: "#282a36", fg: "#f8f8f2" },
-    { id: "nord", name: "Nord", bg: "#2e3440", fg: "#eceff4" }
+    { id: "high-contrast-dark", name: "HC Dark", bg: "#000000", fg: "#ffffff" },
+    { id: "high-contrast-light", name: "HC Light", bg: "#f4f4f5", fg: "#101216" },
+    { id: "monochrome-ink", name: "Mono Ink", bg: "#141416", fg: "#e4e4e7" }
 ]
 
 const ZOOM_PRESETS = [25, 100, 175, 250, 400]

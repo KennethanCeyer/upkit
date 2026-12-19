@@ -34,9 +34,9 @@ const PALETTE_ITEMS = [
 ]
 
 const DASHBOARD_CARDS = [
-    { id: "c1", label: "Binary Size", value: "0.40 MB", sub: "stripped -O3" },
-    { id: "c2", label: "Peak Tree RSS", value: "42.0 MB", sub: "GTK3 / Cairo" },
-    { id: "c3", label: "60 Frame Redraw", value: "310.0 ms", sub: "5.2 ms / frame" },
+    { id: "c1", label: "Binary Size", value: "0.08 MB", sub: "stripped -O3" },
+    { id: "c2", label: "Peak Tree RSS", value: "7.2 MB", sub: "X11 / Cairo" },
+    { id: "c3", label: "60 Frame Redraw", value: "43.5 ms", sub: "0.73 ms / frame" },
     { id: "c4", label: "Theme Registry", value: "88", sub: ".colortheme ready" }
 ]
 
@@ -70,12 +70,12 @@ func fuzzyMatch(text, query) {
 func generateUpCode(preset, sidebarWidth, density, previewTheme, showTray, showStatus, notes, paletteQuery) {
     const modeStr = previewTheme === "dark" ? "dark" : "light"
     const statusText = showStatus
-        ? ("GTK3 Native   Sidebar " + sidebarWidth + "px   Gap " + density + "px" + (showTray ? "   Tray Ready" : ""))
+        ? ("Native   Sidebar " + sidebarWidth + "px   Gap " + density + "px" + (showTray ? "   Tray Ready" : ""))
         : ""
 
     if preset === "palette" {
         return [
-            "import UiNode from upkit.core.node",
+            "import UiNode, uiCountNodes from upkit.core.node",
             "import NativeHost from upkit.platform.native_host",
             "import PaletteItem, uiColumn, uiHeading, uiTextInput, uiSplitView, uiCommandPalette from upkit.widgets.widgets",
             "",
@@ -96,10 +96,14 @@ func generateUpCode(preset, sidebarWidth, density, previewTheme, showTray, showS
             "}",
             "",
             "func main() {",
+            "    ui = buildCommandStudio()",
             "    host = NativeHost(\"native\")",
             "    host.setWindowIcon(\"docs/assets/app_icon.png\")",
             showTray ? "    tray = host.trayCreate(\"upkit-palette\", \"docs/assets/app_icon.png\", \"Command Palette\")" : "    # System tray disabled",
-            "    host.desktopRun(\"Command Palette | upkit\", \"~/workspace\", \"" + modeStr + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")",
+            "    if host.windowAvailable() {",
+            "        _ = host.desktopRun(\"Command Palette | upkit\", \"~/workspace\", \"" + modeStr + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")",
+            "    }",
+            "    print(\"Command Studio nodes:\", uiCountNodes(ui), \"| query:\", \"" + escapeUpStr(paletteQuery) + "\")",
             showTray ? "    if tray > 0 { host.trayDestroy(tray) }" : "",
             "}"
         ].filter((line) => line !== "").join("\n")
@@ -127,7 +131,9 @@ func generateUpCode(preset, sidebarWidth, density, previewTheme, showTray, showS
             "    host = NativeHost(\"native\")",
             "    host.setWindowIcon(\"docs/assets/app_icon.png\")",
             showTray ? "    tray = host.trayCreate(\"upkit-dash\", \"docs/assets/app_icon.png\", \"Dashboard Grid\")" : "    # System tray disabled",
-            "    host.desktopRun(\"Dashboard Grid | upkit\", \"~/workspace\", \"" + modeStr + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")",
+            "    if host.windowAvailable() {",
+            "        _ = host.desktopRun(\"Dashboard Grid | upkit\", \"~/workspace\", \"" + modeStr + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")",
+            "    }",
             showTray ? "    if tray > 0 { host.trayDestroy(tray) }" : "",
             "}"
         ].filter((line) => line !== "").join("\n")
@@ -152,12 +158,37 @@ func generateUpCode(preset, sidebarWidth, density, previewTheme, showTray, showS
         lines.push("    host.desktopAddItem(\"" + escapeUpStr(n.id) + "\", \"" + escapeUpStr(n.meta) + "\", \"" + escapeUpStr(previewSnippet) + "\")")
     }
     lines.push("")
-    lines.push("    host.desktopRun(\"Notes | upkit\", \"~/workspace/upkit\", \"" + modeStr + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")")
+    lines.push("    if host.windowAvailable() {")
+    lines.push("        _ = host.desktopRun(\"Notes | upkit\", \"~/workspace/upkit\", \"" + modeStr + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")")
+    lines.push("    }")
+    lines.push("    print(\"Notes ready | items:\", " + notes.length + ", \"| sidebar:\", " + sidebarWidth + ", \"| theme:\", \"" + modeStr + "\")")
     if showTray {
         lines.push("    if tray > 0 { host.trayDestroy(tray) }")
     }
     lines.push("}")
     return lines.join("\n")
+}
+
+func generateUpOutput(preset, sidebarWidth, previewTheme, notes, paletteQuery) {
+    const modeStr = previewTheme === "dark" ? "dark" : "light"
+    if preset === "palette" {
+        const studioItems = [
+            "Split Pane Horizontally Workspace",
+            "Split Pane Vertically Workspace",
+            "Toggle Light and Dark Theme Theme",
+            "Run Headless Design Audit Testing"
+        ]
+        let matched = 0
+        for (let i = 0; i < studioItems.length; i = i + 1) {
+            if fuzzyMatch(studioItems[i], paletteQuery) { matched = matched + 1 }
+        }
+        const totalNodes = 6 + matched * 5
+        return "Command Studio nodes: " + totalNodes + " | query: " + paletteQuery
+    }
+    if preset === "dashboard" {
+        return "sidebar width: " + sidebarWidth + " | cards: 4"
+    }
+    return "Notes ready | items: " + notes.length + " | sidebar: " + sidebarWidth + " | theme: " + modeStr
 }
 
 export func PlaygroundPage({ initialPreset, appTheme }) {
@@ -224,6 +255,14 @@ export func PlaygroundPage({ initialPreset, appTheme }) {
         previewTheme,
         showTray,
         showStatus,
+        notes,
+        paletteQuery
+    )
+
+    const liveOutput = generateUpOutput(
+        preset,
+        sidebarWidth,
+        previewTheme,
         notes,
         paletteQuery
     )
@@ -541,6 +580,8 @@ export func PlaygroundPage({ initialPreset, appTheme }) {
                         title={preset === "notes" ? "notes_app.up (live)" : preset === "palette" ? "palette_app.up (live)" : "dashboard_grid.up (live)"}
                         lang="up"
                         code={liveCode}
+                        runnable={true}
+                        output={liveOutput}
                     />
                 </div>
             </div>

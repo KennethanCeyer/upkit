@@ -31,14 +31,15 @@ export const DOCS_RUNTIME = [
                 codeTitle: "pty_session.up",
                 codeLang: "up",
                 showLineNumbers: true,
+                runnable: true,
                 code: `import time
 import NativeHost from upkit.platform.native_host
 
-func runInteractiveShell() {
+func main() {
     host = NativeHost("native")
     sid = host.ptySpawn("/bin/sh", "/tmp")
     host.ptyResize(sid, 120, 40)
-    host.ptyWrite(sid, "uname -s\\nexit 0\\n")
+    host.ptyWrite(sid, "echo upkit-pty-ok\\nexit 0\\n")
 
     output = StrBuf()
     for step in range(30) {
@@ -47,9 +48,10 @@ func runInteractiveShell() {
         if !host.ptyIsAlive(sid) { break }
         time.sleepMs(15)
     }
-    print("Exit:", host.ptyExitCode(sid), output.str())
+    print("Exit:", host.ptyExitCode(sid), "| ok:", output.str().contains("upkit-pty-ok"))
     host.ptyClose(sid)
 }`,
+                output: "Exit: 0 | ok: true",
                 result: {
                     kind: "preview",
                     widget: "capture:upterm",
@@ -64,14 +66,16 @@ func runInteractiveShell() {
                 codeTitle: "plugin_eval.up",
                 codeLang: "up",
                 showLineNumbers: true,
+                runnable: true,
                 code: `import FastJsRuntime from upkit.platform.native_host
 
-func runPluginScript() {
+func main() {
     js = FastJsRuntime("native")
     res = js.eval("JSON.stringify({ total: [10, 20, 30].reduce((a, b) => a + b, 0) })")
-    if res.ok { print("Output:", res.output, "in", res.elapsedUs, "us") }
+    if res.ok { print("Output:", res.output) }
     js.shutdown()
 }`,
+                output: "Output: {\"total\":60}",
                 callout: {
                     tone: "warning",
                     title: "Always call ptyClose() and js.shutdown()",
@@ -123,7 +127,8 @@ func main() {
     params = Map<str, str>()
     params["name"] = "upkit"
     print("Matched:", m.pattern, "id=", m.params["id"], "| text:", i18n.translate("welcome", params))
-}`
+}`,
+                output: "Matched: /projects/:id id= notes | text: Welcome to upkit (ko)"
             },
             {
                 id: "router-pitfalls",
@@ -183,7 +188,8 @@ test "toolbar interaction and design compliance" {
     assertEq(drv.click("apply"), "filter:apply")
     assertEq(drv.pressKey("root", "k", true, false, false, false, "global"), "palette:open")
     assertEq(len(drv.auditDesignCompliance()), 0)
-}`
+}`,
+                output: "PASS  toolbar interaction and design compliance\nup test: 1 passed, 0 failed"
             },
             {
                 id: "measured-benchmarks",

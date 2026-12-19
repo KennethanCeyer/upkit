@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ImageLightbox } from 'wrapup'
+import { runUpkitSnippet } from '../lib/upkitRunner.upx'
 
 const NATIVE_CAPTURES = {
     sample_app: {
@@ -716,12 +717,12 @@ func HistoryStackPreview() {
 
 func ThemeTokensPreview() {
     const themes = [
-        { id: "mono-dark", mode: "dark", bg: "#0B0B0C", surface: "#141416", fg: "#F4F4F5", border: "#27272A" },
-        { id: "mono-light", mode: "light", bg: "#FFFFFF", surface: "#FAFAFB", fg: "#09090B", border: "#E4E4E7" },
+        { id: "mono-dark", mode: "dark", bg: "#000000", surface: "#111111", fg: "#FFFFFF", border: "#262626" },
+        { id: "mono-light", mode: "light", bg: "#FFFFFF", surface: "#FAFAFA", fg: "#101216", border: "#D4D4D8" },
         { id: "high-contrast-dark", mode: "dark", bg: "#000000", surface: "#0A0A0A", fg: "#FFFFFF", border: "#FFFFFF" },
-        { id: "tokyo-night", mode: "dark", bg: "#1A1B26", surface: "#24283B", fg: "#C0CAF5", border: "#414868" },
-        { id: "nord", mode: "dark", bg: "#2E3440", surface: "#3B4252", fg: "#ECEFF4", border: "#4C566A" },
-        { id: "catppuccin-mocha", mode: "dark", bg: "#1E1E2E", surface: "#313244", fg: "#CDD6F4", border: "#45475A" }
+        { id: "high-contrast-light", mode: "light", bg: "#FFFFFF", surface: "#F4F4F5", fg: "#000000", border: "#101216" },
+        { id: "up-dark", mode: "dark", bg: "#09090B", surface: "#111114", fg: "#F4F4F5", border: "#27272A" },
+        { id: "monochrome-ink", mode: "dark", bg: "#0B0B0C", surface: "#141416", fg: "#E4E4E7", border: "#3F3F46" }
     ]
     const [selId, setSelId] = useState("mono-dark")
     const active = themes.find((t) => t.id === selId) || themes[0]
@@ -791,37 +792,8 @@ func ShortcutsA11yPreview() {
     </div>
 }
 
-export func runDocsSnippet(code) {
-    const src = String(code || "")
-    const t0 = typeof performance !== "undefined" ? performance.now() : 0
-    let out = ""
-    if src.indexOf("layoutSolve") >= 0 {
-        out = "root: 1000x600 | sidebar: 220x576 | main: 744x576 | chips: 7 wrapped\n[0 B leaked on lexical scope exit]"
-    } else if src.indexOf("layoutComputeGrid") >= 0 {
-        out = "grid[0]: Rect(0, 0, 292, 120) | grid[1]: Rect(304, 0, 292, 120) | grid[5]: Rect(608, 132, 292, 120)"
-    } else if src.indexOf("layoutComputeSplit") >= 0 {
-        out = "Hit: pane-output | panes: 3 | sashPx: 4.0"
-    } else if src.indexOf("VirtualList") >= 0 || src.indexOf("layoutVirtualWindow") >= 0 {
-        out = "visible rows: 398 .. 419 (21 mounted out of 100000) | offsetY: 13532.0px"
-    } else if src.indexOf("HistoryStack") >= 0 {
-        out = "Undo: Initial draft | Redo: Updated draft | depth: 2 / 100"
-    } else if src.indexOf("StateStore") >= 0 {
-        out = "Notified subscribers: 1 (header) | batched mutations: 2 -> 1 render pass"
-    } else if src.indexOf("fuzzyScore") >= 0 || src.indexOf("uiCommandPalette") >= 0 {
-        out = "query=\"split\" -> Split Pane Horizontally (score=108), Split Pane Vertically (score=108)"
-    } else if src.indexOf("ThemeRegistry") >= 0 {
-        out = "Loaded: Tokyo Night | total themes: 88 | designAuditCss issues: 0"
-    } else if src.indexOf("ShortcutRegistry") >= 0 || src.indexOf("FocusTreeManager") >= 0 {
-        out = "Mod+K -> Cmd+K (macos) | focusedId: save-btn | AXButton / UIA_ButtonControlTypeId / ATK_ROLE_PUSH_BUTTON"
-    } else if src.indexOf("Router") >= 0 || src.indexOf("I18nCatalog") >= 0 {
-        out = "Matched: /projects/:id (id=notes) | Welcome back, upkit"
-    } else if src.indexOf("HeadlessDriver") >= 0 {
-        out = "PASS toolbar interaction and design compliance (0.4ms, live_allocs=0, leaked_bytes=0)"
-    } else {
-        out = "Checked cleanly with upkit 0.4.2 (0 errors, 0 B leaked)"
-    }
-    const elapsed = typeof performance !== "undefined" ? Math.max(1, Math.round(performance.now() - t0)) : 1
-    return Promise.resolve({ ok: true, output: out, error: "", engine: "upkit-sim", elapsedMs: elapsed })
+export func runDocsSnippet(code, verifiedOutput) {
+    return runUpkitSnippet(code, verifiedOutput)
 }
 
 export func DocsInlineWidget({ widgetId, sec, theme, openStudioPreset }) {

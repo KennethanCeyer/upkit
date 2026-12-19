@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { highlightCode } from './CodeBlock.upx'
+import { CodeBlock } from './CodeBlock.upx'
 
-const INITIAL_NOTES = [
+export const INITIAL_NOTES = [
     {
         id: "release-notes.md",
         dir: "docs/",
@@ -31,9 +31,9 @@ const INITIAL_NOTES = [
 const PALETTE_THEMES = [
     { id: "mono-dark", label: "mono-dark" },
     { id: "mono-light", label: "mono-light" },
-    { id: "tokyo-night", label: "tokyo-night" },
-    { id: "dracula", label: "dracula" },
-    { id: "nord", label: "nord" }
+    { id: "high-contrast-dark", label: "high-contrast-dark" },
+    { id: "high-contrast-light", label: "high-contrast-light" },
+    { id: "monochrome-ink", label: "monochrome-ink" }
 ]
 
 const PALETTE_COMMANDS = [
@@ -87,8 +87,8 @@ func validateProjectName(name) {
     return { ok: true, message: "Valid package identifier." }
 }
 
-func buildSyncedCode(projectName, notes, winTheme, sidebarWidth, showTray, showStatus) {
-    const mode = winTheme === "mono-light" ? "light" : "dark"
+export func buildSyncedCode(projectName, notes, winTheme, sidebarWidth, showTray, showStatus) {
+    const mode = (winTheme === "mono-light" || winTheme === "high-contrast-light") ? "light" : "dark"
     const lines = [
         "import NativeHost from upkit.platform.native_host",
         "import ThemeRegistry from upkit.theme.tokens",
@@ -107,8 +107,11 @@ func buildSyncedCode(projectName, notes, winTheme, sidebarWidth, showTray, showS
         const snippet = n.content.length > 52 ? n.content.slice(0, 52) + "..." : n.content
         lines.push("    host.desktopAddItem(\"" + escapeUpStr(n.id) + "\", \"" + n.dir + " " + formatBytes(n.content) + "\", \"" + escapeUpStr(snippet) + "\")")
     }
-    const statusText = showStatus ? ("GTK3 Native  " + winTheme + "  Split " + sidebarWidth + "px") : ""
-    lines.push("    host.desktopRun(\"" + escapeUpStr(projectName) + " | upkit\", \"~/workspace\", \"" + mode + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")")
+    const statusText = showStatus ? ("Native  " + winTheme + "  Split " + sidebarWidth + "px") : ""
+    lines.push("    if host.windowAvailable() {")
+    lines.push("        _ = host.desktopRun(\"" + escapeUpStr(projectName) + " | upkit\", \"~/workspace\", \"" + mode + "\", 920, 560, 0, \"" + escapeUpStr(statusText) + "\")")
+    lines.push("    }")
+    lines.push("    print(\"App:\", \"" + escapeUpStr(projectName) + "\", \"| theme:\", theme.id, \"| items:\", " + notes.length + ")")
     if showTray {
         lines.push("    if tray > 0 { host.trayDestroy(tray) }")
     }
@@ -832,14 +835,15 @@ export func HeroAppDemo({ appTheme, openStudioPreset }) {
                 </div>}
 
                 {activeView === "code" && <div className="hero-app-code">
-                    <div className="hero-app-editor-bar">
-                        <span className="hero-app-editor-file">main.up (live state sync)</span>
-                        <button type="button" className="hero-app-mini-btn" onClick={copySyncedCode}>
-                            <i className={copiedCode ? "ri-check-line" : "ri-file-copy-line"} aria-hidden="true" />
-                            <span>{copiedCode ? "Copied" : "Copy"}</span>
-                        </button>
-                    </div>
-                    <pre className="hero-app-code-pre"><code>{highlightCode(syncedCode, "up")}</code></pre>
+                    <CodeBlock
+                        title="main.up (live state sync)"
+                        lang="up"
+                        code={syncedCode}
+                        runnable={true}
+                        output={"App: " + projectName + " | theme: " + winTheme + " | items: " + notes.length}
+                        actionLabel={openStudioPreset ? "Studio" : undefined}
+                        onRun={openStudioPreset ? () => openStudioPreset("notes") : undefined}
+                    />
                 </div>}
 
                 {paletteOpen && <div
@@ -892,7 +896,7 @@ export func HeroAppDemo({ appTheme, openStudioPreset }) {
             </div>
 
             {showStatus && <div className="hero-app-statusbar tnum">
-                <span>GTK3 / {winTheme}</span>
+                <span>Native / {winTheme}</span>
                 <span>Split {sidebarWidth}px / {lastEvent}</span>
             </div>}
         </>}

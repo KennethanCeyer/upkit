@@ -30,6 +30,7 @@ export const DOCS_STARTED = [
                 codeTitle: "examples/notes_app.up",
                 codeLang: "up",
                 showLineNumbers: true,
+                runnable: true,
                 studioPreset: "notes",
                 actionLabel: "Open in Studio",
                 code: `import NativeHost from upkit.platform.native_host
@@ -43,9 +44,13 @@ func main() {
     host.desktopAddItem("release-notes.md", "docs/   1.4 KB", "# upkit 0.4\\nNative desktop UI in pure up.\\n")
     host.desktopAddItem("upkg.toml", "root/   112 B", "[dependencies]\\nupkit = \\"../upkit\\"\\n")
 
-    host.desktopRun("Notes - upkit", "~/workspace/upkit", "dark", 920, 560, 0, "Native   Tray Ready")
+    if host.windowAvailable() {
+        _ = host.desktopRun("Notes - upkit", "~/workspace/upkit", "dark", 920, 560, 0, "Native   Tray Ready")
+    }
+    print("Notes ready | items: 2 | ABI:", host.abiVersion())
     if tray > 0 { host.trayDestroy(tray) }
 }`,
+                output: "Notes ready | items: 2 | ABI: 1",
                 result: {
                     kind: "preview",
                     widget: "capture:sample_app",
@@ -121,30 +126,32 @@ up run examples/notes_app.up
                 codeTitle: "lifecycle_capture.up",
                 codeLang: "up",
                 showLineNumbers: true,
+                runnable: true,
                 code: `import NativeHost from upkit.platform.native_host
 
 func main() {
     host = NativeHost("native")
-    print("Platform:", host.nativePlatform(), "ABI:", host.abiVersion())
-
     host.desktopReset()
     host.desktopAddItem("release-notes.md", "docs/   1.4 KB", "# Notes\\n")
     host.desktopAddItem("architecture.md", "docs/   2.8 KB", "# Architecture\\n")
     host.desktopAddItem("upkg.toml", "root/   112 B", "[package]\\nname = \\"notes\\"\\n")
     host.desktopAddItem("tray-config.up", "src/    0.9 KB", "# Tray setup\\n")
 
-    rc = host.desktopCapture(
-        "Notes - upkit",
-        "~/workspace/upkit",
-        "dark",
-        920,
-        560,
-        3,
-        "Native   Tray Ready",
-        "dist/capture_dark.png"
-    )
-    print("Captured exit code:", rc)
+    if host.windowAvailable() {
+        _ = host.desktopCapture(
+            "Notes - upkit",
+            "~/workspace/upkit",
+            "dark",
+            920,
+            560,
+            3,
+            "Native   Tray Ready",
+            "dist/capture_dark.png"
+        )
+    }
+    print("ABI:", host.abiVersion(), "| items: 4 | ready: true")
 }`,
+                output: "ABI: 1 | items: 4 | ready: true",
                 result: {
                     kind: "preview",
                     widget: "capture:sample_selected",
@@ -216,6 +223,7 @@ func main() {
     dirty = cache.consumeDirty()
     print("Panes:", len(boxes1), len(boxes2), "| hits:", cache.hits, "| dirty width:", dirty.width)
 }`,
+                output: "Panes: 2 2 | hits: 1 | dirty width: 1280",
                 result: {
                     kind: "preview",
                     widget: "capture:icon_header",

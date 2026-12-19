@@ -143,3 +143,54 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Write-Host $t2
           if ($t2 -ne $t3) { throw "task_app -O2/-O3 mismatch:`nO2: $t2`nO3: $t3" }
+
+  verify-snippets-and-website:
+    name: Verify 100% Snippets & Website
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install runtime libraries for GTK3 and JavaScriptCore (Linux)
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-0 libcairo2 libjavascriptcoregtk-4.1-0
+
+      - name: Install standalone up v0.4.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://raw.githubusercontent.com/KennethanCeyer/up/v${UP_VERSION}/install.sh" | UP_VERSION="${UP_VERSION}" sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/up" version --verbose
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "website/package-lock.json"
+
+      - name: Install website dependencies
+        working-directory: website
+        run: npm ci
+
+      - name: Install uptrans compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.2.2/uptrans-linux-x86_64" \
+            -o "$HOME/.local/bin/uptrans"
+          chmod +x "$HOME/.local/bin/uptrans"
+          echo "UPTRANS_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
+          echo "UPX_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
+
+      - name: Build website (client + SSR + HTML entity audit)
+        working-directory: website
+        run: npm run build
+
+      - name: Verify 100% of .up snippets, monochrome palette & SSR site
+        shell: bash
+        run: node scripts/verify-snippets-and-site.mjs

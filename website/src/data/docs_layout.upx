@@ -46,6 +46,7 @@ func main() {
     rects = layoutSolve(root, Rect(0.0, 0.0, 1000.0, 600.0))
     print("sidebar:", rects["sidebar"].width, "| main:", rects["main"].width)
 }`,
+                output: "sidebar: 220 | main: 744",
                 result: {
                     kind: "preview",
                     widget: "capture:flexbox",
@@ -122,6 +123,7 @@ func main() {
         print(boxes[i].id, "-> x=", r.x, "y=", r.y, "w=", r.width, "h=", r.height)
     }
 }`,
+                output: "cold-start -> x= 0 y= 0 w= 292 h= 120\nframe-time -> x= 304 y= 0 w= 292 h= 120\nrss -> x= 608 y= 0 w= 292 h= 120\nbinary -> x= 0 y= 132 w= 292 h= 120\nthemes -> x= 304 y= 132 w= 292 h= 120\ncoverage -> x= 608 y= 132 w= 292 h= 120",
                 result: {
                     kind: "preview",
                     widget: "capture:grid",
@@ -195,6 +197,7 @@ func main() {
     boxes = layoutComputeSplit(root, vp, 6.0)
     print("Hit:", layoutHitTest(boxes, 840.0, 560.0), "| panes:", len(boxes))
 }`,
+                output: "Hit: pane-output | panes: 3",
                 result: {
                     kind: "preview",
                     widget: "capture:splits",
@@ -258,6 +261,7 @@ func main() {
     mounted = sl.endIdx - sl.startIdx
     print("Mounted:", mounted, "of 100000 | range:", sl.startIdx, "..", sl.endIdx, "| offsetY:", sl.offsetY)
 }`,
+                output: "Mounted: 23 of 100000 | range: 397 .. 420 | offsetY: 13498",
                 result: {
                     kind: "preview",
                     widget: "capture:virtual",

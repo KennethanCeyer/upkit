@@ -45,6 +45,7 @@ func main() {
     hcCss = themeEmitCssVariables(mgr.current())
     print("Themes:", len(reg.listIds()), "| active:", mgr.current().id, "| issues:", len(issues), "| hc bytes:", len(hcCss))
 }`,
+                output: "Themes: 94 | active: high-contrast-dark | issues: 0 | hc bytes: 1012",
                 result: {
                     kind: "preview",
                     widget: "capture:themes",
@@ -111,6 +112,7 @@ func main() {
     bar.addChild(uiIconButton("btn-theme", "ri-contrast-2-line", "Toggle theme", "theme:toggle"))
     print("Toolbar icon controls:", len(bar.children))
 }`,
+                output: "Toolbar icon controls: 3",
                 result: {
                     kind: "preview",
                     widget: "capture:icon_header",
@@ -175,6 +177,7 @@ func main() {
     accepted = dnd.acceptFileDrop()
     print("Menu clamped x:", menu.x, "| activeIdx:", menu.activeIdx, "| staged:", staged, "| accepted:", len(accepted))
 }`,
+                output: "Menu clamped x: 700 | activeIdx: 2 | staged: 2 | accepted: 2",
                 result: {
                     kind: "preview",
                     widget: "capture:sample_selected",
@@ -236,6 +239,7 @@ func main() {
     sc.drawText(16, 12, 200, 16, 0xF4F4F5, SC_FONT_SMALL, "Waveform 48 kHz PCM")
     print("Media nodes:", len(panel.children), "| GuiScene ops:", sc.count())
 }`,
+                output: "Media nodes: 3 | GuiScene ops: 2",
                 result: {
                     kind: "preview",
                     widget: "capture:media",
@@ -307,6 +311,7 @@ func main() {
     _ = prefs.apply(true, true, false)
     print("Chord:", sr.displayChord("Mod+K"), "| next:", nextId, "| mac role:", a11yMapPlatformRole("button", "macos"), "| theme:", prefs.effectiveThemeId())
 }`,
+                output: "Chord: Cmd+K | next: save | mac role: AXButton | theme: high-contrast-dark",
                 result: {
                     kind: "preview",
                     widget: "capture:a11y",

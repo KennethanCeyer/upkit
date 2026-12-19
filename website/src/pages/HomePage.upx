@@ -3,6 +3,26 @@ import { AsciiHeroCanvas } from '../components/AsciiHeroCanvas.upx'
 import { HeroAppDemo } from '../components/HeroAppDemo.upx'
 import { ScrollShowcase } from '../components/ScrollShowcase.upx'
 import { BenchmarkChart } from '../components/BenchmarkChart.upx'
+import { CodeBlock } from '../components/CodeBlock.upx'
+
+export const HOME_QUICKSTART_CODE = `import Rect from upkit.core.layout
+import LayoutKind, insetsAll, LayoutNode, layoutSolve from upkit.layout.engine
+import ThemeRegistry, designAuditCss from upkit.theme.tokens
+
+func main() {
+    root = LayoutNode("shell", LayoutKind.Row)
+    root.style.gap = 12.0
+    root.style.padding = insetsAll(12.0)
+    _ = root.add(LayoutNode("sidebar", LayoutKind.Leaf).withSize(220.0, -1.0))
+    _ = root.add(LayoutNode("editor", LayoutKind.Leaf).withFlex(1.0, 1.0, 320.0))
+
+    rects = layoutSolve(root, Rect(0.0, 0.0, 960.0, 600.0))
+    reg = ThemeRegistry()
+    issues = designAuditCss(reg.get("mono-dark").id)
+    print("sidebar:", rects["sidebar"].width, "| editor:", rects["editor"].width, "| themes:", len(reg.listIds()), "| issues:", len(issues))
+}`
+
+export const HOME_QUICKSTART_OUTPUT = "sidebar: 220 | editor: 704 | themes: 94 | issues: 0"
 
 const FEATURES = [
     {
@@ -135,6 +155,17 @@ export func HomePage({ navigate, openStudioPreset, theme }) {
                         <h3 className="feature-title">{f.title}</h3>
                         <p className="feature-text">{f.text}</p>
                     </div>)}
+                </div>
+                <div style={{ marginTop: "32px" }}>
+                    <CodeBlock
+                        title="quickstart.up"
+                        lang="up"
+                        code={HOME_QUICKSTART_CODE}
+                        runnable={true}
+                        output={HOME_QUICKSTART_OUTPUT}
+                        actionLabel="Open in Studio"
+                        onRun={() => openStudioPreset && openStudioPreset("notes")}
+                    />
                 </div>
             </div>
         </section>
