@@ -1,217 +1,224 @@
 # upkit/src/native/macos_api.up - Pure up macOS Objective-C, AppKit, CoreFoundation, CoreGraphics, and CoreText bindings
 
 import c
+import math
+
+const MAC_OBJC_LIB: str = "/usr/lib/libobjc.A.dylib"
+const MAC_SYS_LIB: str = "/usr/lib/libSystem.B.dylib"
+const MAC_CF_LIB: str = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+const MAC_CG_LIB: str = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+const MAC_CT_LIB: str = "/System/Library/Frameworks/CoreText.framework/CoreText"
 
 # === Objective-C Runtime (/usr/lib/libobjc.A.dylib) ===
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_getClass")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_getClass")
 func macObjcGetClass(name: str) -> Ptr
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_allocateClassPair")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_allocateClassPair")
 func macObjcAllocClassPair(superCls: Ptr, name: str, extraBytes: uint64) -> Ptr
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_registerClassPair")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_registerClassPair")
 func macObjcRegisterClassPair(cls: Ptr) -> nil
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "class_addMethod")
+@c.extern(lib = MAC_OBJC_LIB, sym = "class_addMethod")
 func macClassAddMethod(cls: Ptr, sel: Ptr, imp: Ptr, types: str) -> int8
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "sel_registerName")
+@c.extern(lib = MAC_OBJC_LIB, sym = "sel_registerName")
 func macSelRegisterName(name: str) -> Ptr
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgPtr0(obj: Ptr, sel: Ptr) -> Ptr
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgPtr1(obj: Ptr, sel: Ptr, a0: Ptr) -> Ptr
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgPtr2(obj: Ptr, sel: Ptr, a0: Ptr, a1: Ptr) -> Ptr
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgPtrStr(obj: Ptr, sel: Ptr, s: str) -> Ptr
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgPtrF64(obj: Ptr, sel: Ptr, a0: float64) -> Ptr
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgPtrNextEvent(obj: Ptr, sel: Ptr, mask: uint64, untilDate: Ptr, mode: Ptr, dequeue: int8) -> Ptr
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgVoid0(obj: Ptr, sel: Ptr) -> nil
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgVoid1(obj: Ptr, sel: Ptr, a0: Ptr) -> nil
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgVoidBool(obj: Ptr, sel: Ptr, flag: int8) -> nil
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgVoidI64(obj: Ptr, sel: Ptr, v: int64) -> nil
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgVoidU64(obj: Ptr, sel: Ptr, v: uint64) -> nil
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgVoidF64(obj: Ptr, sel: Ptr, v: float64) -> nil
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgVoidPtrI64(obj: Ptr, sel: Ptr, p: Ptr, idx: int64) -> nil
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgBool0(obj: Ptr, sel: Ptr) -> int8
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgBool1(obj: Ptr, sel: Ptr, a0: Ptr) -> int8
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgBool2(obj: Ptr, sel: Ptr, a0: Ptr, a1: Ptr) -> int8
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgI64(obj: Ptr, sel: Ptr) -> int64
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgU64(obj: Ptr, sel: Ptr) -> uint64
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgU16(obj: Ptr, sel: Ptr) -> uint16
 
-@c.extern(lib = "/usr/lib/libobjc.A.dylib", sym = "objc_msgSend")
+@c.extern(lib = MAC_OBJC_LIB, sym = "objc_msgSend")
 func macMsgF64(obj: Ptr, sel: Ptr) -> float64
 
 # === CoreFoundation (/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation) ===
 
-@c.extern(lib = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", sym = "CFStringCreateWithCString")
+@c.extern(lib = MAC_CF_LIB, sym = "CFStringCreateWithCString")
 func macCfStrCreate(alloc: Ptr, cstr: str, encoding: uint32) -> Ptr
 
-@c.extern(lib = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", sym = "CFStringGetCString")
+@c.extern(lib = MAC_CF_LIB, sym = "CFStringGetCString")
 func macCfStrGetCString(cfStr: Ptr, buf: Ptr, bufSize: int64, encoding: uint32) -> int8
 
-@c.extern(lib = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", sym = "CFRelease")
+@c.extern(lib = MAC_CF_LIB, sym = "CFRelease")
 func macCfRelease(cf: Ptr) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", sym = "CFDictionaryCreateMutable")
+@c.extern(lib = MAC_CF_LIB, sym = "CFDictionaryCreateMutable")
 func macCfDictCreateMutable(alloc: Ptr, cap: int64, keyCbs: Ptr, valCbs: Ptr) -> Ptr
 
-@c.extern(lib = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", sym = "CFDictionarySetValue")
+@c.extern(lib = MAC_CF_LIB, sym = "CFDictionarySetValue")
 func macCfDictSetValue(dict: Ptr, key: Ptr, val: Ptr) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", sym = "CFAttributedStringCreate")
+@c.extern(lib = MAC_CF_LIB, sym = "CFAttributedStringCreate")
 func macCfAttrStrCreate(alloc: Ptr, strRef: Ptr, attrs: Ptr) -> Ptr
 
 # === CoreGraphics (/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics) ===
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGColorSpaceCreateDeviceRGB")
+@c.extern(lib = MAC_CG_LIB, sym = "CGColorSpaceCreateDeviceRGB")
 func macCgColorSpaceRgb() -> Ptr
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGColorSpaceRelease")
+@c.extern(lib = MAC_CG_LIB, sym = "CGColorSpaceRelease")
 func macCgColorSpaceRelease(cs: Ptr) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGColorCreate")
+@c.extern(lib = MAC_CG_LIB, sym = "CGColorCreate")
 func macCgColorCreate(cs: Ptr, comps: Ptr) -> Ptr
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGColorRelease")
+@c.extern(lib = MAC_CG_LIB, sym = "CGColorRelease")
 func macCgColorRelease(col: Ptr) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGBitmapContextCreate")
+@c.extern(lib = MAC_CG_LIB, sym = "CGBitmapContextCreate")
 func macCgBitmapCreate(data: Ptr, width: int64, height: int64, bpc: int64, bytesPerRow: int64, space: Ptr, bitmapInfo: uint32) -> Ptr
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGBitmapContextCreateImage")
+@c.extern(lib = MAC_CG_LIB, sym = "CGBitmapContextCreateImage")
 func macCgBitmapCreateImage(ctx: Ptr) -> Ptr
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGImageRelease")
+@c.extern(lib = MAC_CG_LIB, sym = "CGImageRelease")
 func macCgImageRelease(img: Ptr) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextRelease")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextRelease")
 func macCgContextRelease(ctx: Ptr) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSaveGState")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextSaveGState")
 func macCgSave(ctx: Ptr) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextRestoreGState")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextRestoreGState")
 func macCgRestore(ctx: Ptr) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextScaleCTM")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextScaleCTM")
 func macCgScale(ctx: Ptr, sx: float64, sy: float64) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetRGBFillColor")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextSetRGBFillColor")
 func macCgSetFillRgba(ctx: Ptr, r: float64, g: float64, b: float64, a: float64) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetRGBStrokeColor")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextSetRGBStrokeColor")
 func macCgSetStrokeRgba(ctx: Ptr, r: float64, g: float64, b: float64, a: float64) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetLineWidth")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextSetLineWidth")
 func macCgSetLineWidth(ctx: Ptr, w: float64) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetLineCap")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextSetLineCap")
 func macCgSetLineCap(ctx: Ptr, cap: int32) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetLineJoin")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextSetLineJoin")
 func macCgSetLineJoin(ctx: Ptr, join: int32) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextBeginPath")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextBeginPath")
 func macCgBeginPath(ctx: Ptr) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextMoveToPoint")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextMoveToPoint")
 func macCgMoveTo(ctx: Ptr, x: float64, y: float64) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextAddLineToPoint")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextAddLineToPoint")
 func macCgLineTo(ctx: Ptr, x: float64, y: float64) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextAddArc")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextAddArc")
 func macCgAddArc(ctx: Ptr, x: float64, y: float64, r: float64, a0: float64, a1: float64, cw: int32) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextClosePath")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextClosePath")
 func macCgClosePath(ctx: Ptr) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextFillPath")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextFillPath")
 func macCgFillPath(ctx: Ptr) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextEOFillPath")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextEOFillPath")
 func macCgEoFillPath(ctx: Ptr) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextFlush")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextFlush")
 func macCgFlush(ctx: Ptr) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextStrokePath")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextStrokePath")
 func macCgStrokePath(ctx: Ptr) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextClip")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextClip")
 func macCgClip(ctx: Ptr) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetTextPosition")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextSetTextPosition")
 func macCgSetTextPos(ctx: Ptr, x: float64, y: float64) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetShouldAntialias")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextSetShouldAntialias")
 func macCgSetAntialias(ctx: Ptr, flag: int8) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetAllowsFontSmoothing")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextSetAllowsFontSmoothing")
 func macCgSetAllowsFontSmooth(ctx: Ptr, flag: int8) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", sym = "CGContextSetShouldSmoothFonts")
+@c.extern(lib = MAC_CG_LIB, sym = "CGContextSetShouldSmoothFonts")
 func macCgSetShouldSmoothFonts(ctx: Ptr, flag: int8) -> nil
 
 # === CoreText (/System/Library/Frameworks/CoreText.framework/CoreText) ===
 
-@c.extern(lib = "/System/Library/Frameworks/CoreText.framework/CoreText", sym = "CTFontCreateWithName")
+@c.extern(lib = MAC_CT_LIB, sym = "CTFontCreateWithName")
 func macCtFontCreate(nameCf: Ptr, size: float64, matrix: Ptr) -> Ptr
 
-@c.extern(lib = "/System/Library/Frameworks/CoreText.framework/CoreText", sym = "CTFontCopyPostScriptName")
+@c.extern(lib = MAC_CT_LIB, sym = "CTFontCopyPostScriptName")
 func macCtFontCopyPsName(font: Ptr) -> Ptr
 
-@c.extern(lib = "/System/Library/Frameworks/CoreText.framework/CoreText", sym = "CTFontGetGlyphsForCharacters")
+@c.extern(lib = MAC_CT_LIB, sym = "CTFontGetGlyphsForCharacters")
 func macCtFontGetGlyphs(font: Ptr, charsU16: Ptr, glyphsU16: Ptr, count: int64) -> int8
 
-@c.extern(lib = "/System/Library/Frameworks/CoreText.framework/CoreText", sym = "CTFontCreateForString")
+@c.extern(lib = MAC_CT_LIB, sym = "CTFontCreateForString")
 func macCtFontCreateForStr(currentFont: Ptr, cfStr: Ptr, rangeLoc: int64, rangeLen: int64) -> Ptr
 
-@c.extern(lib = "/System/Library/Frameworks/CoreText.framework/CoreText", sym = "CTLineCreateWithAttributedString")
+@c.extern(lib = MAC_CT_LIB, sym = "CTLineCreateWithAttributedString")
 func macCtLineCreate(attrStr: Ptr) -> Ptr
 
-@c.extern(lib = "/System/Library/Frameworks/CoreText.framework/CoreText", sym = "CTLineDraw")
+@c.extern(lib = MAC_CT_LIB, sym = "CTLineDraw")
 func macCtLineDraw(line: Ptr, ctx: Ptr) -> nil
 
-@c.extern(lib = "/System/Library/Frameworks/CoreText.framework/CoreText", sym = "CTLineGetTypographicBounds")
+@c.extern(lib = MAC_CT_LIB, sym = "CTLineGetTypographicBounds")
 func macCtLineBounds(line: Ptr, asc: Ptr, desc: Ptr, lead: Ptr) -> float64
 
 # === High-level ABI-safe Helpers (Zero Struct-by-Value Across FFI) ===
@@ -429,7 +436,7 @@ func macPathRoundRectTopDown(cg: Ptr, winH: float, x: float, y: float, w: float,
         macPathRectTopDown(cg, winH, x, y, w, h)
         return
     }
-    pi = 3.141592653589793
+    pi = math.pi()
     halfPi = pi * 0.5
     yTop = winH - y
     yBot = winH - (y + h)
@@ -834,16 +841,16 @@ class MacImeHost {
 
 # === Lightweight Native System Telemetry (Mach + sysctl, zero subprocesses) ===
 
-@c.extern(lib = "/usr/lib/libSystem.B.dylib", sym = "mach_host_self")
+@c.extern(lib = MAC_SYS_LIB, sym = "mach_host_self")
 func macHostSelf() -> uint32
 
-@c.extern(lib = "/usr/lib/libSystem.B.dylib", sym = "host_statistics")
+@c.extern(lib = MAC_SYS_LIB, sym = "host_statistics")
 func macHostStatistics(host: uint32, flavor: int32, info: Ptr, count: Ptr) -> int32
 
-@c.extern(lib = "/usr/lib/libSystem.B.dylib", sym = "host_statistics64")
+@c.extern(lib = MAC_SYS_LIB, sym = "host_statistics64")
 func macHostStatistics64(host: uint32, flavor: int32, info: Ptr, count: Ptr) -> int32
 
-@c.extern(lib = "/usr/lib/libSystem.B.dylib", sym = "sysctlbyname")
+@c.extern(lib = MAC_SYS_LIB, sym = "sysctlbyname")
 func macSysctlByName(name: str, oldp: Ptr, oldlenp: Ptr, newp: Ptr, newlen: uint64) -> int32
 
 # Returns [activeTicks, totalTicks] or empty list on failure

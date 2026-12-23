@@ -1,5 +1,6 @@
 # upkit/src/layout/engine.up - 2-pass (measure -> arrange) declarative Flexbox/Grid/Stack layout solver & O(1) VirtualList
 
+import math
 import Rect from core.layout
 
 enum LayoutKind {
@@ -189,7 +190,7 @@ class LayoutNode {
 
 func clampAxis(val: float, minV: float, maxV: float) -> float {
     res = max(minV, val)
-    if maxV >= 0.0 && res > maxV { res = maxV }
+    if maxV >= 0.0 { return math.clamp(res, 0.0, maxV) }
     return max(0.0, res)
 }
 

@@ -5,6 +5,7 @@ import os
 import file
 import path
 import time
+import strings
 import platformCurrentOs from platform.platform
 
 # === Color & Unicode Helpers ===
@@ -69,40 +70,12 @@ func isCombiningCp(cp: int) -> bool {
 }
 
 func isWideCp(cp: int) -> bool {
-    if cp >= 0x1100 && cp <= 0x115F { return true }
-    if cp >= 0x2E80 && cp <= 0x303E { return true }
-    if cp >= 0x3041 && cp <= 0x33FF { return true }
-    if cp >= 0x3400 && cp <= 0x4DBF { return true }
-    if cp >= 0x4E00 && cp <= 0x9FFF { return true }
-    if cp >= 0xA960 && cp <= 0xA97F { return true }
-    if cp >= 0xAC00 && cp <= 0xD7FF { return true }
-    if cp >= 0xF900 && cp <= 0xFAFF { return true }
-    if cp >= 0xFE10 && cp <= 0xFE6F { return true }
-    if cp >= 0xFF01 && cp <= 0xFF60 { return true }
-    if cp >= 0xFFE0 && cp <= 0xFFE6 { return true }
-    if cp >= 0x1F300 && cp <= 0x1FAFF { return true }
-    return false
+    return strings.charWidth(cp) == 2
 }
 
 func gridEncodeUtf8Cp(cp: int) -> str {
     if cp <= 0 { return " " }
-    sb = StrBuf()
-    if cp < 128 {
-        sb.appendByte(byte(cp))
-    } else if cp < 2048 {
-        sb.appendByte(byte(192 | (cp >> 6)))
-        sb.appendByte(byte(128 | (cp & 63)))
-    } else if cp < 65536 {
-        sb.appendByte(byte(224 | (cp >> 12)))
-        sb.appendByte(byte(128 | ((cp >> 6) & 63)))
-        sb.appendByte(byte(128 | (cp & 63)))
-    } else {
-        sb.appendByte(byte(240 | (cp >> 18)))
-        sb.appendByte(byte(128 | ((cp >> 12) & 63)))
-        sb.appendByte(byte(128 | ((cp >> 6) & 63)))
-        sb.appendByte(byte(128 | (cp & 63)))
-    }
-    return sb.str()
+    return strings.fromCodePoint(cp)
 }
 
 # Procedural cell glyph decoder for pixel-exact Block Elements, Box Drawing, Braille, Powerline, and P10k fallback icons

@@ -6,36 +6,38 @@ import os
 import file
 import path
 import time
-import lock
-import process
+import http
 import platformCurrentOs from platform.platform
 import TermCell, parseHexColor, gridEncodeUtf8Cp from native.term_grid
 import mediaKindFromPath, trimMediaPathToken from native.media_preview
 
 # === Windows Registry WSL Distro Discovery (advapi32.dll, zero wsl.exe spawns) ===
 
-@c.extern(lib = "advapi32.dll", sym = "RegOpenKeyExW")
+const TS_ADVAPI32_LIB: str = "advapi32.dll"
+const TS_KERNEL32_LIB: str = "kernel32.dll"
+
+@c.extern(lib = TS_ADVAPI32_LIB, sym = "RegOpenKeyExW")
 func winRegOpenKeyExW(hKey: Ptr, subKey: Ptr, opts: uint32, sam: uint32, outKey: Ptr) -> int32
 
-@c.extern(lib = "advapi32.dll", sym = "RegEnumKeyExW")
+@c.extern(lib = TS_ADVAPI32_LIB, sym = "RegEnumKeyExW")
 func winRegEnumKeyExW(hKey: Ptr, idx: uint32, nameBuf: Ptr, nameLen: Ptr, res: Ptr, cls: Ptr, clsLen: Ptr, lastW: Ptr) -> int32
 
-@c.extern(lib = "advapi32.dll", sym = "RegQueryValueExW")
+@c.extern(lib = TS_ADVAPI32_LIB, sym = "RegQueryValueExW")
 func winRegQueryValueExW(hKey: Ptr, valName: Ptr, res: Ptr, ty: Ptr, data: Ptr, dataLen: Ptr) -> int32
 
-@c.extern(lib = "advapi32.dll", sym = "RegCloseKey")
+@c.extern(lib = TS_ADVAPI32_LIB, sym = "RegCloseKey")
 func winRegCloseKey(hKey: Ptr) -> int32
 
-@c.extern(lib = "kernel32.dll", sym = "GetFileAttributesW")
+@c.extern(lib = TS_KERNEL32_LIB, sym = "GetFileAttributesW")
 func winGetFileAttributesW(filePath: Ptr) -> uint32
 
-@c.extern(lib = "kernel32.dll", sym = "MoveFileExW")
+@c.extern(lib = TS_KERNEL32_LIB, sym = "MoveFileExW")
 func winMoveFileExW(existing: Ptr, newName: Ptr, flags: uint32) -> int32
 
-@c.extern(lib = "kernel32.dll", sym = "CopyFileW")
+@c.extern(lib = TS_KERNEL32_LIB, sym = "CopyFileW")
 func winCopyFileW(existing: Ptr, newName: Ptr, failIfExists: int32) -> int32
 
-@c.extern(lib = "kernel32.dll", sym = "CloseHandle")
+@c.extern(lib = TS_KERNEL32_LIB, sym = "CloseHandle")
 func winCloseHandleYt(h: Ptr) -> int32
 
 @c.extern(lib = "urlmon.dll", sym = "URLDownloadToFileW")
@@ -46,27 +48,6 @@ func winPostWakeMsg(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int32
 
 @c.extern(lib = "libglib-2.0.so.0", sym = "g_idle_add")
 func lxPostWakeIdle(fn: Ptr, data: Ptr) -> uint32
-
-@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fopen")
-func cFopen(filePath: str, mode: str) -> Ptr
-
-@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "popen")
-func cPopen(cmd: str, mode: str) -> Ptr
-
-@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fread")
-func cFread(buf: Ptr, sz: int64, cnt: int64, stream: Ptr) -> int64
-
-@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fwrite")
-func cFwrite(buf: Ptr, sz: int64, cnt: int64, stream: Ptr) -> int64
-
-@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "fclose")
-func cFclose(stream: Ptr) -> int32
-
-@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "pclose")
-func cPclose(stream: Ptr) -> int32
-
-@c.extern(lib = "libc.so.6|/usr/lib/libSystem.B.dylib", sym = "rename")
-func cRename(oldPath: str, newPath: str) -> int32
 
 @c.extern(lib = "libpthread.so.0|libc.so.6|/usr/lib/libSystem.B.dylib", sym = "pthread_detach")
 func cPthreadDetach(tid: int64) -> int32
@@ -190,7 +171,7 @@ func termResolveAnyLocalPath(rawTok: str, wslDistros: List<str>) -> str {
     if cand == "" || mediaKindFromPath(cand) == "" { return "" }
     if platformCurrentOs() != "windows" {
         if cand.startsWith("~/") {
-            h = os.env("HOME")
+            h = os.homeDir()
             if h != "" { cand = h + cand.readN(1, len(cand) - 1).toStr() }
         }
         if file.exists(cand) { return cand }
@@ -394,20 +375,23 @@ func ytFetchWorker(arg: Ptr) -> Ptr {
             try { file.remove(jsonTmp) } catch { pass }
         }
     } else {
-        fp = cPopen("curl -fsSL --max-time 6 -o '" + tmpPath + "' '" + urlHq + "' 2>/dev/null || curl -fsSL --max-time 6 -o '" + tmpPath + "' '" + urlMq + "' 2>/dev/null", "r")
-        if !fp.isNull() { cPclose(fp) }
-        if file.exists(tmpPath) { cRename(tmpPath, jpgPath) }
-        fp2 = cPopen("curl -fsSL --max-time 4 '" + oembedUrl + "' 2>/dev/null", "r")
-        if !fp2.isNull() {
-            buf = c.alloc(4096)
-            n = cFread(buf.ptr(), 1, 4095, fp2)
-            cPclose(fp2)
-            if n > 0 {
-                jb = buf.readStrN(n)
-                title = ytExtractJsonTitle(jb)
-                if title != "" {
-                    try { file.writeAll(titlePath, title) } catch { pass }
+        hdrs = Map<str, str>()
+        res = http.request("GET", urlHq, hdrs, "", 6000)
+        if !res.ok() || res.bodyBytes().len() == 0 {
+            res = http.request("GET", urlMq, hdrs, "", 6000)
+        }
+        if res.ok() && res.bodyBytes().len() > 0 {
+            try {
+                if file.writeBytes(tmpPath, res.bodyBytes()) >= 0 {
+                    _ = file.rename(tmpPath, jpgPath)
                 }
+            } catch { pass }
+        }
+        oRes = http.request("GET", oembedUrl, hdrs, "", 4000)
+        if oRes.ok() {
+            title = ytExtractJsonTitle(oRes.body())
+            if title != "" {
+                try { file.writeAll(titlePath, title) } catch { pass }
             }
         }
     }
@@ -965,8 +949,7 @@ func resolveCodeFilePath(raw: str, vtCwd: str, initialCwd: str, wslDistros: List
     isWin = platformCurrentOs() == "windows"
     # 1. Tilde home path
     if s.startsWith("~/") || s.startsWith("~\\") {
-        h = os.env("HOME")
-        if h == "" { h = os.env("USERPROFILE") }
+        h = os.homeDir()
         if h != "" {
             cand = h + s.readN(1, len(s) - 1).toStr()
             if isWin { cand = cand.replace("/", "\\") }
@@ -1005,8 +988,7 @@ func resolveCodeFilePath(raw: str, vtCwd: str, initialCwd: str, wslDistros: List
     # 3. Relative path (e.g. Desktop/upkit/src/native/win32_gui.up:10-20)
     rel = s
     if rel.startsWith("./") || rel.startsWith(".\\") { rel = rel.readN(2, len(rel) - 2).toStr() }
-    home = os.env("HOME")
-    if home == "" { home = os.env("USERPROFILE") }
+    home = os.homeDir()
     bases = [vtCwd, initialCwd, home, os.cwd()]
     for bi in range(len(bases)) {
         base = bases[bi]
@@ -1244,27 +1226,7 @@ func copyFileBinary(srcPath: str, dstPath: str) -> bool {
         dw = c.utf16(dstPath)
         return winCopyFileW(sw.ptr(), dw.ptr(), 0) != 0 && winPathExists(dstPath)
     }
-    sf = cFopen(srcPath, "rb")
-    if sf.isNull() { return false }
-    df = cFopen(dstPath, "wb")
-    if df.isNull() {
-        cFclose(sf)
-        return false
-    }
-    buf = c.alloc(65536)
-    ok = true
-    while true {
-        n = cFread(buf.ptr(), 1, 65536, sf)
-        if n <= 0 { break }
-        w = cFwrite(buf.ptr(), 1, n, df)
-        if w != n {
-            ok = false
-            break
-        }
-    }
-    cFclose(sf)
-    cFclose(df)
-    return ok && file.exists(dstPath)
+    return file.copy(srcPath, dstPath) && file.exists(dstPath)
 }
 
 func buildTempDropTargetPath(srcPath: str, tsMs: int, idx: int, total: int) -> str {

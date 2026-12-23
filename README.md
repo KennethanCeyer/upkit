@@ -33,10 +33,10 @@ Included modules:
 
 ## Install
 
-Requires [`up` v0.4.2](https://github.com/KennethanCeyer/up/releases/tag/v0.4.2) or later:
+Requires [`up` v0.5.0](https://github.com/KennethanCeyer/up/releases/tag/v0.5.0) or later:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.4.2/install.sh | UP_VERSION=0.4.2 sh
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.0/install.sh | UP_VERSION=0.5.0 sh
 ```
 
 Add `upkit` with [upkg](https://upkg.uplang.dev):
@@ -49,7 +49,7 @@ Or declare it in `upkg.toml` and run `up pkg install`:
 
 ```toml
 [toolchain]
-up = "0.4.2"
+up = "0.5.0"
 
 [dependencies]
 upkit = "^0.1.0"

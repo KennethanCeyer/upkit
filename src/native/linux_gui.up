@@ -6,8 +6,10 @@ import os
 import file
 import path
 import time
+import math
+import process
 import TermTheme, boxDrawingMask, classifyProceduralGlyph, saveClipboardRgbaToTempPng from native.term_grid
-import decodeFileUriToPath, cPopen, cPclose from native.term_select
+import decodeFileUriToPath from native.term_select
 import TermWindow, TermPane from native.term_workspace
 import TermAppState from native.term_state
 import guiCommitTabRename, guiSyncDpiScale, guiApplyWindowLayout, guiClearPointerFocusRing, guiCycleFocus, guiComputeFocusRing, guiComputeImeCaretRect from native.gui_state
@@ -130,7 +132,7 @@ class LxGuiCtx {
 
 func lxRoundedRectPath(cr: Ptr, x: float, y: float, w: float, h: float, rad: float) -> nil {
     r = min(rad, min(w * 0.5, h * 0.5))
-    pi = 3.141592653589793
+    pi = math.pi()
     lxCairoNewPath(cr)
     lxCairoArc(cr, x + w - r, y + r, r, -pi * 0.5, 0.0)
     lxCairoArc(cr, x + w - r, y + h - r, r, 0.0, pi * 0.5)
@@ -327,8 +329,7 @@ func lxApplyDispatchResult(ctx: LxGuiCtx, win: TermWindow, res: GuiDispatchResul
         if txt != "" { _ = ctx.app.routeImeCommit(win, txt); res.needPaint = true }
     }
     if res.openUrl != "" {
-        fp = cPopen("xdg-open '" + res.openUrl.replace("'", "") + "' >/dev/null 2>&1 &", "r")
-        if !fp.isNull() { cPclose(fp) }
+        _ = process.run(["sh", "-c", "xdg-open \"$1\" >/dev/null 2>&1 &", "--", res.openUrl])
     }
     if res.needSyncFonts { ctx.initFonts(ctx.app.fontSize) }
     if res.needLayout { lxLayoutWindow(ctx, win) }
@@ -765,7 +766,7 @@ func lxIdeRoundRectPath(cr: Ptr, x: float, y: float, w: float, h: float, rad: fl
     r = rad
     if r > w * 0.5 { r = w * 0.5 }
     if r > h * 0.5 { r = h * 0.5 }
-    pi = 3.141592653589793
+    pi = math.pi()
     lxCairoNewPath(cr)
     lxCairoArc(cr, x + w - r, y + r, r, -pi * 0.5, 0.0)
     lxCairoArc(cr, x + w - r, y + h - r, r, 0.0, pi * 0.5)

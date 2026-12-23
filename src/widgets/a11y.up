@@ -107,16 +107,7 @@ class FocusTreeManager {
             if scope != "" && nd.scopeId != scope { continue }
             if nd.tabIndex > 0 { positives.push(nd) } else { zeros.push(nd) }
         }
-        # Stable insertion sort for positive tabIndex ascending
-        for i in range(1, len(positives)) {
-            key = positives[i]
-            j = i - 1
-            while j >= 0 && positives[j].tabIndex > key.tabIndex {
-                positives[j + 1] = positives[j]
-                j -= 1
-            }
-            positives[j + 1] = key
-        }
+        positives.sort((a, b) => a.tabIndex - b.tabIndex)
         out = List<str>()
         for i in range(len(positives)) { out.push(positives[i].id) }
         for i in range(len(zeros)) { out.push(zeros[i].id) }

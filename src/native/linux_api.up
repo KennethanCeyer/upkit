@@ -70,313 +70,322 @@ class GdkEventScroll {
 
 # === GTK3 ===
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_init_check")
+const LX_GTK_LIB: str = "libgtk-3.so.0"
+const LX_GDK_LIB: str = "libgdk-3.so.0"
+const LX_GLIB_LIB: str = "libglib-2.0.so.0"
+const LX_GOBJECT_LIB: str = "libgobject-2.0.so.0"
+const LX_CAIRO_LIB: str = "libcairo.so.2"
+const LX_PANGO_LIB: str = "libpango-1.0.so.0"
+const LX_PANGOCAIRO_LIB: str = "libpangocairo-1.0.so.0"
+const LX_PIXBUF_LIB: str = "libgdk_pixbuf-2.0.so.0"
+
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_init_check")
 func lxGtkInitCheck(argc: Ptr, argv: Ptr) -> int32
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_events_pending")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_events_pending")
 func lxGtkEventsPending() -> int32
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_main_iteration_do")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_main_iteration_do")
 func lxGtkMainIterDo(blocking: int32) -> int32
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_main")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_main")
 func lxGtkMain() -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_main_quit")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_main_quit")
 func lxGtkMainQuit() -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_new")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_window_new")
 func lxGtkWindowNew(kind: int32) -> Ptr
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_set_title")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_window_set_title")
 func lxGtkWindowSetTitle(win: Ptr, title: str) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_set_default_size")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_window_set_default_size")
 func lxGtkWindowSetDefSize(win: Ptr, w: int32, h: int32) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_set_decorated")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_window_set_decorated")
 func lxGtkWindowSetDecorated(win: Ptr, dec: int32) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_iconify")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_window_iconify")
 func lxGtkWindowIconify(win: Ptr) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_maximize")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_window_maximize")
 func lxGtkWindowMaximize(win: Ptr) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_unmaximize")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_window_unmaximize")
 func lxGtkWindowUnmaximize(win: Ptr) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_is_maximized")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_window_is_maximized")
 func lxGtkWindowIsMaximized(win: Ptr) -> int32
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_begin_move_drag")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_window_begin_move_drag")
 func lxGtkWindowBeginMove(win: Ptr, btn: int32, rx: int32, ry: int32, ts: uint32) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_close")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_window_close")
 func lxGtkWindowClose(win: Ptr) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_drawing_area_new")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_drawing_area_new")
 func lxGtkDrawingAreaNew() -> Ptr
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_container_add")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_container_add")
 func lxGtkContainerAdd(cont: Ptr, child: Ptr) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_set_can_focus")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_widget_set_can_focus")
 func lxGtkSetCanFocus(w: Ptr, can: int32) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_grab_focus")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_widget_grab_focus")
 func lxGtkGrabFocus(w: Ptr) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_add_events")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_widget_add_events")
 func lxGtkAddEvents(w: Ptr, mask: int32) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_queue_draw")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_widget_queue_draw")
 func lxGtkQueueDraw(w: Ptr) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_destroy")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_widget_destroy")
 func lxGtkDestroy(w: Ptr) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_get_window")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_widget_get_window")
 func lxGtkGetWindow(w: Ptr) -> Ptr
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_get_allocated_width")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_widget_get_allocated_width")
 func lxGtkAllocW(w: Ptr) -> int32
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_get_allocated_height")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_widget_get_allocated_height")
 func lxGtkAllocH(w: Ptr) -> int32
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_widget_show_all")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_widget_show_all")
 func lxGtkShowAll(w: Ptr) -> nil
 
 # === GTK IMContext & Clipboard ===
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_multicontext_new")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_im_multicontext_new")
 func lxGtkImNew() -> Ptr
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_set_client_window")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_im_context_set_client_window")
 func lxGtkImSetWin(im: Ptr, gdkWin: Ptr) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_filter_keypress")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_im_context_filter_keypress")
 func lxGtkImFilterKey(im: Ptr, ev: Ptr) -> int32
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_focus_in")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_im_context_focus_in")
 func lxGtkImFocusIn(im: Ptr) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_focus_out")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_im_context_focus_out")
 func lxGtkImFocusOut(im: Ptr) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_set_cursor_location")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_im_context_set_cursor_location")
 func lxGtkImSetCursor(im: Ptr, rect: Ptr) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_get_preedit_string")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_im_context_get_preedit_string")
 func lxGtkImGetPreedit(im: Ptr, strOut: Ptr, attrsOut: Ptr, posOut: Ptr) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_set_use_preedit")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_im_context_set_use_preedit")
 func lxGtkImUsePreedit(im: Ptr, use: int32) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_im_context_reset")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_im_context_reset")
 func lxGtkImReset(im: Ptr) -> nil
 
-@c.extern(lib = "libgdk-3.so.0", sym = "gdk_atom_intern")
+@c.extern(lib = LX_GDK_LIB, sym = "gdk_atom_intern")
 func lxGdkAtomIntern(name: str, onlyIfExists: int32) -> Ptr
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_clipboard_get")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_clipboard_get")
 func lxGtkClipboardGet(sel: Ptr) -> Ptr
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_clipboard_set_text")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_clipboard_set_text")
 func lxGtkClipboardSetText(cb: Ptr, txt: str, n: int32) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_clipboard_wait_for_text")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_clipboard_wait_for_text")
 func lxGtkClipboardWaitText(cb: Ptr) -> Ptr
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_clipboard_wait_for_image")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_clipboard_wait_for_image")
 func lxGtkClipboardWaitImage(cb: Ptr) -> Ptr
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_drag_dest_set")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_drag_dest_set")
 func lxGtkDragDestSet(w: Ptr, flags: int32, targets: Ptr, nTargets: int32, actions: int32) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_drag_dest_add_uri_targets")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_drag_dest_add_uri_targets")
 func lxGtkDragDestAddUriTargets(w: Ptr) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_drag_dest_add_image_targets")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_drag_dest_add_image_targets")
 func lxGtkDragDestAddImageTargets(w: Ptr) -> nil
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_selection_data_get_uris")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_selection_data_get_uris")
 func lxGtkSelectionGetUris(selData: Ptr) -> Ptr
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_selection_data_get_pixbuf")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_selection_data_get_pixbuf")
 func lxGtkSelectionGetPixbuf(selData: Ptr) -> Ptr
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_drag_finish")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_drag_finish")
 func lxGtkDragFinish(ctx: Ptr, success: int32, del: int32, time: uint32) -> nil
 
-@c.extern(lib = "libglib-2.0.so.0", sym = "g_strfreev")
+@c.extern(lib = LX_GLIB_LIB, sym = "g_strfreev")
 func lxGStrfreev(strArr: Ptr) -> nil
 
-@c.extern(lib = "libgdk-3.so.0", sym = "gdk_keyval_to_unicode")
+@c.extern(lib = LX_GDK_LIB, sym = "gdk_keyval_to_unicode")
 func lxGdkKeyvalToUnicode(kv: uint32) -> uint32
 
 # === GLib / GObject ===
 
-@c.extern(lib = "libgobject-2.0.so.0", sym = "g_signal_connect_data")
+@c.extern(lib = LX_GOBJECT_LIB, sym = "g_signal_connect_data")
 func lxGSignalConnect(inst: Ptr, sig: str, cb: Ptr, data: Ptr, destroy: Ptr, flags: int32) -> uint64
 
-@c.extern(lib = "libgobject-2.0.so.0", sym = "g_object_unref")
+@c.extern(lib = LX_GOBJECT_LIB, sym = "g_object_unref")
 func lxGObjectUnref(obj: Ptr) -> nil
 
-@c.extern(lib = "libglib-2.0.so.0", sym = "g_free")
+@c.extern(lib = LX_GLIB_LIB, sym = "g_free")
 func lxGFree(p: Ptr) -> nil
 
-@c.extern(lib = "libglib-2.0.so.0", sym = "g_timeout_add")
+@c.extern(lib = LX_GLIB_LIB, sym = "g_timeout_add")
 func lxGTimeoutAdd(intervalMs: uint32, cb: Ptr, data: Ptr) -> uint32
 
 # === Cairo ===
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_image_surface_create")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_image_surface_create")
 func lxCairoImgSurfCreate(fmt: int32, w: int32, h: int32) -> Ptr
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_create")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_create")
 func lxCairoCreate(surf: Ptr) -> Ptr
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_destroy")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_destroy")
 func lxCairoDestroy(cr: Ptr) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_surface_destroy")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_surface_destroy")
 func lxCairoSurfDestroy(surf: Ptr) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_surface_write_to_png")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_surface_write_to_png")
 func lxCairoSurfWritePng(surf: Ptr, path: str) -> int32
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_set_source_rgba")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_set_source_rgba")
 func lxCairoSetRgba(cr: Ptr, r: float64, g: float64, b: float64, a: float64) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_rectangle")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_rectangle")
 func lxCairoRect(cr: Ptr, x: float64, y: float64, w: float64, h: float64) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_fill")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_fill")
 func lxCairoFill(cr: Ptr) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_set_fill_rule")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_set_fill_rule")
 func lxCairoSetFillRule(cr: Ptr, rule: int32) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_stroke")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_stroke")
 func lxCairoStroke(cr: Ptr) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_set_line_width")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_set_line_width")
 func lxCairoLineWidth(cr: Ptr, w: float64) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_set_line_cap")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_set_line_cap")
 func lxCairoLineCap(cr: Ptr, cap: int32) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_set_line_join")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_set_line_join")
 func lxCairoLineJoin(cr: Ptr, join: int32) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_move_to")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_move_to")
 func lxCairoMoveTo(cr: Ptr, x: float64, y: float64) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_line_to")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_line_to")
 func lxCairoLineTo(cr: Ptr, x: float64, y: float64) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_new_path")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_new_path")
 func lxCairoNewPath(cr: Ptr) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_close_path")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_close_path")
 func lxCairoClosePath(cr: Ptr) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_arc")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_arc")
 func lxCairoArc(cr: Ptr, xc: float64, yc: float64, rad: float64, a1: float64, a2: float64) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_save")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_save")
 func lxCairoSave(cr: Ptr) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_restore")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_restore")
 func lxCairoRestore(cr: Ptr) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_clip")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_clip")
 func lxCairoClip(cr: Ptr) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_scale")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_scale")
 func lxCairoScale(cr: Ptr, sx: float64, sy: float64) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_translate")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_translate")
 func lxCairoTranslate(cr: Ptr, tx: float64, ty: float64) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_paint")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_paint")
 func lxCairoPaint(cr: Ptr) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_select_font_face")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_select_font_face")
 func lxCairoSelectFont(cr: Ptr, fam: str, slant: int32, wt: int32) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_set_font_size")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_set_font_size")
 func lxCairoFontSize(cr: Ptr, sz: float64) -> nil
 
-@c.extern(lib = "libcairo.so.2", sym = "cairo_show_text")
+@c.extern(lib = LX_CAIRO_LIB, sym = "cairo_show_text")
 func lxCairoShowText(cr: Ptr, txt: str) -> nil
 
 # === Pango + PangoCairo (full Unicode/Korean/Emoji text shaping) ===
 
-@c.extern(lib = "libpangocairo-1.0.so.0", sym = "pango_cairo_create_layout")
+@c.extern(lib = LX_PANGOCAIRO_LIB, sym = "pango_cairo_create_layout")
 func lxPangoCreateLayout(cr: Ptr) -> Ptr
 
-@c.extern(lib = "libpangocairo-1.0.so.0", sym = "pango_cairo_update_layout")
+@c.extern(lib = LX_PANGOCAIRO_LIB, sym = "pango_cairo_update_layout")
 func lxPangoUpdateLayout(cr: Ptr, lay: Ptr) -> nil
 
-@c.extern(lib = "libpangocairo-1.0.so.0", sym = "pango_cairo_show_layout")
+@c.extern(lib = LX_PANGOCAIRO_LIB, sym = "pango_cairo_show_layout")
 func lxPangoShowLayout(cr: Ptr, lay: Ptr) -> nil
 
-@c.extern(lib = "libpango-1.0.so.0", sym = "pango_layout_set_text")
+@c.extern(lib = LX_PANGO_LIB, sym = "pango_layout_set_text")
 func lxPangoSetText(lay: Ptr, txt: str, n: int32) -> nil
 
-@c.extern(lib = "libpango-1.0.so.0", sym = "pango_layout_set_font_description")
+@c.extern(lib = LX_PANGO_LIB, sym = "pango_layout_set_font_description")
 func lxPangoSetFontDesc(lay: Ptr, desc: Ptr) -> nil
 
-@c.extern(lib = "libpango-1.0.so.0", sym = "pango_font_description_from_string")
+@c.extern(lib = LX_PANGO_LIB, sym = "pango_font_description_from_string")
 func lxPangoFontFromStr(s: str) -> Ptr
 
-@c.extern(lib = "libpango-1.0.so.0", sym = "pango_font_description_free")
+@c.extern(lib = LX_PANGO_LIB, sym = "pango_font_description_free")
 func lxPangoFontFree(desc: Ptr) -> nil
 
-@c.extern(lib = "libpango-1.0.so.0", sym = "pango_layout_get_pixel_size")
+@c.extern(lib = LX_PANGO_LIB, sym = "pango_layout_get_pixel_size")
 func lxPangoGetPixelSize(lay: Ptr, wOut: Ptr, hOut: Ptr) -> nil
 
 # === gdk-pixbuf + gdk_cairo (native PNG/JPG/BMP/GIF/WebP decoding) ===
 
-@c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_new_from_file")
+@c.extern(lib = LX_PIXBUF_LIB, sym = "gdk_pixbuf_new_from_file")
 func lxPixbufFromFile(path: str, err: Ptr) -> Ptr
 
-@c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_get_width")
+@c.extern(lib = LX_PIXBUF_LIB, sym = "gdk_pixbuf_get_width")
 func lxPixbufWidth(pb: Ptr) -> int32
 
-@c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_get_height")
+@c.extern(lib = LX_PIXBUF_LIB, sym = "gdk_pixbuf_get_height")
 func lxPixbufHeight(pb: Ptr) -> int32
 
-@c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_get_rowstride")
+@c.extern(lib = LX_PIXBUF_LIB, sym = "gdk_pixbuf_get_rowstride")
 func lxPixbufRowstride(pb: Ptr) -> int32
 
-@c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_get_n_channels")
+@c.extern(lib = LX_PIXBUF_LIB, sym = "gdk_pixbuf_get_n_channels")
 func lxPixbufNChannels(pb: Ptr) -> int32
 
-@c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_get_has_alpha")
+@c.extern(lib = LX_PIXBUF_LIB, sym = "gdk_pixbuf_get_has_alpha")
 func lxPixbufHasAlpha(pb: Ptr) -> int32
 
-@c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_get_pixels")
+@c.extern(lib = LX_PIXBUF_LIB, sym = "gdk_pixbuf_get_pixels")
 func lxPixbufPixels(pb: Ptr) -> Ptr
 
-@c.extern(lib = "libgdk-3.so.0", sym = "gdk_cairo_set_source_pixbuf")
+@c.extern(lib = LX_GDK_LIB, sym = "gdk_cairo_set_source_pixbuf")
 func lxGdkCairoSetPixbuf(cr: Ptr, pb: Ptr, x: float64, y: float64) -> nil
 
 # === Event-driven zero-poll GLib & GTK focus helpers ===
 
-@c.extern(lib = "libglib-2.0.so.0", sym = "g_unix_fd_add")
+@c.extern(lib = LX_GLIB_LIB, sym = "g_unix_fd_add")
 func lxGUnixFdAdd(fd: int32, cond: uint32, fn: Ptr, data: Ptr) -> uint32
 
-@c.extern(lib = "libglib-2.0.so.0", sym = "g_source_remove")
+@c.extern(lib = LX_GLIB_LIB, sym = "g_source_remove")
 func lxGSourceRemove(tag: uint32) -> int32
 
-@c.extern(lib = "libglib-2.0.so.0", sym = "g_idle_add")
+@c.extern(lib = LX_GLIB_LIB, sym = "g_idle_add")
 func lxGIdleAdd(fn: Ptr, data: Ptr) -> uint32
 
-@c.extern(lib = "libgtk-3.so.0", sym = "gtk_window_is_active")
+@c.extern(lib = LX_GTK_LIB, sym = "gtk_window_is_active")
 func lxGtkWindowIsActive(win: Ptr) -> int32
 
 func lxCairoSetHex(cr: Ptr, rgb: int, alpha: float) -> nil {

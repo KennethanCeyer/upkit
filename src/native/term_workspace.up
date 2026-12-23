@@ -5,11 +5,12 @@ import os
 import file
 import path
 import time
+import process
 import platformCurrentOs from platform.platform
 import NativePtyManager from native.pty_native
 import TermTheme, TermCell, isWideCp, isCombiningCp from native.term_grid
 import TermVt from native.term_vt
-import LineImageScan, RowLayout, StagedPasteSeg, TermTextInput, TermSearchHit, CodeRefHit, scanRowForImages, computeRowLayout, shouldStageLargePaste, countPasteLines, sanitizeDropFilename, buildTempDropTargetPath, formatDropBytes, copyFileBinary, hasImageExtension, cPopen, cFread, cPclose from native.term_select
+import LineImageScan, RowLayout, StagedPasteSeg, TermTextInput, TermSearchHit, CodeRefHit, scanRowForImages, computeRowLayout, shouldStageLargePaste, countPasteLines, sanitizeDropFilename, buildTempDropTargetPath, formatDropBytes, copyFileBinary, hasImageExtension from native.term_select
 import MediaPreviewInfo from native.media_preview
 
 class TermThumbHit {
@@ -829,14 +830,9 @@ class SysTelemetry {
     func sampleMacBattery(nowMs: int) -> nil {
         if this.lastBatSampleMs != 0 && (nowMs - this.lastBatSampleMs) < 15000 { return }
         this.lastBatSampleMs = nowMs
-        fp = cPopen("pmset -g batt 2>/dev/null", "r")
-        if fp.isNull() { return }
-        buf = c.alloc(512)
-        n = cFread(buf.ptr(), 1, 500, fp)
-        cPclose(fp)
-        if n > 0 {
-            buf.writeU8(int(n), 0)
-            parsed = parsePmsetBatt(buf.ptr().readStr())
+        r = process.run(["pmset", "-g", "batt"])
+        if r.ok() && r.stdout() != "" {
+            parsed = parsePmsetBatt(r.stdout())
             this.setBattery(parsed[0] == 1, parsed[1], parsed[2] == 1)
         }
     }
@@ -1161,7 +1157,7 @@ func termResolveSelfAgentExe() -> str {
             if file.exists(rel) { return rel }
         }
     }
-    home = os.env("HOME")
+    home = os.homeDir()
     if home != "" {
         c1 = path.join(home, ".local/bin/upterm")
         if file.exists(c1) { return c1 }

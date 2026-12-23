@@ -14,7 +14,7 @@ import CodePreviewCache from native.syntax
 import MediaPreviewCache, NativeAudioPlayer from native.media_preview
 import TermTheme, TermShell, parseHexColor, gridEncodeUtf8Cp, gridUtf8PopLastChar, gridWriteRgbaPng from native.term_grid
 import TermSearchHit, discoverWinWslDistros, guardrailCheckCmd, shouldStageLargePaste, countPasteLines, formatShellPathForPane, copyFileBinary from native.term_select
-import TermPane, TermTab, TermWindow, TermClipEntry, SysTelemetry, SuspendedItem, termShellQuoteSingle, termResolveSelfAgentExe from native.term_workspace
+import TermPane, TermTab, TermWindow, TermClipEntry, SysTelemetry, SuspendedItem, termResolveSelfAgentExe from native.term_workspace
 
 class TermAppState {
     pty: NativePtyManager
@@ -389,10 +389,8 @@ class TermAppState {
 
     func resolveStartCwd() -> str {
         if this.initialCwd != "" { return this.initialCwd }
-        h = os.env("HOME")
+        h = os.homeDir()
         if h != "" { return h }
-        uprof = os.env("USERPROFILE")
-        if uprof != "" { return uprof }
         return os.cwd()
     }
 
@@ -887,8 +885,7 @@ class TermAppState {
                 wCmd = "start /b cmd /c \"\\\"" + selfExe + "\\\" --agent-run-file \\\"" + pPath + "\\\" --model \\\"" + this.agentModelId + "\\\" --cwd \\\"" + workDir + "\\\" --plain > \\\"" + oPath + "\\\" 2>&1 & echo done > \\\"" + dPath + "\\\"\""
                 _ = process.exec(wCmd)
             } else {
-                pCmd = "(" + termShellQuoteSingle(selfExe) + " --agent-run-file " + termShellQuoteSingle(pPath) + " --model " + termShellQuoteSingle(this.agentModelId) + " --cwd " + termShellQuoteSingle(workDir) + " --plain > " + termShellQuoteSingle(oPath) + " 2>&1; printf done > " + termShellQuoteSingle(dPath) + ") </dev/null >/dev/null 2>&1 &"
-                _ = process.exec(pCmd)
+                _ = process.run(["sh", "-c", "(\"$1\" --agent-run-file \"$2\" --model \"$3\" --cwd \"$4\" --plain > \"$5\" 2>&1; printf done > \"$6\") </dev/null >/dev/null 2>&1 &", "--", selfExe, pPath, this.agentModelId, workDir, oPath, dPath])
             }
         } else {
             # Direct safe fallback when running inside standalone upkit tests without upterm binary
@@ -905,17 +902,21 @@ class TermAppState {
         if ql.startsWith("run ") {
             sub = q.readN(4, len(q) - 4).toStr().trim()
             if platformCurrentOs() == "windows" {
-                out = process.capture("cd /d \"" + workDir + "\" && " + sub + " 2>&1").trim()
+                r = process.run(["cmd", "/c", sub], workDir)
+                out = (r.stdout() + r.stderr()).trim()
             } else {
-                out = process.capture("cd " + termShellQuoteSingle(workDir) + " && " + sub + " 2>&1").trim()
+                r = process.run(["sh", "-c", sub], workDir)
+                out = (r.stdout() + r.stderr()).trim()
             }
         } else if ql == "pwd" || ql.contains("current directory") {
             out = workDir
         } else if ql == "ls" || ql.contains("list files") {
             if platformCurrentOs() == "windows" {
-                out = process.capture("dir /b \"" + workDir + "\" 2>&1").trim()
+                r = process.run(["cmd", "/c", "dir", "/b", workDir])
+                out = (r.stdout() + r.stderr()).trim()
             } else {
-                out = process.capture("ls -1 " + termShellQuoteSingle(workDir) + " 2>&1").trim()
+                r = process.run(["ls", "-1", workDir])
+                out = (r.stdout() + r.stderr()).trim()
             }
         } else {
             out = "[" + this.agentModelId + "] Local agent harness (" + workDir + ") for: " + q + " — use `run <cmd>`, `list files`, `git status`, or start Ollama for chat."

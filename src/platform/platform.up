@@ -3,6 +3,8 @@
 import os
 import file
 import path
+import bytes
+import encoding
 
 enum ClipboardKind {
     Empty = "empty"
@@ -103,7 +105,7 @@ func platformConfigDir(appName: str) -> str {
         appData = os.env("APPDATA")
         if appData != "" { return path.join(appData, appName) }
     }
-    home = os.env("HOME")
+    home = os.homeDir()
     if curOs == "macos" && home != "" {
         return path.join(path.join(path.join(home, "Library"), "Application Support"), appName)
     }
@@ -166,39 +168,8 @@ func platformHexNibble(b: int) -> int {
 }
 
 func platformHexToBase64(hex: str) -> str {
-    nBytes = len(hex) // 2
-    if nBytes <= 0 { return "" }
-    alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-    sb = StrBuf()
-    i = 0
-    while i < nBytes {
-        b0 = (platformHexNibble(hex.byteAt(i * 2)) << 4) | platformHexNibble(hex.byteAt(i * 2 + 1))
-        has1 = (i + 1) < nBytes
-        has2 = (i + 2) < nBytes
-        b1 = 0
-        if has1 {
-            b1 = (platformHexNibble(hex.byteAt((i + 1) * 2)) << 4) | platformHexNibble(hex.byteAt((i + 1) * 2 + 1))
-        }
-        b2 = 0
-        if has2 {
-            b2 = (platformHexNibble(hex.byteAt((i + 2) * 2)) << 4) | platformHexNibble(hex.byteAt((i + 2) * 2 + 1))
-        }
-        triple = (b0 << 16) | (b1 << 8) | b2
-        sb.appendByte(byte(alpha.byteAt((triple >> 18) & 63)))
-        sb.appendByte(byte(alpha.byteAt((triple >> 12) & 63)))
-        if has1 {
-            sb.appendByte(byte(alpha.byteAt((triple >> 6) & 63)))
-        } else {
-            sb.appendByte(byte(61))
-        }
-        if has2 {
-            sb.appendByte(byte(alpha.byteAt(triple & 63)))
-        } else {
-            sb.appendByte(byte(61))
-        }
-        i += 3
-    }
-    return sb.str()
+    if len(hex) < 2 { return "" }
+    return encoding.base64EncodeBytes(bytes.fromHex(hex))
 }
 
 func platformClipboardFromFile(filePath: str) -> ClipboardPayload {
@@ -209,10 +180,9 @@ func platformClipboardFromFile(filePath: str) -> ClipboardPayload {
     p.filePath = filePath
     p.fileName = path.base(filePath)
     if file.exists(filePath) {
-        hex = file.readHex(filePath)
-        b64 = platformHexToBase64(hex)
-        p.base64Data = b64
-        p.byteSize = len(hex) // 2
+        raw = file.readBytes(filePath)
+        p.base64Data = encoding.base64EncodeBytes(raw)
+        p.byteSize = raw.len()
     }
     return p
 }

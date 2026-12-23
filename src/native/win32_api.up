@@ -135,254 +135,262 @@ class WinCompositionForm {
 
 # === kernel32.dll ===
 
-@c.extern(lib = "kernel32.dll", sym = "GetModuleHandleW")
+const WIN_KERNEL32_LIB: str = "kernel32.dll"
+const WIN_USER32_LIB: str = "user32.dll"
+const WIN_GDI32_LIB: str = "gdi32.dll"
+const WIN_GDIPLUS_LIB: str = "gdiplus.dll"
+const WIN_IMM32_LIB: str = "imm32.dll"
+const WIN_SHELL32_LIB: str = "shell32.dll"
+const WIN_DWMAPI_LIB: str = "dwmapi.dll"
+
+@c.extern(lib = WIN_KERNEL32_LIB, sym = "GetModuleHandleW")
 func wGetModuleHandleW(name: Ptr) -> Ptr
 
-@c.extern(lib = "kernel32.dll", sym = "GlobalAlloc")
+@c.extern(lib = WIN_KERNEL32_LIB, sym = "GlobalAlloc")
 func wGlobalAlloc(flags: uint32, bytes: uint64) -> Ptr
 
-@c.extern(lib = "kernel32.dll", sym = "GlobalLock")
+@c.extern(lib = WIN_KERNEL32_LIB, sym = "GlobalLock")
 func wGlobalLock(hMem: Ptr) -> Ptr
 
-@c.extern(lib = "kernel32.dll", sym = "GlobalUnlock")
+@c.extern(lib = WIN_KERNEL32_LIB, sym = "GlobalUnlock")
 func wGlobalUnlock(hMem: Ptr) -> int32
 
-@c.extern(lib = "kernel32.dll", sym = "GlobalFree")
+@c.extern(lib = WIN_KERNEL32_LIB, sym = "GlobalFree")
 func wGlobalFree(hMem: Ptr) -> Ptr
 
-@c.extern(lib = "kernel32.dll", sym = "GlobalSize")
+@c.extern(lib = WIN_KERNEL32_LIB, sym = "GlobalSize")
 func wGlobalSize(hMem: Ptr) -> uint64
 
-@c.extern(lib = "kernel32.dll", sym = "GetTickCount64")
+@c.extern(lib = WIN_KERNEL32_LIB, sym = "GetTickCount64")
 func wGetTickCount64() -> uint64
 
 # === user32.dll ===
 
-@c.extern(lib = "user32.dll", sym = "RegisterClassExW")
+@c.extern(lib = WIN_USER32_LIB, sym = "RegisterClassExW")
 func wRegisterClassExW(wc: Ptr) -> uint16
 
-@c.extern(lib = "user32.dll", sym = "CreateWindowExW")
+@c.extern(lib = WIN_USER32_LIB, sym = "CreateWindowExW")
 func wCreateWindowExW(exStyle: uint32, cls: Ptr, title: Ptr, style: uint32, x: int32, y: int32, w: int32, h: int32, parent: Ptr, menu: Ptr, inst: Ptr, param: Ptr) -> Ptr
 
-@c.extern(lib = "user32.dll", sym = "DestroyWindow")
+@c.extern(lib = WIN_USER32_LIB, sym = "DestroyWindow")
 func wDestroyWindow(hwnd: Ptr) -> int32
 
-@c.extern(lib = "user32.dll", sym = "ShowWindow")
+@c.extern(lib = WIN_USER32_LIB, sym = "ShowWindow")
 func wShowWindow(hwnd: Ptr, cmd: int32) -> int32
 
-@c.extern(lib = "user32.dll", sym = "UpdateWindow")
+@c.extern(lib = WIN_USER32_LIB, sym = "UpdateWindow")
 func wUpdateWindow(hwnd: Ptr) -> int32
 
-@c.extern(lib = "user32.dll", sym = "SetWindowPos")
+@c.extern(lib = WIN_USER32_LIB, sym = "SetWindowPos")
 func wSetWindowPos(hwnd: Ptr, after: Ptr, x: int32, y: int32, cx: int32, cy: int32, flags: uint32) -> int32
 
-@c.extern(lib = "user32.dll", sym = "GetClientRect")
+@c.extern(lib = WIN_USER32_LIB, sym = "GetClientRect")
 func wGetClientRect(hwnd: Ptr, rect: Ptr) -> int32
 
-@c.extern(lib = "user32.dll", sym = "GetWindowRect")
+@c.extern(lib = WIN_USER32_LIB, sym = "GetWindowRect")
 func wGetWindowRect(hwnd: Ptr, rect: Ptr) -> int32
 
-@c.extern(lib = "user32.dll", sym = "ScreenToClient")
+@c.extern(lib = WIN_USER32_LIB, sym = "ScreenToClient")
 func wScreenToClient(hwnd: Ptr, pt: Ptr) -> int32
 
-@c.extern(lib = "user32.dll", sym = "InvalidateRect")
+@c.extern(lib = WIN_USER32_LIB, sym = "InvalidateRect")
 func wInvalidateRect(hwnd: Ptr, rect: Ptr, erase: int32) -> int32
 
-@c.extern(lib = "user32.dll", sym = "BeginPaint")
+@c.extern(lib = WIN_USER32_LIB, sym = "BeginPaint")
 func wBeginPaint(hwnd: Ptr, ps: Ptr) -> Ptr
 
-@c.extern(lib = "user32.dll", sym = "EndPaint")
+@c.extern(lib = WIN_USER32_LIB, sym = "EndPaint")
 func wEndPaint(hwnd: Ptr, ps: Ptr) -> int32
 
-@c.extern(lib = "user32.dll", sym = "GetDC")
+@c.extern(lib = WIN_USER32_LIB, sym = "GetDC")
 func wGetDC(hwnd: Ptr) -> Ptr
 
-@c.extern(lib = "user32.dll", sym = "ReleaseDC")
+@c.extern(lib = WIN_USER32_LIB, sym = "ReleaseDC")
 func wReleaseDC(hwnd: Ptr, hdc: Ptr) -> int32
 
-@c.extern(lib = "user32.dll", sym = "DefWindowProcW")
+@c.extern(lib = WIN_USER32_LIB, sym = "DefWindowProcW")
 func wDefWindowProcW(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64
 
-@c.extern(lib = "user32.dll", sym = "GetMessageW")
+@c.extern(lib = WIN_USER32_LIB, sym = "GetMessageW")
 func wGetMessageW(msg: Ptr, hwnd: Ptr, minF: uint32, maxF: uint32) -> int32
 
-@c.extern(lib = "user32.dll", sym = "PeekMessageW")
+@c.extern(lib = WIN_USER32_LIB, sym = "PeekMessageW")
 func wPeekMessageW(msg: Ptr, hwnd: Ptr, minF: uint32, maxF: uint32, rem: uint32) -> int32
 
-@c.extern(lib = "user32.dll", sym = "TranslateMessage")
+@c.extern(lib = WIN_USER32_LIB, sym = "TranslateMessage")
 func wTranslateMessage(msg: Ptr) -> int32
 
-@c.extern(lib = "user32.dll", sym = "DispatchMessageW")
+@c.extern(lib = WIN_USER32_LIB, sym = "DispatchMessageW")
 func wDispatchMessageW(msg: Ptr) -> int64
 
-@c.extern(lib = "user32.dll", sym = "PostMessageW")
+@c.extern(lib = WIN_USER32_LIB, sym = "PostMessageW")
 func wPostMessageW(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int32
 
-@c.extern(lib = "user32.dll", sym = "SendMessageW")
+@c.extern(lib = WIN_USER32_LIB, sym = "SendMessageW")
 func wSendMessageW(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64
 
-@c.extern(lib = "user32.dll", sym = "PostQuitMessage")
+@c.extern(lib = WIN_USER32_LIB, sym = "PostQuitMessage")
 func wPostQuitMessage(code: int32) -> nil
 
-@c.extern(lib = "user32.dll", sym = "SetTimer")
+@c.extern(lib = WIN_USER32_LIB, sym = "SetTimer")
 func wSetTimer(hwnd: Ptr, id: uint64, elapse: uint32, cb: Ptr) -> uint64
 
-@c.extern(lib = "user32.dll", sym = "KillTimer")
+@c.extern(lib = WIN_USER32_LIB, sym = "KillTimer")
 func wKillTimer(hwnd: Ptr, id: uint64) -> int32
 
-@c.extern(lib = "user32.dll", sym = "LoadCursorW")
+@c.extern(lib = WIN_USER32_LIB, sym = "LoadCursorW")
 func wLoadCursorW(inst: Ptr, name: Ptr) -> Ptr
 
-@c.extern(lib = "user32.dll", sym = "LoadIconW")
+@c.extern(lib = WIN_USER32_LIB, sym = "LoadIconW")
 func wLoadIconW(inst: Ptr, name: Ptr) -> Ptr
 
-@c.extern(lib = "user32.dll", sym = "SetCapture")
+@c.extern(lib = WIN_USER32_LIB, sym = "SetCapture")
 func wSetCapture(hwnd: Ptr) -> Ptr
 
-@c.extern(lib = "user32.dll", sym = "ReleaseCapture")
+@c.extern(lib = WIN_USER32_LIB, sym = "ReleaseCapture")
 func wReleaseCapture() -> int32
 
-@c.extern(lib = "user32.dll", sym = "TrackMouseEvent")
+@c.extern(lib = WIN_USER32_LIB, sym = "TrackMouseEvent")
 func wTrackMouseEvent(tme: Ptr) -> int32
 
-@c.extern(lib = "user32.dll", sym = "GetKeyState")
+@c.extern(lib = WIN_USER32_LIB, sym = "GetKeyState")
 func wGetKeyState(vk: int32) -> int16
 
-@c.extern(lib = "user32.dll", sym = "IsZoomed")
+@c.extern(lib = WIN_USER32_LIB, sym = "IsZoomed")
 func wIsZoomed(hwnd: Ptr) -> int32
 
-@c.extern(lib = "user32.dll", sym = "GetSystemMetrics")
+@c.extern(lib = WIN_USER32_LIB, sym = "GetSystemMetrics")
 func wGetSystemMetrics(idx: int32) -> int32
 
-@c.extern(lib = "user32.dll", sym = "SetWindowLongPtrW")
+@c.extern(lib = WIN_USER32_LIB, sym = "SetWindowLongPtrW")
 func wSetWindowLongPtrW(hwnd: Ptr, idx: int32, val: int64) -> int64
 
-@c.extern(lib = "user32.dll", sym = "GetWindowLongPtrW")
+@c.extern(lib = WIN_USER32_LIB, sym = "GetWindowLongPtrW")
 func wGetWindowLongPtrW(hwnd: Ptr, idx: int32) -> int64
 
-@c.extern(lib = "user32.dll", sym = "FillRect")
+@c.extern(lib = WIN_USER32_LIB, sym = "FillRect")
 func wFillRect(hdc: Ptr, rect: Ptr, brush: Ptr) -> int32
 
-@c.extern(lib = "user32.dll", sym = "DrawTextW")
+@c.extern(lib = WIN_USER32_LIB, sym = "DrawTextW")
 func wDrawTextW(hdc: Ptr, txt: Ptr, n: int32, rect: Ptr, fmt: uint32) -> int32
 
-@c.extern(lib = "user32.dll", sym = "OpenClipboard")
+@c.extern(lib = WIN_USER32_LIB, sym = "OpenClipboard")
 func wOpenClipboard(hwnd: Ptr) -> int32
 
-@c.extern(lib = "user32.dll", sym = "CloseClipboard")
+@c.extern(lib = WIN_USER32_LIB, sym = "CloseClipboard")
 func wCloseClipboard() -> int32
 
-@c.extern(lib = "user32.dll", sym = "EmptyClipboard")
+@c.extern(lib = WIN_USER32_LIB, sym = "EmptyClipboard")
 func wEmptyClipboard() -> int32
 
-@c.extern(lib = "user32.dll", sym = "GetClipboardData")
+@c.extern(lib = WIN_USER32_LIB, sym = "GetClipboardData")
 func wGetClipboardData(fmt: uint32) -> Ptr
 
-@c.extern(lib = "user32.dll", sym = "SetClipboardData")
+@c.extern(lib = WIN_USER32_LIB, sym = "SetClipboardData")
 func wSetClipboardData(fmt: uint32, hMem: Ptr) -> Ptr
 
-@c.extern(lib = "user32.dll", sym = "IsClipboardFormatAvailable")
+@c.extern(lib = WIN_USER32_LIB, sym = "IsClipboardFormatAvailable")
 func wIsClipboardFormatAvailable(fmt: uint32) -> int32
 
-@c.extern(lib = "user32.dll", sym = "SetProcessDpiAwarenessContext")
+@c.extern(lib = WIN_USER32_LIB, sym = "SetProcessDpiAwarenessContext")
 func wSetProcessDpiAware(ctx: int64) -> int32
 
 # === gdi32.dll & msimg32.dll ===
 
-@c.extern(lib = "gdi32.dll", sym = "CreateCompatibleDC")
+@c.extern(lib = WIN_GDI32_LIB, sym = "CreateCompatibleDC")
 func wCreateCompatibleDC(hdc: Ptr) -> Ptr
 
-@c.extern(lib = "gdi32.dll", sym = "DeleteDC")
+@c.extern(lib = WIN_GDI32_LIB, sym = "DeleteDC")
 func wDeleteDC(hdc: Ptr) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "CreateCompatibleBitmap")
+@c.extern(lib = WIN_GDI32_LIB, sym = "CreateCompatibleBitmap")
 func wCreateCompatibleBitmap(hdc: Ptr, w: int32, h: int32) -> Ptr
 
-@c.extern(lib = "gdi32.dll", sym = "CreateDIBSection")
+@c.extern(lib = WIN_GDI32_LIB, sym = "CreateDIBSection")
 func wCreateDIBSection(hdc: Ptr, bmi: Ptr, usage: uint32, bitsOut: Ptr, hSec: Ptr, off: uint32) -> Ptr
 
-@c.extern(lib = "gdi32.dll", sym = "SelectObject")
+@c.extern(lib = WIN_GDI32_LIB, sym = "SelectObject")
 func wSelectObject(hdc: Ptr, obj: Ptr) -> Ptr
 
-@c.extern(lib = "gdi32.dll", sym = "DeleteObject")
+@c.extern(lib = WIN_GDI32_LIB, sym = "DeleteObject")
 func wDeleteObject(obj: Ptr) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "GetStockObject")
+@c.extern(lib = WIN_GDI32_LIB, sym = "GetStockObject")
 func wGetStockObject(idx: int32) -> Ptr
 
-@c.extern(lib = "gdi32.dll", sym = "CreateSolidBrush")
+@c.extern(lib = WIN_GDI32_LIB, sym = "CreateSolidBrush")
 func wCreateSolidBrush(color: uint32) -> Ptr
 
-@c.extern(lib = "gdi32.dll", sym = "CreatePen")
+@c.extern(lib = WIN_GDI32_LIB, sym = "CreatePen")
 func wCreatePen(style: int32, width: int32, color: uint32) -> Ptr
 
-@c.extern(lib = "gdi32.dll", sym = "MoveToEx")
+@c.extern(lib = WIN_GDI32_LIB, sym = "MoveToEx")
 func wMoveToEx(hdc: Ptr, x: int32, y: int32, pt: Ptr) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "LineTo")
+@c.extern(lib = WIN_GDI32_LIB, sym = "LineTo")
 func wLineTo(hdc: Ptr, x: int32, y: int32) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "Rectangle")
+@c.extern(lib = WIN_GDI32_LIB, sym = "Rectangle")
 func wRectangle(hdc: Ptr, l: int32, t: int32, r: int32, b: int32) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "RoundRect")
+@c.extern(lib = WIN_GDI32_LIB, sym = "RoundRect")
 func wRoundRect(hdc: Ptr, l: int32, t: int32, r: int32, b: int32, rw: int32, rh: int32) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "CreateRoundRectRgn")
+@c.extern(lib = WIN_GDI32_LIB, sym = "CreateRoundRectRgn")
 func wCreateRoundRectRgn(l: int32, t: int32, r: int32, b: int32, rw: int32, rh: int32) -> Ptr
 
-@c.extern(lib = "gdi32.dll", sym = "SelectClipRgn")
+@c.extern(lib = WIN_GDI32_LIB, sym = "SelectClipRgn")
 func wSelectClipRgn(hdc: Ptr, hrgn: Ptr) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "SaveDC")
+@c.extern(lib = WIN_GDI32_LIB, sym = "SaveDC")
 func wSaveDC(hdc: Ptr) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "RestoreDC")
+@c.extern(lib = WIN_GDI32_LIB, sym = "RestoreDC")
 func wRestoreDC(hdc: Ptr, saved: int32) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "IntersectClipRect")
+@c.extern(lib = WIN_GDI32_LIB, sym = "IntersectClipRect")
 func wIntersectClipRect(hdc: Ptr, l: int32, t: int32, r: int32, b: int32) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "SetPolyFillMode")
+@c.extern(lib = WIN_GDI32_LIB, sym = "SetPolyFillMode")
 func wSetPolyFillMode(hdc: Ptr, mode: int32) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "PolyPolygon")
+@c.extern(lib = WIN_GDI32_LIB, sym = "PolyPolygon")
 func wPolyPolygon(hdc: Ptr, pts: Ptr, counts: Ptr, polyCount: int32) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "BitBlt")
+@c.extern(lib = WIN_GDI32_LIB, sym = "BitBlt")
 func wBitBlt(dst: Ptr, x: int32, y: int32, w: int32, h: int32, src: Ptr, sx: int32, sy: int32, rop: uint32) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "StretchBlt")
+@c.extern(lib = WIN_GDI32_LIB, sym = "StretchBlt")
 func wStretchBlt(dst: Ptr, dx: int32, dy: int32, dw: int32, dh: int32, src: Ptr, sx: int32, sy: int32, sw: int32, sh: int32, rop: uint32) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "SetStretchBltMode")
+@c.extern(lib = WIN_GDI32_LIB, sym = "SetStretchBltMode")
 func wSetStretchBltMode(hdc: Ptr, mode: int32) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "SetBkMode")
+@c.extern(lib = WIN_GDI32_LIB, sym = "SetBkMode")
 func wSetBkMode(hdc: Ptr, mode: int32) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "SetTextColor")
+@c.extern(lib = WIN_GDI32_LIB, sym = "SetTextColor")
 func wSetTextColor(hdc: Ptr, color: uint32) -> uint32
 
-@c.extern(lib = "gdi32.dll", sym = "TextOutW")
+@c.extern(lib = WIN_GDI32_LIB, sym = "TextOutW")
 func wTextOutW(hdc: Ptr, x: int32, y: int32, txt: Ptr, n: int32) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "CreateFontW")
+@c.extern(lib = WIN_GDI32_LIB, sym = "CreateFontW")
 func wCreateFontW(h: int32, w: int32, esc: int32, ori: int32, wt: int32, it: uint32, ul: uint32, st: uint32, cs: uint32, op: uint32, cp: uint32, q: uint32, paf: uint32, face: Ptr) -> Ptr
 
-@c.extern(lib = "gdi32.dll", sym = "GetTextMetricsW")
+@c.extern(lib = WIN_GDI32_LIB, sym = "GetTextMetricsW")
 func wGetTextMetricsW(hdc: Ptr, tm: Ptr) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "GetTextExtentPoint32W")
+@c.extern(lib = WIN_GDI32_LIB, sym = "GetTextExtentPoint32W")
 func wGetTextExtentPoint32W(hdc: Ptr, txt: Ptr, n: int32, sz: Ptr) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "SetDIBitsToDevice")
+@c.extern(lib = WIN_GDI32_LIB, sym = "SetDIBitsToDevice")
 func wSetDIBitsToDevice(hdc: Ptr, dx: int32, dy: int32, w: uint32, h: uint32, sx: int32, sy: int32, startScan: uint32, lines: uint32, bits: Ptr, bmi: Ptr, usage: uint32) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "StretchDIBits")
+@c.extern(lib = WIN_GDI32_LIB, sym = "StretchDIBits")
 func wStretchDIBits(hdc: Ptr, dx: int32, dy: int32, dw: int32, dh: int32, sx: int32, sy: int32, sw: int32, sh: int32, bits: Ptr, bmi: Ptr, usage: uint32, rop: uint32) -> int32
 
-@c.extern(lib = "gdi32.dll", sym = "GetDIBits")
+@c.extern(lib = WIN_GDI32_LIB, sym = "GetDIBits")
 func wGetDIBits(hdc: Ptr, hbmp: Ptr, start: uint32, lines: uint32, bits: Ptr, bmi: Ptr, usage: uint32) -> int32
 
 @c.extern(lib = "msimg32.dll", sym = "AlphaBlend")
@@ -390,86 +398,86 @@ func wAlphaBlend(dst: Ptr, dx: int32, dy: int32, dw: int32, dh: int32, src: Ptr,
 
 # === dwmapi.dll ===
 
-@c.extern(lib = "dwmapi.dll", sym = "DwmExtendFrameIntoClientArea")
+@c.extern(lib = WIN_DWMAPI_LIB, sym = "DwmExtendFrameIntoClientArea")
 func wDwmExtendFrame(hwnd: Ptr, margins: Ptr) -> int32
 
-@c.extern(lib = "dwmapi.dll", sym = "DwmSetWindowAttribute")
+@c.extern(lib = WIN_DWMAPI_LIB, sym = "DwmSetWindowAttribute")
 func wDwmSetWinAttr(hwnd: Ptr, attr: uint32, val: Ptr, sz: uint32) -> int32
 
 # === imm32.dll ===
 
-@c.extern(lib = "imm32.dll", sym = "ImmGetContext")
+@c.extern(lib = WIN_IMM32_LIB, sym = "ImmGetContext")
 func wImmGetContext(hwnd: Ptr) -> Ptr
 
-@c.extern(lib = "imm32.dll", sym = "ImmReleaseContext")
+@c.extern(lib = WIN_IMM32_LIB, sym = "ImmReleaseContext")
 func wImmReleaseContext(hwnd: Ptr, himc: Ptr) -> int32
 
-@c.extern(lib = "imm32.dll", sym = "ImmGetCompositionStringW")
+@c.extern(lib = WIN_IMM32_LIB, sym = "ImmGetCompositionStringW")
 func wImmGetCompStrW(himc: Ptr, idx: uint32, buf: Ptr, len: uint32) -> int32
 
-@c.extern(lib = "imm32.dll", sym = "ImmSetCompositionWindow")
+@c.extern(lib = WIN_IMM32_LIB, sym = "ImmSetCompositionWindow")
 func wImmSetCompWin(himc: Ptr, form: Ptr) -> int32
 
-@c.extern(lib = "imm32.dll", sym = "ImmNotifyIME")
+@c.extern(lib = WIN_IMM32_LIB, sym = "ImmNotifyIME")
 func wImmNotifyIme(himc: Ptr, dwAction: uint32, dwIndex: uint32, dwValue: uint32) -> int32
 
 # === gdiplus.dll (Flat C API for PNG/JPG/BMP/GIF/WebP decoding) ===
 
-@c.extern(lib = "gdiplus.dll", sym = "GdiplusStartup")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdiplusStartup")
 func wGdipStartup(tokenOut: Ptr, inp: Ptr, out: Ptr) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipCreateBitmapFromFile")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipCreateBitmapFromFile")
 func wGdipBitmapFromFile(fname: Ptr, bmpOut: Ptr) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipCreateHBITMAPFromBitmap")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipCreateHBITMAPFromBitmap")
 func wGdipCreateHBmp(bmp: Ptr, hbmpOut: Ptr, bgArgb: uint32) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipGetImageWidth")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipGetImageWidth")
 func wGdipImageWidth(img: Ptr, wOut: Ptr) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipGetImageHeight")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipGetImageHeight")
 func wGdipImageHeight(img: Ptr, hOut: Ptr) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipDisposeImage")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipDisposeImage")
 func wGdipDisposeImage(img: Ptr) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipCreateFromHDC")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipCreateFromHDC")
 func wGdipCreateFromHDC(hdc: Ptr, gOut: Ptr) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipDeleteGraphics")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipDeleteGraphics")
 func wGdipDeleteGraphics(g: Ptr) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipSetSmoothingMode")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipSetSmoothingMode")
 func wGdipSetSmoothingMode(g: Ptr, mode: int32) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipCreatePen1")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipCreatePen1")
 func wGdipCreatePen1(argb: uint32, width: float32, unit: int32, penOut: Ptr) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipSetPenLineCap197819")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipSetPenLineCap197819")
 func wGdipSetPenLineCap(pen: Ptr, startCap: int32, endCap: int32, dashCap: int32) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipDeletePen")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipDeletePen")
 func wGdipDeletePen(pen: Ptr) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipCreateSolidFill")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipCreateSolidFill")
 func wGdipCreateSolidFill(argb: uint32, brushOut: Ptr) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipDeleteBrush")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipDeleteBrush")
 func wGdipDeleteBrush(brush: Ptr) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipDrawLine")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipDrawLine")
 func wGdipDrawLine(g: Ptr, pen: Ptr, x1: float32, y1: float32, x2: float32, y2: float32) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipDrawRectangle")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipDrawRectangle")
 func wGdipDrawRect(g: Ptr, pen: Ptr, x: float32, y: float32, w: float32, h: float32) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipFillRectangle")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipFillRectangle")
 func wGdipFillRect(g: Ptr, brush: Ptr, x: float32, y: float32, w: float32, h: float32) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipDrawEllipse")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipDrawEllipse")
 func wGdipDrawEllipse(g: Ptr, pen: Ptr, x: float32, y: float32, w: float32, h: float32) -> int32
 
-@c.extern(lib = "gdiplus.dll", sym = "GdipFillEllipse")
+@c.extern(lib = WIN_GDIPLUS_LIB, sym = "GdipFillEllipse")
 func wGdipFillEllipse(g: Ptr, brush: Ptr, x: float32, y: float32, w: float32, h: float32) -> int32
 
 func rgbToArgb(rgb: int, alpha: int) -> int {
@@ -478,48 +486,48 @@ func rgbToArgb(rgb: int, alpha: int) -> int {
 
 # === shell32.dll ===
 
-@c.extern(lib = "shell32.dll", sym = "ShellExecuteW")
+@c.extern(lib = WIN_SHELL32_LIB, sym = "ShellExecuteW")
 func wShellExecuteW(hwnd: Ptr, op: Ptr, file: Ptr, params: Ptr, dir: Ptr, show: int32) -> Ptr
 
-@c.extern(lib = "shell32.dll", sym = "DragAcceptFiles")
+@c.extern(lib = WIN_SHELL32_LIB, sym = "DragAcceptFiles")
 func wDragAcceptFiles(hwnd: Ptr, accept: int32) -> nil
 
-@c.extern(lib = "shell32.dll", sym = "DragQueryFileW")
+@c.extern(lib = WIN_SHELL32_LIB, sym = "DragQueryFileW")
 func wDragQueryFileW(hDrop: Ptr, iFile: uint32, lpszFile: Ptr, cch: uint32) -> uint32
 
-@c.extern(lib = "shell32.dll", sym = "DragFinish")
+@c.extern(lib = WIN_SHELL32_LIB, sym = "DragFinish")
 func wDragFinish(hDrop: Ptr) -> nil
 
 # === Fast GDI DC_BRUSH + Focus/Minimized Checks + Blocking Pipe Read ===
 
-@c.extern(lib = "gdi32.dll", sym = "SetDCBrushColor")
+@c.extern(lib = WIN_GDI32_LIB, sym = "SetDCBrushColor")
 func wSetDCBrushColor(hdc: Ptr, color: uint32) -> uint32
 
-@c.extern(lib = "gdi32.dll", sym = "SetDCPenColor")
+@c.extern(lib = WIN_GDI32_LIB, sym = "SetDCPenColor")
 func wSetDCPenColor(hdc: Ptr, color: uint32) -> uint32
 
-@c.extern(lib = "user32.dll", sym = "GetDpiForWindow")
+@c.extern(lib = WIN_USER32_LIB, sym = "GetDpiForWindow")
 func wGetDpiForWindow(hwnd: Ptr) -> uint32
 
-@c.extern(lib = "user32.dll", sym = "GetForegroundWindow")
+@c.extern(lib = WIN_USER32_LIB, sym = "GetForegroundWindow")
 func wGetForegroundWindow() -> Ptr
 
-@c.extern(lib = "user32.dll", sym = "IsIconic")
+@c.extern(lib = WIN_USER32_LIB, sym = "IsIconic")
 func wIsIconic(hwnd: Ptr) -> int32
 
-@c.extern(lib = "kernel32.dll", sym = "ReadFile")
+@c.extern(lib = WIN_KERNEL32_LIB, sym = "ReadFile")
 func wReadFileSync(h: Ptr, buf: Ptr, toRead: uint32, got: Ptr, ovl: Ptr) -> int32
 
-@c.extern(lib = "kernel32.dll", sym = "Sleep")
+@c.extern(lib = WIN_KERNEL32_LIB, sym = "Sleep")
 func wSleepMs(ms: uint32) -> nil
 
-@c.extern(lib = "kernel32.dll", sym = "GetSystemTimes")
+@c.extern(lib = WIN_KERNEL32_LIB, sym = "GetSystemTimes")
 func wGetSystemTimes(idleTime: Ptr, kernelTime: Ptr, userTime: Ptr) -> int32
 
-@c.extern(lib = "kernel32.dll", sym = "GlobalMemoryStatusEx")
+@c.extern(lib = WIN_KERNEL32_LIB, sym = "GlobalMemoryStatusEx")
 func wGlobalMemoryStatusEx(buf: Ptr) -> int32
 
-@c.extern(lib = "kernel32.dll", sym = "GetSystemPowerStatus")
+@c.extern(lib = WIN_KERNEL32_LIB, sym = "GetSystemPowerStatus")
 func wGetSystemPowerStatus(buf: Ptr) -> int32
 
 # Returns [activeTicks, totalTicks] scaled down to avoid overflow, or empty list on failure
