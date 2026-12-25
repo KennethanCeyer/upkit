@@ -18,7 +18,9 @@ import time
 import platformCurrentOs from platform.platform
 
 const MP_KERNEL32_LIB: str = "kernel32.dll"
+const MP_WINMM_LIB: str = "winmm.dll"
 const MP_LIBC_LIB: str = "libc.so.6|/usr/lib/libSystem.B.dylib"
+const MP_GLIB_LIB: str = "libglib-2.0.so.0"
 
 @c.extern(lib = MP_KERNEL32_LIB, sym = "CreateFileW")
 func mpWinCreateFileW(name: Ptr, access: uint32, share: uint32, sec: Ptr, disp: uint32, flags: uint32, tmpl: Ptr) -> Ptr
@@ -32,7 +34,7 @@ func mpWinGetFileSizeEx(h: Ptr, outSz: Ptr) -> int32
 @c.extern(lib = MP_KERNEL32_LIB, sym = "CloseHandle")
 func mpWinCloseHandle(h: Ptr) -> int32
 
-@c.extern(lib = "winmm.dll", sym = "mciSendStringW")
+@c.extern(lib = MP_WINMM_LIB, sym = "mciSendStringW")
 func mpWinMciSendStringW(cmd: Ptr, retBuf: Ptr, retLen: uint32, cbHwnd: Ptr) -> uint32
 
 @c.extern(lib = MP_LIBC_LIB, sym = "fopen")
@@ -59,7 +61,7 @@ func mpCPclose(fp: Ptr) -> int32
 @c.extern(lib = MP_LIBC_LIB, sym = "rename")
 func mpCRename(oldPath: str, newPath: str) -> int32
 
-@c.extern(lib = "libglib-2.0.so.0", sym = "g_idle_add")
+@c.extern(lib = MP_GLIB_LIB, sym = "g_idle_add")
 func mpLxPostWakeIdle(fn: Ptr, data: Ptr) -> uint32
 
 @c.extern(lib = MP_LIBC_LIB, sym = "kill")
@@ -370,6 +372,33 @@ func mpRunThumbJob(mode: int, srcPath: str, outPath: str) -> nil {
     }
 }
 
+var gMpThumbGen: int = 0
+var gMpWakeTarget: Ptr = c.null()
+var gMpWakeData: Ptr = c.null()
+var gMpWorkerCursor: int = 0
+var gMpWorkerTids: List<int> = [0, 0, 0, 0, 0, 0, 0, 0]
+var gMpDedupHashes: List<int> = []
+
+func mpThumbGen() -> int {
+    return gMpThumbGen
+}
+
+func mpBumpThumbGen() -> nil {
+    gMpThumbGen = gMpThumbGen + 1
+}
+
+func mpGetWakeTarget() -> Ptr {
+    return gMpWakeTarget
+}
+
+func mpSetWakeTarget(target: Ptr) -> nil {
+    gMpWakeTarget = target
+}
+
+func mpGetWakeData() -> Ptr {
+    return gMpWakeData
+}
+
 @c.callback
 func mpThumbWorker(arg: Ptr) -> Ptr {
     if arg.isNull() { return c.null() }
@@ -379,21 +408,19 @@ func mpThumbWorker(arg: Ptr) -> Ptr {
     c.free(arg)
     mpRunThumbJob(mode, srcPath, outPath)
 
-    prev = c.getGlobal(200).addr()
-    c.setGlobal(200, c.ptr(prev + 1))
-    wakeFn = c.getGlobal(201)
-    if !wakeFn.isNull() {
-        mpLxPostWakeIdle(wakeFn, c.getGlobal(202))
+    gMpThumbGen = gMpThumbGen + 1
+    if !gMpWakeTarget.isNull() {
+        mpLxPostWakeIdle(gMpWakeTarget, gMpWakeData)
     }
     return c.null()
 }
 
 func mpDrainAsyncThumbs() -> int {
     joined = 0
-    for ti in range(8) {
-        tid = c.getGlobal(192 + ti).addr()
+    for ti in range(len(gMpWorkerTids)) {
+        tid = gMpWorkerTids[ti]
         if tid != 0 {
-            c.setGlobal(192 + ti, c.null())
+            gMpWorkerTids[ti] = 0
             c.joinThread(tid)
             joined += 1
         }
@@ -413,17 +440,16 @@ func mpSpawnThumbJob(mode: int, srcPath: str, outPath: str) -> bool {
         c.free(job)
         return false
     }
-    # Track joinable worker handles in slots 192..199 (ring cursor in slot 203)
-    # so mpDrainAsyncThumbs() cleanly joins all workers with 0 leaked bytes on exit.
-    cur = c.getGlobal(203).addr()
-    slot = 192 + (cur % 8)
-    c.setGlobal(203, c.ptr((cur + 1) & 0x7FFFFFFF))
-    oldTid = c.getGlobal(slot).addr()
+    # Track joinable worker handles in an 8-slot ring so mpDrainAsyncThumbs()
+    # cleanly joins all workers with 0 leaked bytes on exit.
+    idx = gMpWorkerCursor % 8
+    gMpWorkerCursor = (gMpWorkerCursor + 1) & 0x7FFFFFFF
+    oldTid = gMpWorkerTids[idx]
     if oldTid != 0 {
-        c.setGlobal(slot, c.null())
+        gMpWorkerTids[idx] = 0
         c.joinThread(oldTid)
     }
-    c.setGlobal(slot, c.ptr(tid))
+    gMpWorkerTids[idx] = tid
     return true
 }
 
@@ -434,17 +460,17 @@ func mpEnsureAsyncThumb(mode: int, srcPath: str, ext: str) -> str {
     if file.exists(outPath) { return outPath }
     # Only spawn async thumbnail workers when a live GUI wake handler is registered;
     # headless/CLI inspection must never leak orphan background threads.
-    if c.getGlobal(201).isNull() { return "" }
+    if gMpWakeTarget.isNull() { return "" }
 
-    # Dedup ring using atomic slots 204..251 (48 slots; preserves 200..203 for wake/gen/cursor)
-    freeSlot = -1
-    for si in range(48) {
-        cur = c.getGlobal(204 + si).addr()
-        if cur == h { return "" }
-        if cur == 0 && freeSlot < 0 { freeSlot = 204 + si }
+    # 48-entry dedup ring so each media file spawns at most one worker
+    for si in range(len(gMpDedupHashes)) {
+        if gMpDedupHashes[si] == h { return "" }
     }
-    if freeSlot < 0 { freeSlot = 204 + (h % 48) }
-    c.setGlobal(freeSlot, c.ptr(h))
+    if len(gMpDedupHashes) < 48 {
+        gMpDedupHashes.push(h)
+    } else {
+        gMpDedupHashes[h % 48] = h
+    }
 
     mpSpawnThumbJob(mode, srcPath, outPath)
     return ""

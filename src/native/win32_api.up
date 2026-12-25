@@ -393,7 +393,9 @@ func wStretchDIBits(hdc: Ptr, dx: int32, dy: int32, dw: int32, dh: int32, sx: in
 @c.extern(lib = WIN_GDI32_LIB, sym = "GetDIBits")
 func wGetDIBits(hdc: Ptr, hbmp: Ptr, start: uint32, lines: uint32, bits: Ptr, bmi: Ptr, usage: uint32) -> int32
 
-@c.extern(lib = "msimg32.dll", sym = "AlphaBlend")
+const WIN_MSIMG32_LIB: str = "msimg32.dll"
+
+@c.extern(lib = WIN_MSIMG32_LIB, sym = "AlphaBlend")
 func wAlphaBlend(dst: Ptr, dx: int32, dy: int32, dw: int32, dh: int32, src: Ptr, sx: int32, sy: int32, sw: int32, sh: int32, blendFn: uint32) -> int32
 
 # === dwmapi.dll ===

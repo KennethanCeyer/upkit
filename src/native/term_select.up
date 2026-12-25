@@ -9,12 +9,16 @@ import time
 import http
 import platformCurrentOs from platform.platform
 import TermCell, parseHexColor, gridEncodeUtf8Cp from native.term_grid
-import mediaKindFromPath, trimMediaPathToken from native.media_preview
+import mediaKindFromPath, trimMediaPathToken, mpThumbGen, mpBumpThumbGen, mpGetWakeTarget, mpGetWakeData from native.media_preview
 
 # === Windows Registry WSL Distro Discovery (advapi32.dll, zero wsl.exe spawns) ===
 
 const TS_ADVAPI32_LIB: str = "advapi32.dll"
 const TS_KERNEL32_LIB: str = "kernel32.dll"
+const TS_URLMON_LIB: str = "urlmon.dll"
+const TS_USER32_LIB: str = "user32.dll"
+const TS_GLIB_LIB: str = "libglib-2.0.so.0"
+const TS_PTHREAD_LIB: str = "libpthread.so.0|libc.so.6|/usr/lib/libSystem.B.dylib"
 
 @c.extern(lib = TS_ADVAPI32_LIB, sym = "RegOpenKeyExW")
 func winRegOpenKeyExW(hKey: Ptr, subKey: Ptr, opts: uint32, sam: uint32, outKey: Ptr) -> int32
@@ -40,16 +44,16 @@ func winCopyFileW(existing: Ptr, newName: Ptr, failIfExists: int32) -> int32
 @c.extern(lib = TS_KERNEL32_LIB, sym = "CloseHandle")
 func winCloseHandleYt(h: Ptr) -> int32
 
-@c.extern(lib = "urlmon.dll", sym = "URLDownloadToFileW")
+@c.extern(lib = TS_URLMON_LIB, sym = "URLDownloadToFileW")
 func winUrlDownloadToFileW(pCaller: Ptr, szUrl: Ptr, szFile: Ptr, dwReserved: uint32, lpfnCB: Ptr) -> int32
 
-@c.extern(lib = "user32.dll", sym = "PostMessageW")
+@c.extern(lib = TS_USER32_LIB, sym = "PostMessageW")
 func winPostWakeMsg(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int32
 
-@c.extern(lib = "libglib-2.0.so.0", sym = "g_idle_add")
+@c.extern(lib = TS_GLIB_LIB, sym = "g_idle_add")
 func lxPostWakeIdle(fn: Ptr, data: Ptr) -> uint32
 
-@c.extern(lib = "libpthread.so.0|libc.so.6|/usr/lib/libSystem.B.dylib", sym = "pthread_detach")
+@c.extern(lib = TS_PTHREAD_LIB, sym = "pthread_detach")
 func cPthreadDetach(tid: int64) -> int32
 
 
@@ -330,8 +334,10 @@ func ytHashId(vid: str) -> int {
     return h
 }
 
+var gYtDedupHashes: List<int> = []
+
 func ytThumbFetchGen() -> int {
-    return c.getGlobal(200).addr()
+    return mpThumbGen()
 }
 
 @c.callback
@@ -396,14 +402,13 @@ func ytFetchWorker(arg: Ptr) -> Ptr {
         }
     }
 
-    prev = c.getGlobal(200).addr()
-    c.setGlobal(200, c.ptr(prev + 1))
-    wakeTarget = c.getGlobal(201)
+    mpBumpThumbGen()
+    wakeTarget = mpGetWakeTarget()
     if !wakeTarget.isNull() {
         if isWin {
             winPostWakeMsg(wakeTarget, 32769, 0, 0)
         } else {
-            lxPostWakeIdle(wakeTarget, c.getGlobal(202))
+            lxPostWakeIdle(wakeTarget, mpGetWakeData())
         }
     }
     return c.null()
@@ -414,16 +419,16 @@ func ytEnsureThumb(vid: str) -> str {
     jpg = ytThumbPathFor(vid)
     if winPathExists(jpg) { return jpg }
 
-    # Lock-free 64-slot atomic dedup ring (slots 128..191) so each video ID downloads at most once
+    # 64-entry dedup ring so each video ID downloads at most once
     h = ytHashId(vid)
-    freeSlot = -1
-    for si in range(64) {
-        cur = c.getGlobal(128 + si).addr()
-        if cur == h { return "" }
-        if cur == 0 && freeSlot < 0 { freeSlot = 128 + si }
+    for si in range(len(gYtDedupHashes)) {
+        if gYtDedupHashes[si] == h { return "" }
     }
-    if freeSlot < 0 { freeSlot = 128 + (h % 64) }
-    c.setGlobal(freeSlot, c.ptr(h))
+    if len(gYtDedupHashes) < 64 {
+        gYtDedupHashes.push(h)
+    } else {
+        gYtDedupHashes[h % 64] = h
+    }
 
     # Pack raw C struct (thread-safe, zero shared up handles across OS threads)
     job = c.calloc(1, 800)

@@ -8,6 +8,8 @@ import platformCurrentOs from platform.platform
 # === POSIX PTY & process-group C bindings (Linux / macOS) ===
 
 const PTY_LIBC_LIB: str = "libc.so.6|/usr/lib/libSystem.B.dylib"
+const PTY_LINUX_LIBC_LIB: str = "libc.so.6"
+const PTY_FORKPTY_LIB: str = "libutil.so.1|libc.so.6|/usr/lib/libSystem.B.dylib"
 const PTY_DARWIN_LIB: str = "/usr/lib/libSystem.B.dylib"
 const PTY_KERNEL32_LIB: str = "kernel32.dll"
 const PTY_USER32_LIB: str = "user32.dll"
@@ -27,7 +29,7 @@ class PosixPollFd {
     revents: int16
 }
 
-@c.extern(lib = "libutil.so.1|libc.so.6|/usr/lib/libSystem.B.dylib", sym = "forkpty")
+@c.extern(lib = PTY_FORKPTY_LIB, sym = "forkpty")
 func lxForkpty(amaster: Ptr, name: Ptr, termp: Ptr, winp: Ptr) -> int32
 
 @c.extern(lib = PTY_LIBC_LIB, sym = "fcntl", variadic = true)
@@ -78,7 +80,7 @@ func lxKill(pid: int32, sig: int32) -> int32
 @c.extern(lib = PTY_LIBC_LIB, sym = "waitpid")
 func lxWaitpid(pid: int32, status: Ptr, opts: int32) -> int32
 
-@c.extern(lib = "libc.so.6", sym = "__errno_location")
+@c.extern(lib = PTY_LINUX_LIBC_LIB, sym = "__errno_location")
 func lxErrnoLoc() -> Ptr
 
 @c.extern(lib = PTY_DARWIN_LIB, sym = "__error")

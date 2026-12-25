@@ -9,6 +9,7 @@ import time
 import winCountErrorDialogs, winDetachConsoleIfGui from native.pty_native
 import TermTheme, boxDrawingMask, classifyProceduralGlyph, gridEncodeUtf8Cp from native.term_grid
 import scanLineForImages, ytThumbFetchGen from native.term_select
+import mpSetWakeTarget from native.media_preview
 import TermWindow, TermPane from native.term_workspace
 import TermAppState from native.term_state
 import guiComputeDpiFontPx, guiSyncDpiScale, guiApplyWindowLayout, guiClearPointerFocusRing, guiCycleFocus, guiComputeFocusRing, guiComputeImeCaretRect, guiHitTitlebarZone from native.gui_state
@@ -875,7 +876,7 @@ func winCreateHostWindow(ctx: WinGuiCtx, title: str, w: int, h: int, showIt: boo
     ctx.app.createTabInWindow(win, ctx.app.defaultShell, 100, 30, false)
     winLayoutWindow(ctx, win)
     if showIt {
-        c.setGlobal(201, hwnd)
+        mpSetWakeTarget(hwnd)
         winEnsurePaneReaders(ctx, win)
         wSetTimer(hwnd, 2, 520, c.null())
         wShowWindow(hwnd, 5)

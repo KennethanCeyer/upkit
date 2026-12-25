@@ -1049,7 +1049,8 @@ export func ScrollShowcase({ theme, navigate }) {
             setCanvasRunning(false)
         }
 
-        const tick = (nowMs) => {
+        let tick = null
+        tick = (nowMs) => {
             if !inViewRef.current || !visibleRef.current || reducedMotionRef.current {
                 stopLoop()
                 return
@@ -1142,7 +1143,8 @@ export func ScrollShowcase({ theme, navigate }) {
             window.clearTimeout(scrollUnlockTimerRef.current)
         }
 
-        const unlock = () => {
+        let unlock = null
+        unlock = () => {
             scrollLockRef.current = false
             if scrollUnlockTimerRef.current {
                 window.clearTimeout(scrollUnlockTimerRef.current)

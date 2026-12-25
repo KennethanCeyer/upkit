@@ -9,10 +9,13 @@ import Rect, SplitAxis, SplitNode, splitMakeBranch, layoutComputeSplit from core
 # === Linux GTK3 / GDK3 / Cairo / AppIndicator3 bindings ===
 
 const DESK_GTK_LIB: str = "libgtk-3.so.0"
+const DESK_GDK_LIB: str = "libgdk-3.so.0"
+const DESK_GDK_PIXBUF_LIB: str = "libgdk_pixbuf-2.0.so.0"
 const DESK_GOBJECT_LIB: str = "libgobject-2.0.so.0"
 const DESK_CAIRO_LIB: str = "libcairo.so.2"
 const DESK_X11_LIB: str = "libX11.so.6"
 const DESK_APPIND_LIB: str = "libappindicator3.so.1"
+const DESK_SHELL32_LIB: str = "shell32.dll"
 
 @c.extern(lib = DESK_GTK_LIB, sym = "gtk_init_check")
 func dGtkInitCheck(argc: Ptr, argv: Ptr) -> int32
@@ -155,7 +158,7 @@ func dGtkLabelXalign(w: Ptr, xa: float32) -> nil
 @c.extern(lib = DESK_GTK_LIB, sym = "gtk_image_new_from_pixbuf")
 func dGtkImageFromPixbuf(pb: Ptr) -> Ptr
 
-@c.extern(lib = "libgdk_pixbuf-2.0.so.0", sym = "gdk_pixbuf_new_from_file_at_scale")
+@c.extern(lib = DESK_GDK_PIXBUF_LIB, sym = "gdk_pixbuf_new_from_file_at_scale")
 func dGdkPixbufFromFileScale(path: str, w: int32, h: int32, aspect: int32, err: Ptr) -> Ptr
 
 @c.extern(lib = DESK_GTK_LIB, sym = "gtk_widget_get_style_context")
@@ -170,7 +173,7 @@ func dGtkCssNew() -> Ptr
 @c.extern(lib = DESK_GTK_LIB, sym = "gtk_css_provider_load_from_data")
 func dGtkCssLoad(prov: Ptr, data: str, n: int64, err: Ptr) -> int32
 
-@c.extern(lib = "libgdk-3.so.0", sym = "gdk_screen_get_default")
+@c.extern(lib = DESK_GDK_LIB, sym = "gdk_screen_get_default")
 func dGdkScreenDefault() -> Ptr
 
 @c.extern(lib = DESK_GTK_LIB, sym = "gtk_style_context_add_provider_for_screen")
@@ -346,7 +349,7 @@ func dXDestroyWindow(dpy: Ptr, win: uint64) -> int32
 @c.extern(lib = DESK_X11_LIB, sym = "XCloseDisplay")
 func dXCloseDisplay(dpy: Ptr) -> int32
 
-@c.extern(lib = "shell32.dll", sym = "Shell_NotifyIconW")
+@c.extern(lib = DESK_SHELL32_LIB, sym = "Shell_NotifyIconW")
 func winShellNotifyIconW(msg: uint32, data: Ptr) -> int32
 
 class DeskItem {
