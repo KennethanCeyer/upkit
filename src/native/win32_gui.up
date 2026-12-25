@@ -789,10 +789,13 @@ func winHandleNcHitTest(win: TermWindow, hwnd: Ptr, lp: int64) -> int64 {
     return 1
 }
 
+var gUpkitWinGuiCtx: Ptr = c.null()
+var gUpkitWinIdeCtx: Ptr = c.null()
+
 @c.callback
 func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
     if msg == 131 { return 0 }
-    gPtr = c.getGlobal(1)
+    gPtr = gUpkitWinGuiCtx
     if gPtr.isNull() { return wDefWindowProcW(hwnd, msg, wp, lp) }
     ctx = c.fromHandle<WinGuiCtx>(gPtr)
     wOpt = winFindWindowByHwnd(ctx.app, hwnd)
@@ -885,10 +888,10 @@ func win32RunApp(app: TermAppState, title: str, w: int, h: int) -> int {
     winDetachConsoleIfGui()
     ctx = WinGuiCtx(app)
     ctx.initFonts(app.fontSize)
-    c.setGlobal(1, c.handleOf(ctx))
+    gUpkitWinGuiCtx = c.handleOf(ctx)
     wOpt = winCreateHostWindow(ctx, title, w, h, true)
     if isNil(wOpt) {
-        c.setGlobal(1, c.null())
+        gUpkitWinGuiCtx = c.null()
         ctx.cleanup()
         return -1
     }
@@ -898,7 +901,7 @@ func win32RunApp(app: TermAppState, title: str, w: int, h: int) -> int {
         wDispatchMessageW(msg.cPtr())
     }
     app.shutdownAll()
-    c.setGlobal(1, c.null())
+    gUpkitWinGuiCtx = c.null()
     ctx.cleanup()
     return 0
 }
@@ -935,12 +938,12 @@ func win32SaveBmp(hdc: Ptr, hbmp: Ptr, w: int, h: int, outPath: str) -> bool {
 func win32SmokeTest(app: TermAppState) -> int {
     ctx = WinGuiCtx(app)
     ctx.initFonts(app.fontSize)
-    c.setGlobal(1, c.handleOf(ctx))
+    gUpkitWinGuiCtx = c.handleOf(ctx)
 
     errBefore = winCountErrorDialogs()
     wOpt = winCreateHostWindow(ctx, "upterm-smoke", 1024, 640, false)
     if isNil(wOpt) {
-        c.setGlobal(1, c.null())
+        gUpkitWinGuiCtx = c.null()
         ctx.cleanup()
         return -1
     }
@@ -955,7 +958,7 @@ func win32SmokeTest(app: TermAppState) -> int {
     if ht != 2 {
         wDestroyWindow(hwnd)
         app.shutdownAll()
-        c.setGlobal(1, c.null())
+        gUpkitWinGuiCtx = c.null()
         ctx.cleanup()
         return -2
     }
@@ -1023,7 +1026,7 @@ func win32SmokeTest(app: TermAppState) -> int {
 
     wDestroyWindow(hwnd)
     app.shutdownAll()
-    c.setGlobal(1, c.null())
+    gUpkitWinGuiCtx = c.null()
     ctx.cleanup()
 
     errAfter = winCountErrorDialogs()
@@ -1035,10 +1038,10 @@ func win32CaptureE2e(app: TermAppState, outDir: str) -> int {
     if outDir != "" && !file.exists(outDir) { file.mkdirAll(outDir) }
     ctx = WinGuiCtx(app)
     ctx.initFonts(app.fontSize)
-    c.setGlobal(1, c.handleOf(ctx))
+    gUpkitWinGuiCtx = c.handleOf(ctx)
     wOpt = winCreateHostWindow(ctx, "upterm-e2e", 1120, 720, false)
     if isNil(wOpt) {
-        c.setGlobal(1, c.null())
+        gUpkitWinGuiCtx = c.null()
         ctx.cleanup()
         return -1
     }
@@ -1063,7 +1066,7 @@ func win32CaptureE2e(app: TermAppState, outDir: str) -> int {
 
     wDestroyWindow(hwnd)
     app.shutdownAll()
-    c.setGlobal(1, c.null())
+    gUpkitWinGuiCtx = c.null()
     ctx.cleanup()
     if ok { return 0 }
     return -2
@@ -1285,7 +1288,7 @@ func win32IdePaintScene(ctx: WinIdeGuiCtx, hdc: Ptr, sc: IdeDockScene) -> nil {
 
 @c.callback
 func winIdeWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
-    gPtr = c.getGlobal(2)
+    gPtr = gUpkitWinIdeCtx
     if gPtr.isNull() { return wDefWindowProcW(hwnd, msg, wp, lp) }
     ctx = c.fromHandle<WinIdeGuiCtx>(gPtr)
 
@@ -1411,7 +1414,7 @@ func winIdeWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
 func win32RunIdeApp(state: IdeDockState, title: str, initW: int, initH: int) -> int {
     wSetProcessDpiAware(-4)
     ctx = WinIdeGuiCtx(state)
-    c.setGlobal(2, c.handleOf(ctx))
+    gUpkitWinIdeCtx = c.handleOf(ctx)
 
     clsName = c.utf16("UpkitNativeIdeWnd")
     wc = WinWndClassExW()
@@ -1426,7 +1429,7 @@ func win32RunIdeApp(state: IdeDockState, title: str, initW: int, initH: int) -> 
     wt = c.utf16(title)
     hwnd = wCreateWindowExW(0, clsName.ptr(), wt.ptr(), 0x00CF0000, 120, 80, max(640, initW), max(420, initH), c.null(), c.null(), ctx.hInst, c.null())
     if hwnd.isNull() {
-        c.setGlobal(2, c.null())
+        gUpkitWinIdeCtx = c.null()
         ctx.cleanup()
         return -1
     }
@@ -1439,7 +1442,7 @@ func win32RunIdeApp(state: IdeDockState, title: str, initW: int, initH: int) -> 
         wTranslateMessage(m.cPtr())
         wDispatchMessageW(m.cPtr())
     }
-    c.setGlobal(2, c.null())
+    gUpkitWinIdeCtx = c.null()
     ctx.cleanup()
     return 0
 }

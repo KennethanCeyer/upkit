@@ -157,12 +157,14 @@ class WinDocsRunner {
     }
 }
 
+var gUpkitWinDocsRunner: Ptr = c.null()
+
 @c.callback
 func winDocsWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
     if msg == 15 {
         ps = WinPaintStruct()
         hdc = wBeginPaint(hwnd, ps.cPtr())
-        gPtr = c.getGlobal(7)
+        gPtr = gUpkitWinDocsRunner
         if !gPtr.isNull() {
             rc = WinRect()
             wGetClientRect(hwnd, rc.cPtr())
@@ -218,7 +220,7 @@ func main() {
     isDark = mode != "light"
     scene = docsBuildScene(sceneName, w, h, isDark, false)
     runner = WinDocsRunner(scene, autoCloseMs)
-    c.setGlobal(7, c.handleOf(runner))
+    gUpkitWinDocsRunner = c.handleOf(runner)
 
     hInst = wGetModuleHandleW(c.null())
     clsName = c.utf16("UpkitDocsCaptureWnd")
@@ -259,6 +261,6 @@ func main() {
         wTranslateMessage(msg.cPtr())
         wDispatchMessageW(msg.cPtr())
     }
-    c.setGlobal(7, c.null())
+    gUpkitWinDocsRunner = c.null()
     runner.cleanup()
 }

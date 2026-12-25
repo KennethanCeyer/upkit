@@ -615,10 +615,12 @@ func macInvokeSubstringWithRange(nsStr: Ptr, loc: int, length: int) -> str {
     return macStrFromNs(retBox.readPtr(0))
 }
 
+var gUpkitMacImeCmdSel: Ptr = c.null()
+
 @c.callback
 func macImeDoCommandCb(self: Ptr, cmd: Ptr, aSel: Ptr) -> nil {
     # Capture command selector without invoking super (prevents NSBeep and unwanted newline edits)
-    c.setGlobal(50, aSel)
+    gUpkitMacImeCmdSel = aSel
 }
 
 func macEnsureImeTextViewClass() -> Ptr {
@@ -792,9 +794,9 @@ class MacImeHost {
         ic = macMsgPtr0(this.textView, macSel("inputContext"))
         if ic.isNull() { return res }
         res.wasComposing = macMsgBool0(this.textView, macSel("hasMarkedText")) != 0
-        c.setGlobal(50, c.null())
+        gUpkitMacImeCmdSel = c.null()
         handled = macMsgBool1(ic, macSel("handleEvent:"), ev) != 0
-        cmdSel = c.getGlobal(50)
+        cmdSel = gUpkitMacImeCmdSel
         res.handled = handled
         res.didCommand = !cmdSel.isNull()
         this.syncState(res)
