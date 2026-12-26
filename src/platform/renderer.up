@@ -1,14 +1,11 @@
 # upkit/src/platform/renderer.up - Flat minimal HTML/CSS/DOM renderer strictly compliant with design-style
 
+import encoding
 import NodeKind, UiNode from core.node
 import ThemeSpec, themeEmitCssVariables from theme.tokens
 
 func htmlEscape(s: str) -> str {
-    out = s.replace("&", "&amp;")
-    out = out.replace("<", "&lt;")
-    out = out.replace(">", "&gt;")
-    out = out.replace("\"", "&quot;")
-    return out
+    return encoding.htmlEscape(s)
 }
 
 func renderStylesAttr(styles: Map<str, str>) -> str {

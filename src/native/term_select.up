@@ -20,29 +20,27 @@ const TS_USER32_LIB: str = "user32.dll"
 const TS_GLIB_LIB: str = "libglib-2.0.so.0"
 const TS_PTHREAD_LIB: str = "libpthread.so.0|libc.so.6|/usr/lib/libSystem.B.dylib"
 
-@c.extern(lib = TS_ADVAPI32_LIB, sym = "RegOpenKeyExW")
-func winRegOpenKeyExW(hKey: Ptr, subKey: Ptr, opts: uint32, sam: uint32, outKey: Ptr) -> int32
+@c.extern(lib = TS_ADVAPI32_LIB) {
+    @c.extern(sym = "RegOpenKeyExW")
+    func winRegOpenKeyExW(hKey: Ptr, subKey: Ptr, opts: uint32, sam: uint32, outKey: Ptr) -> int32
+    @c.extern(sym = "RegEnumKeyExW")
+    func winRegEnumKeyExW(hKey: Ptr, idx: uint32, nameBuf: Ptr, nameLen: Ptr, res: Ptr, cls: Ptr, clsLen: Ptr, lastW: Ptr) -> int32
+    @c.extern(sym = "RegQueryValueExW")
+    func winRegQueryValueExW(hKey: Ptr, valName: Ptr, res: Ptr, ty: Ptr, data: Ptr, dataLen: Ptr) -> int32
+    @c.extern(sym = "RegCloseKey")
+    func winRegCloseKey(hKey: Ptr) -> int32
+}
 
-@c.extern(lib = TS_ADVAPI32_LIB, sym = "RegEnumKeyExW")
-func winRegEnumKeyExW(hKey: Ptr, idx: uint32, nameBuf: Ptr, nameLen: Ptr, res: Ptr, cls: Ptr, clsLen: Ptr, lastW: Ptr) -> int32
-
-@c.extern(lib = TS_ADVAPI32_LIB, sym = "RegQueryValueExW")
-func winRegQueryValueExW(hKey: Ptr, valName: Ptr, res: Ptr, ty: Ptr, data: Ptr, dataLen: Ptr) -> int32
-
-@c.extern(lib = TS_ADVAPI32_LIB, sym = "RegCloseKey")
-func winRegCloseKey(hKey: Ptr) -> int32
-
-@c.extern(lib = TS_KERNEL32_LIB, sym = "GetFileAttributesW")
-func winGetFileAttributesW(filePath: Ptr) -> uint32
-
-@c.extern(lib = TS_KERNEL32_LIB, sym = "MoveFileExW")
-func winMoveFileExW(existing: Ptr, newName: Ptr, flags: uint32) -> int32
-
-@c.extern(lib = TS_KERNEL32_LIB, sym = "CopyFileW")
-func winCopyFileW(existing: Ptr, newName: Ptr, failIfExists: int32) -> int32
-
-@c.extern(lib = TS_KERNEL32_LIB, sym = "CloseHandle")
-func winCloseHandleYt(h: Ptr) -> int32
+@c.extern(lib = TS_KERNEL32_LIB) {
+    @c.extern(sym = "GetFileAttributesW")
+    func winGetFileAttributesW(filePath: Ptr) -> uint32
+    @c.extern(sym = "MoveFileExW")
+    func winMoveFileExW(existing: Ptr, newName: Ptr, flags: uint32) -> int32
+    @c.extern(sym = "CopyFileW")
+    func winCopyFileW(existing: Ptr, newName: Ptr, failIfExists: int32) -> int32
+    @c.extern(sym = "CloseHandle")
+    func winCloseHandleYt(h: Ptr) -> int32
+}
 
 @c.extern(lib = TS_URLMON_LIB, sym = "URLDownloadToFileW")
 func winUrlDownloadToFileW(pCaller: Ptr, szUrl: Ptr, szFile: Ptr, dwReserved: uint32, lpfnCB: Ptr) -> int32

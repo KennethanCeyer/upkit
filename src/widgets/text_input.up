@@ -1,5 +1,6 @@
 # upkit/src/widgets/text_input.up - Multi-line TextInput / TextArea model with UTF-8/Hangul IME, selection, word nav, clipboard & Undo/Redo
 
+import strings
 import NodeKind, UiNode from core.node
 import UiEvent from core.events
 
@@ -8,25 +9,11 @@ func tiIsUtf8Cont(b: int) -> bool {
 }
 
 func tiPrevCp(s: str, idx: int) -> int {
-    n = len(s)
-    p = clamp(idx, 0, n)
-    if p <= 0 { return 0 }
-    p -= 1
-    while p > 0 && tiIsUtf8Cont(s.byteAt(p)) {
-        p -= 1
-    }
-    return p
+    return strings.utf8Prev(s, idx)
 }
 
 func tiNextCp(s: str, idx: int) -> int {
-    n = len(s)
-    p = clamp(idx, 0, n)
-    if p >= n { return n }
-    p += 1
-    while p < n && tiIsUtf8Cont(s.byteAt(p)) {
-        p += 1
-    }
-    return p
+    return strings.utf8Next(s, idx)
 }
 
 func tiIsWordByte(b: int) -> bool {
@@ -37,43 +24,8 @@ func tiIsWordByte(b: int) -> bool {
     return b == 95
 }
 
-func tiIsWideCodepoint(cp: int) -> bool {
-    if cp >= 0x1100 && cp <= 0x115F { return true }
-    if cp >= 0x2E80 && cp <= 0xA4CF { return true }
-    if cp >= 0xAC00 && cp <= 0xD7A3 { return true }
-    if cp >= 0xF900 && cp <= 0xFAFF { return true }
-    if cp >= 0xFE10 && cp <= 0xFE6F { return true }
-    if cp >= 0xFF00 && cp <= 0xFF60 { return true }
-    if cp >= 0xFFE0 && cp <= 0xFFE6 { return true }
-    if cp >= 0x1F300 && cp <= 0x1FAFF { return true }
-    return false
-}
-
 func tiDisplayCols(s: str) -> int {
-    n = len(s)
-    cols = 0
-    i = 0
-    while i < n {
-        b0 = s.byteAt(i)
-        cp = b0
-        step = 1
-        if b0 < 0x80 {
-            cp = b0
-            step = 1
-        } else if (b0 & 0xE0) == 0xC0 && i + 1 < n {
-            cp = ((b0 & 0x1F) << 6) | (s.byteAt(i + 1) & 0x3F)
-            step = 2
-        } else if (b0 & 0xF0) == 0xE0 && i + 2 < n {
-            cp = ((b0 & 0x0F) << 12) | ((s.byteAt(i + 1) & 0x3F) << 6) | (s.byteAt(i + 2) & 0x3F)
-            step = 3
-        } else if (b0 & 0xF8) == 0xF0 && i + 3 < n {
-            cp = ((b0 & 0x07) << 18) | ((s.byteAt(i + 1) & 0x3F) << 12) | ((s.byteAt(i + 2) & 0x3F) << 6) | (s.byteAt(i + 3) & 0x3F)
-            step = 4
-        }
-        if tiIsWideCodepoint(cp) { cols += 2 } else { cols += 1 }
-        i += step
-    }
-    return cols
+    return strings.displayWidth(s)
 }
 
 func tiSlice(s: str, start: int, count: int) -> str {

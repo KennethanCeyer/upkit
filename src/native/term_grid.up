@@ -2,6 +2,7 @@
 
 import c
 import os
+import bytes
 import file
 import path
 import time
@@ -256,13 +257,6 @@ class TermCell {
 
 # === Zero-Dependency Standard RGBA PNG Writer (for Clipboard Image -> Temp PNG Path Paste) ===
 
-func pngPushBe32(out: List<int>, v: int) -> nil {
-    out.push((v >> 24) & 255)
-    out.push((v >> 16) & 255)
-    out.push((v >> 8) & 255)
-    out.push(v & 255)
-}
-
 func pngUpdateCrc(crcIn: int, b: int) -> int {
     crc = crcIn ^ (b & 255)
     for k in range(8) {
@@ -272,32 +266,29 @@ func pngUpdateCrc(crcIn: int, b: int) -> int {
     return crc
 }
 
-func pngAppendChunk(out: List<int>, t0: int, t1: int, t2: int, t3: int, payload: List<int>) -> nil {
-    pngPushBe32(out, len(payload))
-    out.push(t0)
-    out.push(t1)
-    out.push(t2)
-    out.push(t3)
+func pngAppendChunk(out: ByteBuf, t0: int, t1: int, t2: int, t3: int, payload: Bytes) -> nil {
+    n = payload.len()
+    out.pushU32Be(n)
+    out.push(t0).push(t1).push(t2).push(t3)
     crc = 0xFFFFFFFF
     crc = pngUpdateCrc(crc, t0)
     crc = pngUpdateCrc(crc, t1)
     crc = pngUpdateCrc(crc, t2)
     crc = pngUpdateCrc(crc, t3)
-    for i in range(len(payload)) {
+    for i in range(n) {
         v = payload[i] & 255
-        out.push(v)
         crc = pngUpdateCrc(crc, v)
     }
-    pngPushBe32(out, crc ^ 0xFFFFFFFF)
+    if n > 0 { out.pushBytes(payload) }
+    out.pushU32Be(crc ^ 0xFFFFFFFF)
 }
 
 func gridWriteRgbaPng(outPath: str, rgbaPtr: Ptr, w: int, h: int) -> bool {
     if outPath == "" || rgbaPtr.isNull() || w <= 0 || h <= 0 || w > 4096 || h > 4096 { return false }
     rowBytes = 1 + w * 4
     rawLen = rowBytes * h
-    zdata = List<int>()
-    zdata.push(0x78)
-    zdata.push(0x01)
+    zdata = bytes.buf(rawLen + 64)
+    zdata.push(0x78).push(0x01)
     s1 = 1
     s2 = 0
     off = 0
@@ -307,11 +298,8 @@ func gridWriteRgbaPng(outPath: str, rgbaPtr: Ptr, w: int, h: int) -> bool {
         isLast = 0
         if off + chunk >= rawLen { isLast = 1 }
         zdata.push(isLast)
-        zdata.push(chunk & 255)
-        zdata.push((chunk >> 8) & 255)
-        nlen = (~chunk) & 65535
-        zdata.push(nlen & 255)
-        zdata.push((nlen >> 8) & 255)
+        zdata.pushU16Le(chunk)
+        zdata.pushU16Le((~chunk) & 65535)
         for k in range(chunk) {
             pos = off + k
             y = pos / rowBytes
@@ -326,23 +314,17 @@ func gridWriteRgbaPng(outPath: str, rgbaPtr: Ptr, w: int, h: int) -> bool {
         }
         off += chunk
     }
-    pngPushBe32(zdata, (s2 << 16) | s1)
+    zdata.pushU32Be((s2 << 16) | s1)
 
-    png = List<int>()
-    sig = [137, 80, 78, 71, 13, 10, 26, 10]
-    for i in range(len(sig)) { png.push(sig[i]) }
-    ihdr = List<int>()
-    pngPushBe32(ihdr, w)
-    pngPushBe32(ihdr, h)
-    ihdr.push(8)
-    ihdr.push(6)
-    ihdr.push(0)
-    ihdr.push(0)
-    ihdr.push(0)
-    pngAppendChunk(png, 73, 72, 68, 82, ihdr)
-    pngAppendChunk(png, 73, 68, 65, 84, zdata)
-    pngAppendChunk(png, 73, 69, 78, 68, List<int>())
-    return file.writeByteList(outPath, png) == len(png)
+    png = bytes.buf(zdata.len() + 64)
+    png.push(137).push(80).push(78).push(71).push(13).push(10).push(26).push(10)
+    ihdr = bytes.buf(13)
+    ihdr.pushU32Be(w).pushU32Be(h).push(8).push(6).push(0).push(0).push(0)
+    pngAppendChunk(png, 73, 72, 68, 82, ihdr.toBytes())
+    pngAppendChunk(png, 73, 68, 65, 84, zdata.toBytes())
+    pngAppendChunk(png, 73, 69, 78, 68, bytes.alloc(0))
+    pngBytes = png.toBytes()
+    return file.writeBytes(outPath, pngBytes) == pngBytes.len()
 }
 
 func saveClipboardRgbaToTempPng(rgbaPtr: Ptr, w: int, h: int, isWslShell: bool) -> str {
@@ -359,12 +341,7 @@ func saveClipboardRgbaToTempPng(rgbaPtr: Ptr, w: int, h: int, isWslShell: bool) 
 }
 
 func gridUtf8PopLastChar(s: str) -> str {
-    n = len(s)
-    if n <= 0 { return "" }
-    i = n - 1
-    while i > 0 && (s.byteAt(i) & 192) == 128 {
-        i -= 1
-    }
-    return s.readN(0, i).toStr()
+    if len(s) <= 0 { return "" }
+    return s.readN(0, strings.utf8Prev(s, len(s))).toStr()
 }
 

@@ -21,18 +21,7 @@ const GUI_FOCUS_HIST = 6
 # --- 1. UTF-8 / CJK / Hangul Display Width & Safe Truncation ---
 
 func guiUtf8DisplayCols(s: str) -> int {
-    n = len(s)
-    if n == 0 { return 0 }
-    cols = 0
-    i = 0
-    while i < n {
-        cp = s.codePointAt(i)
-        step = strings.utf8ByteLen(s.byteAt(i))
-        if i + step > n { step = n - i }
-        cols += strings.charWidth(cp)
-        i += step
-    }
-    return cols
+    return strings.displayWidth(s)
 }
 
 func guiTruncateUtf8(s: str, maxBytes: int) -> str {

@@ -882,10 +882,11 @@ class TermAppState {
             this.telemetry.pulseAgent(88, "RUN")
             this.recordSessionEvent("agent", q)
             if platformCurrentOs() == "windows" {
-                wCmd = "start /b cmd /c \"\\\"" + selfExe + "\\\" --agent-run-file \\\"" + pPath + "\\\" --model \\\"" + this.agentModelId + "\\\" --cwd \\\"" + workDir + "\\\" --plain > \\\"" + oPath + "\\\" 2>&1 & echo done > \\\"" + dPath + "\\\"\""
-                _ = process.exec(wCmd)
+                batPath = base + ".cmd"
+                file.writeAll(batPath, "@echo off\r\n\"" + selfExe + "\" --agent-run-file \"" + pPath + "\" --model \"" + this.agentModelId + "\" --cwd \"" + workDir + "\" --plain > \"" + oPath + "\" 2>&1\r\necho done > \"" + dPath + "\"\r\n")
+                _ = process.spawnDetached(["cmd.exe", "/d", "/c", batPath], workDir)
             } else {
-                _ = process.run(["sh", "-c", "(\"$1\" --agent-run-file \"$2\" --model \"$3\" --cwd \"$4\" --plain > \"$5\" 2>&1; printf done > \"$6\") </dev/null >/dev/null 2>&1 &", "--", selfExe, pPath, this.agentModelId, workDir, oPath, dPath])
+                _ = process.spawnDetached(["sh", "-c", "\"$1\" --agent-run-file \"$2\" --model \"$3\" --cwd \"$4\" --plain > \"$5\" 2>&1; printf done > \"$6\"", "--", selfExe, pPath, this.agentModelId, workDir, oPath, dPath], workDir)
             }
         } else {
             # Direct safe fallback when running inside standalone upkit tests without upterm binary

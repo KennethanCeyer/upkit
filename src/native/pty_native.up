@@ -32,11 +32,12 @@ class PosixPollFd {
 @c.extern(lib = PTY_FORKPTY_LIB, sym = "forkpty")
 func lxForkpty(amaster: Ptr, name: Ptr, termp: Ptr, winp: Ptr) -> int32
 
-@c.extern(lib = PTY_LIBC_LIB, sym = "fcntl", variadic = true)
-func lxFcntl2(fd: int32, cmd: int32) -> int32
-
-@c.extern(lib = PTY_LIBC_LIB, sym = "fcntl", variadic = true)
-func lxFcntl3(fd: int32, cmd: int32, arg: int32) -> int32
+@c.extern(lib = PTY_LIBC_LIB) {
+    @c.extern(sym = "fcntl", variadic = true)
+    func lxFcntl2(fd: int32, cmd: int32) -> int32
+    @c.extern(sym = "fcntl", variadic = true)
+    func lxFcntl3(fd: int32, cmd: int32, arg: int32) -> int32
+}
 
 @c.extern(lib = PTY_DARWIN_LIB, sym = "__fcntl")
 func macFcntlRaw(fd: int32, cmd: int32, arg: int64) -> int32
@@ -47,38 +48,30 @@ func lxIoctlPtr(fd: int32, req: uint64, arg: Ptr) -> int32
 @c.extern(lib = PTY_DARWIN_LIB, sym = "__ioctl")
 func macIoctlRaw(fd: int32, req: uint64, arg: Ptr) -> int32
 
-@c.extern(lib = PTY_LIBC_LIB, sym = "poll")
-func lxPoll(fds: Ptr, nfds: uint32, timeoutMs: int32) -> int32
-
-@c.extern(lib = PTY_LIBC_LIB, sym = "read")
-func lxRead(fd: int32, buf: Ptr, count: int64) -> int64
-
-@c.extern(lib = PTY_LIBC_LIB, sym = "write")
-func lxWrite(fd: int32, buf: Ptr, count: int64) -> int64
-
-@c.extern(lib = PTY_LIBC_LIB, sym = "close")
-func lxClose(fd: int32) -> int32
-
-@c.extern(lib = PTY_LIBC_LIB, sym = "chdir")
-func lxChdir(dir: str) -> int32
-
-@c.extern(lib = PTY_LIBC_LIB, sym = "setenv")
-func lxSetenv(k: str, v: str, ov: int32) -> int32
-
-@c.extern(lib = PTY_LIBC_LIB, sym = "getenv")
-func lxGetenv(k: str) -> Ptr
-
-@c.extern(lib = PTY_LIBC_LIB, sym = "execv")
-func lxExecv(path: str, argv: Ptr) -> int32
-
-@c.extern(lib = PTY_LIBC_LIB, sym = "_exit")
-func lxExit(code: int32) -> nil
-
-@c.extern(lib = PTY_LIBC_LIB, sym = "kill")
-func lxKill(pid: int32, sig: int32) -> int32
-
-@c.extern(lib = PTY_LIBC_LIB, sym = "waitpid")
-func lxWaitpid(pid: int32, status: Ptr, opts: int32) -> int32
+@c.extern(lib = PTY_LIBC_LIB) {
+    @c.extern(sym = "poll")
+    func lxPoll(fds: Ptr, nfds: uint32, timeoutMs: int32) -> int32
+    @c.extern(sym = "read")
+    func lxRead(fd: int32, buf: Ptr, count: int64) -> int64
+    @c.extern(sym = "write")
+    func lxWrite(fd: int32, buf: Ptr, count: int64) -> int64
+    @c.extern(sym = "close")
+    func lxClose(fd: int32) -> int32
+    @c.extern(sym = "chdir")
+    func lxChdir(dir: str) -> int32
+    @c.extern(sym = "setenv")
+    func lxSetenv(k: str, v: str, ov: int32) -> int32
+    @c.extern(sym = "getenv")
+    func lxGetenv(k: str) -> Ptr
+    @c.extern(sym = "execv")
+    func lxExecv(path: str, argv: Ptr) -> int32
+    @c.extern(sym = "_exit")
+    func lxExit(code: int32) -> nil
+    @c.extern(sym = "kill")
+    func lxKill(pid: int32, sig: int32) -> int32
+    @c.extern(sym = "waitpid")
+    func lxWaitpid(pid: int32, status: Ptr, opts: int32) -> int32
+}
 
 @c.extern(lib = PTY_LINUX_LIBC_LIB, sym = "__errno_location")
 func lxErrnoLoc() -> Ptr
@@ -168,110 +161,81 @@ class WinProcessEntry32 {
     szExeFile: Array[uint8|260]
 }
 
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "CreatePseudoConsole")
-func winCreatePseudoConsole(size: uint32, hIn: Ptr, hOut: Ptr, flags: uint32, phPC: Ptr) -> int32
+@c.extern(lib = PTY_KERNEL32_LIB) {
+    @c.extern(sym = "CreatePseudoConsole")
+    func winCreatePseudoConsole(size: uint32, hIn: Ptr, hOut: Ptr, flags: uint32, phPC: Ptr) -> int32
+    @c.extern(sym = "ResizePseudoConsole")
+    func winResizePseudoConsole(hPC: Ptr, size: uint32) -> int32
+    @c.extern(sym = "ClosePseudoConsole")
+    func winClosePseudoConsole(hPC: Ptr) -> nil
+    @c.extern(sym = "CreatePipe")
+    func winCreatePipe(hRead: Ptr, hWrite: Ptr, secAttr: Ptr, size: uint32) -> int32
+    @c.extern(sym = "SetErrorMode")
+    func winSetErrorMode(mode: uint32) -> uint32
+    @c.extern(sym = "SetEnvironmentVariableA")
+    func winSetEnvA(name: str, val: str) -> int32
+    @c.extern(sym = "FreeConsole")
+    func winFreeConsole() -> int32
+    @c.extern(sym = "InitializeProcThreadAttributeList")
+    func winInitProcAttrList(listPtr: Ptr, attrCount: uint32, flags: uint32, lpSize: Ptr) -> int32
+    @c.extern(sym = "UpdateProcThreadAttribute")
+    func winUpdateProcAttr(listPtr: Ptr, flags: uint32, attr: uint64, val: Ptr, cbSize: uint64, prev: Ptr, retSz: Ptr) -> int32
+    @c.extern(sym = "DeleteProcThreadAttributeList")
+    func winDeleteProcAttrList(listPtr: Ptr) -> nil
+    @c.extern(sym = "CreateJobObjectA")
+    func winCreateJobObjectA(secAttr: Ptr, name: Ptr) -> Ptr
+    @c.extern(sym = "SetInformationJobObject")
+    func winSetJobInfo(hJob: Ptr, infoClass: int32, info: Ptr, infoLen: uint32) -> int32
+    @c.extern(sym = "AssignProcessToJobObject")
+    func winAssignProcToJob(hJob: Ptr, hProc: Ptr) -> int32
+    @c.extern(sym = "TerminateJobObject")
+    func winTerminateJob(hJob: Ptr, exitCode: uint32) -> int32
+    @c.extern(sym = "QueryInformationJobObject")
+    func winQueryJobInfo(hJob: Ptr, infoClass: int32, info: Ptr, infoLen: uint32, retLen: Ptr) -> int32
+    @c.extern(sym = "CreateProcessA")
+    func winCreateProcessA(app: Ptr, cmd: Ptr, procAttr: Ptr, thrAttr: Ptr, inherit: int32, flags: uint32, env: Ptr, cwd: Ptr, si: Ptr, pi: Ptr) -> int32
+    @c.extern(sym = "ResumeThread")
+    func winResumeThread(hThread: Ptr) -> uint32
+    @c.extern(sym = "TerminateProcess")
+    func winTerminateProcess(hProc: Ptr, exitCode: uint32) -> int32
+    @c.extern(sym = "WaitForSingleObject")
+    func winWaitSingleObj(h: Ptr, ms: uint32) -> uint32
+    @c.extern(sym = "GetExitCodeProcess")
+    func winGetExitCodeProc(hProc: Ptr, outCode: Ptr) -> int32
+    @c.extern(sym = "OpenProcess")
+    func winOpenProcess(access: uint32, inherit: int32, pid: uint32) -> Ptr
+    @c.extern(sym = "CloseHandle")
+    func winCloseHandle(h: Ptr) -> int32
+    @c.extern(sym = "WriteFile")
+    func winWriteFile(h: Ptr, buf: Ptr, toWrite: uint32, written: Ptr, ovl: Ptr) -> int32
+    @c.extern(sym = "ReadFile")
+    func winReadFile(h: Ptr, buf: Ptr, toRead: uint32, got: Ptr, ovl: Ptr) -> int32
+    @c.extern(sym = "PeekNamedPipe")
+    func winPeekNamedPipe(h: Ptr, buf: Ptr, sz: uint32, readOut: Ptr, availOut: Ptr, leftOut: Ptr) -> int32
+    @c.extern(sym = "Sleep")
+    func winSleep(ms: uint32) -> nil
+    @c.extern(sym = "CreateToolhelp32Snapshot")
+    func winCreateSnap(flags: uint32, pid: uint32) -> Ptr
+    @c.extern(sym = "Process32First")
+    func winProcess32First(snap: Ptr, entry: Ptr) -> int32
+    @c.extern(sym = "Process32Next")
+    func winProcess32Next(snap: Ptr, entry: Ptr) -> int32
+    @c.extern(sym = "CancelIoEx")
+    func winCancelIoEx(hFile: Ptr, lpOverlapped: Ptr) -> int32
+}
 
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "ResizePseudoConsole")
-func winResizePseudoConsole(hPC: Ptr, size: uint32) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "ClosePseudoConsole")
-func winClosePseudoConsole(hPC: Ptr) -> nil
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "CreatePipe")
-func winCreatePipe(hRead: Ptr, hWrite: Ptr, secAttr: Ptr, size: uint32) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "SetErrorMode")
-func winSetErrorMode(mode: uint32) -> uint32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "SetEnvironmentVariableA")
-func winSetEnvA(name: str, val: str) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "FreeConsole")
-func winFreeConsole() -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "InitializeProcThreadAttributeList")
-func winInitProcAttrList(listPtr: Ptr, attrCount: uint32, flags: uint32, lpSize: Ptr) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "UpdateProcThreadAttribute")
-func winUpdateProcAttr(listPtr: Ptr, flags: uint32, attr: uint64, val: Ptr, cbSize: uint64, prev: Ptr, retSz: Ptr) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "DeleteProcThreadAttributeList")
-func winDeleteProcAttrList(listPtr: Ptr) -> nil
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "CreateJobObjectA")
-func winCreateJobObjectA(secAttr: Ptr, name: Ptr) -> Ptr
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "SetInformationJobObject")
-func winSetJobInfo(hJob: Ptr, infoClass: int32, info: Ptr, infoLen: uint32) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "AssignProcessToJobObject")
-func winAssignProcToJob(hJob: Ptr, hProc: Ptr) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "TerminateJobObject")
-func winTerminateJob(hJob: Ptr, exitCode: uint32) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "QueryInformationJobObject")
-func winQueryJobInfo(hJob: Ptr, infoClass: int32, info: Ptr, infoLen: uint32, retLen: Ptr) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "CreateProcessA")
-func winCreateProcessA(app: Ptr, cmd: Ptr, procAttr: Ptr, thrAttr: Ptr, inherit: int32, flags: uint32, env: Ptr, cwd: Ptr, si: Ptr, pi: Ptr) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "ResumeThread")
-func winResumeThread(hThread: Ptr) -> uint32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "TerminateProcess")
-func winTerminateProcess(hProc: Ptr, exitCode: uint32) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "WaitForSingleObject")
-func winWaitSingleObj(h: Ptr, ms: uint32) -> uint32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "GetExitCodeProcess")
-func winGetExitCodeProc(hProc: Ptr, outCode: Ptr) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "OpenProcess")
-func winOpenProcess(access: uint32, inherit: int32, pid: uint32) -> Ptr
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "CloseHandle")
-func winCloseHandle(h: Ptr) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "WriteFile")
-func winWriteFile(h: Ptr, buf: Ptr, toWrite: uint32, written: Ptr, ovl: Ptr) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "ReadFile")
-func winReadFile(h: Ptr, buf: Ptr, toRead: uint32, got: Ptr, ovl: Ptr) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "PeekNamedPipe")
-func winPeekNamedPipe(h: Ptr, buf: Ptr, sz: uint32, readOut: Ptr, availOut: Ptr, leftOut: Ptr) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "Sleep")
-func winSleep(ms: uint32) -> nil
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "CreateToolhelp32Snapshot")
-func winCreateSnap(flags: uint32, pid: uint32) -> Ptr
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "Process32First")
-func winProcess32First(snap: Ptr, entry: Ptr) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "Process32Next")
-func winProcess32Next(snap: Ptr, entry: Ptr) -> int32
-
-@c.extern(lib = PTY_KERNEL32_LIB, sym = "CancelIoEx")
-func winCancelIoEx(hFile: Ptr, lpOverlapped: Ptr) -> int32
-
-@c.extern(lib = PTY_USER32_LIB, sym = "EnumWindows")
-func winPtyEnumWindows(cb: Ptr, lparam: int64) -> int32
-
-@c.extern(lib = PTY_USER32_LIB, sym = "EnumChildWindows")
-func winPtyEnumChildWindows(parent: Ptr, cb: Ptr, lparam: int64) -> int32
-
-@c.extern(lib = PTY_USER32_LIB, sym = "IsWindowVisible")
-func winPtyIsWindowVisible(hwnd: Ptr) -> int32
-
-@c.extern(lib = PTY_USER32_LIB, sym = "GetClassNameW")
-func winPtyGetClassNameW(hwnd: Ptr, buf: Ptr, maxCount: int32) -> int32
-
-@c.extern(lib = PTY_USER32_LIB, sym = "SendMessageTimeoutW")
-func winPtySendMsgTimeoutW(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64, flags: uint32, timeoutMs: uint32, res: Ptr) -> int64
+@c.extern(lib = PTY_USER32_LIB) {
+    @c.extern(sym = "EnumWindows")
+    func winPtyEnumWindows(cb: Ptr, lparam: int64) -> int32
+    @c.extern(sym = "EnumChildWindows")
+    func winPtyEnumChildWindows(parent: Ptr, cb: Ptr, lparam: int64) -> int32
+    @c.extern(sym = "IsWindowVisible")
+    func winPtyIsWindowVisible(hwnd: Ptr) -> int32
+    @c.extern(sym = "GetClassNameW")
+    func winPtyGetClassNameW(hwnd: Ptr, buf: Ptr, maxCount: int32) -> int32
+    @c.extern(sym = "SendMessageTimeoutW")
+    func winPtySendMsgTimeoutW(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64, flags: uint32, timeoutMs: uint32, res: Ptr) -> int64
+}
 
 @c.callback
 func winErrChildCb(ch: Ptr, lp: int64) -> int32 {

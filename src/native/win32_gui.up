@@ -927,13 +927,7 @@ func win32SaveBmp(hdc: Ptr, hbmp: Ptr, w: int, h: int, outPath: str) -> bool {
     p.writeU32(10, 54)
     c.store(p.offset(14), bmi)
     p.offset(54).copyFrom(pix.ptr(), pixBytes)
-    rawBytes = List<int>()
-    # Write binary BMP directly via c file or file.writeHex
-    # Use Win32 CreateFileW / WriteFile? Even simpler: write raw bytes via file.writeAll? No, BMP has NULs! Use file.writeByteList!
-    for i in range(fileSz) {
-        rawBytes.push(p.readU8(i))
-    }
-    return file.writeByteList(outPath, rawBytes) == fileSz
+    return file.writePtr(outPath, p, fileSz) == fileSz
 }
 
 func win32SmokeTest(app: TermAppState) -> int {
