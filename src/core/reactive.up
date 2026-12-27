@@ -19,7 +19,7 @@ class StateStore {
     revision: int
     batchDepth: int
     dirtyKeys: List<str>
-    dirtySet: Map<str, int>
+    dirtySet: Set<str>
     subscribers: Map<str, List<str>>
     pendingChanges: List<StateChange>
 
@@ -28,7 +28,7 @@ class StateStore {
         this.revision = 0
         this.batchDepth = 0
         this.dirtyKeys = List<str>()
-        this.dirtySet = Map<str, int>()
+        this.dirtySet = Set<str>()
         this.subscribers = Map<str, List<str>>()
         this.pendingChanges = List<StateChange>()
     }
@@ -59,7 +59,7 @@ class StateStore {
         this.values[key] = val
         this.revision += 1
         if !this.dirtySet.has(key) {
-            this.dirtySet[key] = 1
+            this.dirtySet.add(key)
             this.dirtyKeys.push(key)
         }
         this.pendingChanges.push(StateChange(key, prev, val, this.revision))
@@ -108,7 +108,7 @@ class StateStore {
 
     func flushNotifiedListeners() -> List<str> {
         notified = List<str>()
-        seen = Map<str, int>()
+        seen = Set<str>()
         for i in range(len(this.dirtyKeys)) {
             k = this.dirtyKeys[i]
             if this.subscribers.has(k) {
@@ -116,7 +116,7 @@ class StateStore {
                 for j in range(len(ls)) {
                     lid = ls[j]
                     if !seen.has(lid) {
-                        seen[lid] = 1
+                        seen.add(lid)
                         notified.push(lid)
                     }
                 }
@@ -126,7 +126,7 @@ class StateStore {
                 for j in range(len(wild)) {
                     lid = wild[j]
                     if !seen.has(lid) {
-                        seen[lid] = 1
+                        seen.add(lid)
                         notified.push(lid)
                     }
                 }

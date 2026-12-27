@@ -294,7 +294,7 @@ func drawLayoutSolverCanvas(ctx, w, h, t, isDark, chromeOs, reducedMotion) {
 
     // Sidebar skeleton rows
     const rowCount = Math.min(5, Math.max(2, Math.floor((ih - 44) / 22)))
-    for (let i = 0; i < rowCount; i = i + 1) {
+    for (let i = 0; i < rowCount; i += 1) {
         const ry = iy + 40 + i * 21
         const rw = Math.round((sideW - 16) * (i === 1 ? 0.92 : (0.58 + ((i * 19) % 30) / 100)))
         drawRoundRect(ctx, ix + 8, ry, Math.max(24, rw), 11, 2)
@@ -338,7 +338,7 @@ func drawLayoutSolverCanvas(ctx, w, h, t, isDark, chromeOs, reducedMotion) {
     ctx.fillText(editorW + "x" + topH, rightX + 8, iy + 27)
 
     const codeLines = Math.min(6, Math.max(2, Math.floor((topH - 42) / 16)))
-    for (let l = 0; l < codeLines; l = l + 1) {
+    for (let l = 0; l < codeLines; l += 1) {
         const ly = iy + 40 + l * 15
         const indent = (l === 1 || l === 2 || l === 4) ? 14 : 0
         const lw = Math.round(Math.max(24, (editorW - 20 - indent) * (0.42 + ((l * 29) % 48) / 100)))
@@ -351,8 +351,8 @@ func drawLayoutSolverCanvas(ctx, w, h, t, isDark, chromeOs, reducedMotion) {
     const cw = Math.floor((gridW - cellGap) * 0.5)
     const ch = Math.floor((topH - cellGap) * 0.5)
     const activeCell = reducedMotion ? 0 : (Math.floor(phase * 0.9) % 4)
-    for (let r = 0; r < 2; r = r + 1) {
-        for (let c = 0; c < 2; c = c + 1) {
+    for (let r = 0; r < 2; r += 1) {
+        for (let c = 0; c < 2; c += 1) {
             const idx = r * 2 + c
             const cx = gridX + c * (cw + cellGap)
             const cy = iy + r * (ch + cellGap)
@@ -454,7 +454,7 @@ func drawReactiveDiffCanvas(ctx, w, h, t, isDark, selectedFileIdx, diffPulseStar
     ]
 
     // Draw edges first
-    for (let i = 1; i < nodes.length; i = i + 1) {
+    for (let i = 1; i < nodes.length; i += 1) {
         const n = nodes[i]
         const p = nodes[n.parent]
         ctx.beginPath()
@@ -492,7 +492,7 @@ func drawReactiveDiffCanvas(ctx, w, h, t, isDark, selectedFileIdx, diffPulseStar
     // Draw nodes
     const boxW = compact ? 58 : 74
     const boxH = 22
-    for (let i = 0; i < nodes.length; i = i + 1) {
+    for (let i = 0; i < nodes.length; i += 1) {
         const n = nodes[i]
         const isLeafPatch = i >= 4 && n.dirty
         const nx = Math.round(n.x - boxW * 0.5)
@@ -556,7 +556,7 @@ func drawReactiveDiffCanvas(ctx, w, h, t, isDark, selectedFileIdx, diffPulseStar
     const activeStage = reducedMotion ? 2 : (waveP < 0.33 ? 0 : (waveP < 0.72 ? 1 : 2))
     let bx = padX
     const bY = rowY + 11
-    for (let s = 0; s < batchSteps.length; s = s + 1) {
+    for (let s = 0; s < batchSteps.length; s += 1) {
         const label = batchSteps[s]
         const bw = compact ? 64 : 84
         drawRoundRect(ctx, px(bx), px(bY), bw, 20, 4)
@@ -583,7 +583,7 @@ func drawReactiveDiffCanvas(ctx, w, h, t, isDark, selectedFileIdx, diffPulseStar
         const snapCount = 4
         const snapW = Math.min(34, Math.floor((w - histX - padX - (snapCount - 1) * 5) / snapCount))
         const activeSnap = selectedFileIdx % snapCount
-        for (let k = 0; k < snapCount; k = k + 1) {
+        for (let k = 0; k < snapCount; k += 1) {
             const sx = histX + k * (snapW + 5)
             drawRoundRect(ctx, px(sx), px(bY), snapW, 20, 4)
             ctx.fillStyle = k === activeSnap ? pal.accent : pal.elevated
@@ -638,7 +638,7 @@ func drawNotesSurfaceCanvas(ctx, w, h, t, isDark, selectedFileIdx, reducedMotion
     const activeLine = reducedMotion ? 5 : (4 + (Math.floor(t * 0.7) % 4))
     ctx.textAlign = "left"
     ctx.font = "500 11px 'Roboto Mono', monospace"
-    for (let i = 0; i < lines.length; i = i + 1) {
+    for (let i = 0; i < lines.length; i += 1) {
         const y = 50 + i * 24
         if y > h - 18 { break }
         if i === activeLine {
@@ -691,7 +691,7 @@ func drawHeadlessCiCanvas(ctx, w, h, t, isDark, reducedMotion) {
     ctx.stroke()
 
     ctx.textBaseline = "middle"
-    for (let i = 0; i < steps.length; i = i + 1) {
+    for (let i = 0; i < steps.length; i += 1) {
         const y = 14 + i * rowH
         const isCurrent = i === activeIdx
         const isDone = i <= activeIdx || reducedMotion
@@ -733,7 +733,7 @@ func drawHeadlessCiCanvas(ctx, w, h, t, isDark, reducedMotion) {
         const chartH = Math.max(24, h - 56)
         const bars = 14
         const bw = Math.max(3, Math.floor((rw - (bars - 1) * 3) / bars))
-        for (let b = 0; b < bars; b = b + 1) {
+        for (let b = 0; b < bars; b += 1) {
             const val = 0.28 + 0.55 * Math.abs(Math.sin(b * 0.7 + (reducedMotion ? 0.8 : t * 1.4)))
             const bh = Math.round(chartH * val)
             ctx.fillStyle = b === (activeIdx * 3 + 2) % bars ? pal.ink : pal.fillHi
@@ -758,7 +758,7 @@ func drawPaletteMetricsCanvas(ctx, w, h, t, isDark, scenarioIdx, reducedMotion) 
     const colW = Math.floor((w - padX * 2 - 16) / items.length)
 
     ctx.textBaseline = "middle"
-    for (let i = 0; i < items.length; i = i + 1) {
+    for (let i = 0; i < items.length; i += 1) {
         const x = padX + i * (colW + 8)
         const targetScore = items[i].score
         const pulse = reducedMotion ? 0 : Math.sin(t * 2.4 + i) * 0.015
@@ -796,7 +796,7 @@ func drawAudioWaveformCanvas(ctx, w, h, t, isDark, playing, reducedMotion) {
     const playX = padX + usableW * progress
     const midY = h * 0.5
 
-    for (let i = 0; i < count; i = i + 1) {
+    for (let i = 0; i < count; i += 1) {
         const bx = padX + i * (barW + barGap)
         const norm = i / count
         const baseEnv = 0.25 + 0.65 * Math.abs(Math.sin(i * 0.58 + 0.7) * Math.cos(i * 0.23))
@@ -900,7 +900,7 @@ export func ScrollShowcase({ theme, navigate }) {
             (entries) => {
                 if scrollLockRef.current { return }
                 if window.innerWidth <= 1080 { return }
-                for (let i = 0; i < entries.length; i = i + 1) {
+                for (let i = 0; i < entries.length; i += 1) {
                     const entry = entries[i]
                     if entry.isIntersecting {
                         const raw = entry.target.getAttribute("data-chapter-idx")
@@ -914,7 +914,7 @@ export func ScrollShowcase({ theme, navigate }) {
             { rootMargin: "-48% 0px -48% 0px", threshold: 0 }
         )
 
-        for (let i = 0; i < sentinels.length; i = i + 1) {
+        for (let i = 0; i < sentinels.length; i += 1) {
             io.observe(sentinels[i])
         }
 

@@ -67,8 +67,8 @@ func fuzzyMatch(text, query) {
     const hay = text.toLowerCase()
     if hay.indexOf(q) >= 0 { return true }
     let qi = 0
-    for (let i = 0; i < hay.length && qi < q.length; i = i + 1) {
-        if hay[i] === q[qi] { qi = qi + 1 }
+    for (let i = 0; i < hay.length && qi < q.length; i += 1) {
+        if hay[i] === q[qi] { qi += 1 }
     }
     return qi === q.length
 }
@@ -102,7 +102,7 @@ export func buildSyncedCode(projectName, notes, winTheme, sidebarWidth, showTray
     }
     lines.push("    theme = ThemeRegistry().get(\"" + winTheme + "\")")
     lines.push("    host.desktopReset()")
-    for (let i = 0; i < notes.length; i = i + 1) {
+    for (let i = 0; i < notes.length; i += 1) {
         const n = notes[i]
         const snippet = n.content.length > 52 ? n.content.slice(0, 52) + "..." : n.content
         lines.push("    host.desktopAddItem(\"" + escapeUpStr(n.id) + "\", \"" + n.dir + " " + formatBytes(n.content) + "\", \"" + escapeUpStr(snippet) + "\")")
@@ -278,7 +278,7 @@ export func HeroAppDemo({ appTheme, openStudioPreset }) {
 
     const cycleTheme = () => {
         let curIdx = 0
-        for (let i = 0; i < PALETTE_THEMES.length; i = i + 1) {
+        for (let i = 0; i < PALETTE_THEMES.length; i += 1) {
             if PALETTE_THEMES[i].id === winTheme {
                 curIdx = i
                 break
@@ -653,7 +653,7 @@ export func HeroAppDemo({ appTheme, openStudioPreset }) {
                                     const lineStart = text.lastIndexOf("\n", pos - 1) + 1
                                     const lineBefore = text.slice(lineStart, pos)
                                     let indent = ""
-                                    for (let i = 0; i < lineBefore.length; i = i + 1) {
+                                    for (let i = 0; i < lineBefore.length; i += 1) {
                                         const ch = lineBefore[i]
                                         if ch === " " || ch === "\t" { indent = indent + ch }
                                         else { break }

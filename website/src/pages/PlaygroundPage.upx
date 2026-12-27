@@ -61,8 +61,8 @@ func fuzzyMatch(text, query) {
     const hay = text.toLowerCase()
     if hay.indexOf(q) >= 0 { return true }
     let qi = 0
-    for (let i = 0; i < hay.length && qi < q.length; i = i + 1) {
-        if hay[i] === q[qi] { qi = qi + 1 }
+    for (let i = 0; i < hay.length && qi < q.length; i += 1) {
+        if hay[i] === q[qi] { qi += 1 }
     }
     return qi === q.length
 }
@@ -152,7 +152,7 @@ func generateUpCode(preset, sidebarWidth, density, previewTheme, showTray, showS
     }
     lines.push("")
     lines.push("    host.desktopReset()")
-    for (let i = 0; i < notes.length; i = i + 1) {
+    for (let i = 0; i < notes.length; i += 1) {
         const n = notes[i]
         const previewSnippet = n.content.length > 96 ? n.content.slice(0, 96) + "..." : n.content
         lines.push("    host.desktopAddItem(\"" + escapeUpStr(n.id) + "\", \"" + escapeUpStr(n.meta) + "\", \"" + escapeUpStr(previewSnippet) + "\")")
@@ -179,8 +179,8 @@ func generateUpOutput(preset, sidebarWidth, previewTheme, notes, paletteQuery) {
             "Run Headless Design Audit Testing"
         ]
         let matched = 0
-        for (let i = 0; i < studioItems.length; i = i + 1) {
-            if fuzzyMatch(studioItems[i], paletteQuery) { matched = matched + 1 }
+        for (let i = 0; i < studioItems.length; i += 1) {
+            if fuzzyMatch(studioItems[i], paletteQuery) { matched += 1 }
         }
         const totalNodes = 6 + matched * 5
         return "Command Studio nodes: " + totalNodes + " | query: " + paletteQuery
@@ -475,7 +475,7 @@ export func PlaygroundPage({ initialPreset, appTheme }) {
                                             const lineStart = text.lastIndexOf("\n", pos - 1) + 1
                                             const lineBefore = text.slice(lineStart, pos)
                                             let indent = ""
-                                            for (let i = 0; i < lineBefore.length; i = i + 1) {
+                                            for (let i = 0; i < lineBefore.length; i += 1) {
                                                 const ch = lineBefore[i]
                                                 if ch === " " || ch === "\t" { indent = indent + ch }
                                                 else { break }

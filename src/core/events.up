@@ -182,7 +182,7 @@ class ShortcutRegistry {
 class KeyboardNavController {
     itemIds: List<str>
     labels: List<str>
-    disabled: Map<str, int>
+    disabled: Set<str>
     activeIdx: int
     wrap: bool
     pageStep: int
@@ -190,7 +190,7 @@ class KeyboardNavController {
     func init(wrap: bool, pageStep: int) {
         this.itemIds = List<str>()
         this.labels = List<str>()
-        this.disabled = Map<str, int>()
+        this.disabled = Set<str>()
         this.activeIdx = -1
         this.wrap = wrap
         this.pageStep = max(1, pageStep)
@@ -208,9 +208,9 @@ class KeyboardNavController {
 
     func setDisabled(id: str, isDisabled: bool) -> nil {
         if isDisabled {
-            this.disabled[id] = 1
+            this.disabled.add(id)
         } else {
-            this.disabled[id] = 0
+            this.disabled.delete(id)
         }
         if this.activeIdx >= 0 && this.activeIdx < len(this.itemIds) && this.isIndexDisabled(this.activeIdx) {
             this.activeIdx = this.findFirstEnabled()
@@ -220,7 +220,7 @@ class KeyboardNavController {
     func isIndexDisabled(idx: int) -> bool {
         if idx < 0 || idx >= len(this.itemIds) { return true }
         id = this.itemIds[idx]
-        return this.disabled.has(id) && this.disabled[id] != 0
+        return this.disabled.has(id)
     }
 
     func findFirstEnabled() -> int {

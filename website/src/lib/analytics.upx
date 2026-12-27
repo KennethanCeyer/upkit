@@ -89,7 +89,7 @@ export func sanitizeErrorSignature(rawError) {
     // Keep only the first non-empty diagnostic line to avoid stack dumps or source excerpts.
     const lines = raw.split(new RegExp("\\r?\\n"))
     let line = ""
-    for (let i = 0; i < lines.length; i = i + 1) {
+    for (let i = 0; i < lines.length; i += 1) {
         const t = lines[i].trim()
         if t !== "" {
             line = t

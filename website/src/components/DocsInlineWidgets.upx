@@ -340,7 +340,7 @@ func GridPreview({ openStudioPreset }) {
 
     const cellW = Math.round((900 - gap * (cols - 1)) / cols)
     const cards = []
-    for (let i = 0; i < count; i = i + 1) {
+    for (let i = 0; i < count; i += 1) {
         cards.push(i)
     }
 
@@ -457,7 +457,7 @@ func VirtualListPreview() {
     const endIdx = Math.min(totalRows, topIdx + visibleCount + overscan)
 
     const rows = []
-    for (let i = startIdx; i < endIdx; i = i + 1) {
+    for (let i = startIdx; i < endIdx; i += 1) {
         rows.push(i)
     }
 
@@ -586,12 +586,12 @@ func jsFuzzyScore(query, target) {
     let qi = 0
     let score = 0
     let streak = 0
-    for (let i = 0; i < t.length && qi < q.length; i = i + 1) {
+    for (let i = 0; i < t.length && qi < q.length; i += 1) {
         if t[i] === q[qi] {
-            streak = streak + 1
+            streak += 1
             score = score + 10 + streak * 5
             if i === 0 || t[i - 1] === " " { score = score + 8 }
-            qi = qi + 1
+            qi += 1
         } else {
             streak = 0
         }

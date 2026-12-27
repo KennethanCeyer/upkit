@@ -37,7 +37,7 @@ export func DocsPage({ slug, navigate, openStudioPreset, theme }) {
         let initId = firstSecId
         const hashId = window.location && window.location.hash ? window.location.hash.slice(1) : ""
         if hashId {
-            for (let i = 0; i < sections.length; i = i + 1) {
+            for (let i = 0; i < sections.length; i += 1) {
                 if sections[i].id === hashId { initId = hashId; break }
             }
             setTimeout(() => { scrollToCurrentHash(88) }, 40)
@@ -45,7 +45,7 @@ export func DocsPage({ slug, navigate, openStudioPreset, theme }) {
         setActiveSectionId(initId)
         const onScroll = () => {
             let current = sections[0].id
-            for (let i = 0; i < sections.length; i = i + 1) {
+            for (let i = 0; i < sections.length; i += 1) {
                 const el = document.getElementById(sections[i].id)
                 if el && el.getBoundingClientRect && el.getBoundingClientRect().top <= 140 {
                     current = sections[i].id
@@ -65,7 +65,7 @@ export func DocsPage({ slug, navigate, openStudioPreset, theme }) {
             if String(ch.subtitle || "").toLowerCase().indexOf(q) >= 0 { return true }
             if String(ch.description || "").toLowerCase().indexOf(q) >= 0 { return true }
             const chSecs = ch.sections || []
-            for (let i = 0; i < chSecs.length; i = i + 1) {
+            for (let i = 0; i < chSecs.length; i += 1) {
                 if String(chSecs[i].heading || "").toLowerCase().indexOf(q) >= 0 { return true }
             }
             return false
@@ -73,7 +73,7 @@ export func DocsPage({ slug, navigate, openStudioPreset, theme }) {
     }, [query])
 
     let curIdx = 0
-    for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
+    for (let i = 0; i < DOC_CHAPTERS.length; i += 1) {
         if DOC_CHAPTERS[i].slug === chapter.slug {
             curIdx = i
             break
@@ -85,11 +85,11 @@ export func DocsPage({ slug, navigate, openStudioPreset, theme }) {
     const relatedItems = useMemo(() => {
         const rel = chapter.related || []
         const out = []
-        for (let i = 0; i < rel.length; i = i + 1) {
+        for (let i = 0; i < rel.length; i += 1) {
             const item = rel[i]
             const targetSlug = typeof item === "string" ? item : item.slug
             let found = null
-            for (let j = 0; j < DOC_CHAPTERS.length; j = j + 1) {
+            for (let j = 0; j < DOC_CHAPTERS.length; j += 1) {
                 if DOC_CHAPTERS[j].slug === targetSlug {
                     found = DOC_CHAPTERS[j]
                     break

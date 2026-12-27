@@ -13,7 +13,7 @@ export func BenchmarkChart({ compact }) {
     const [showEnv, setShowEnv] = useState(false)
 
     let metric = BENCH_METRICS[0]
-    for (let i = 0; i < BENCH_METRICS.length; i = i + 1) {
+    for (let i = 0; i < BENCH_METRICS.length; i += 1) {
         if BENCH_METRICS[i].id === activeMetric {
             metric = BENCH_METRICS[i]
             break
@@ -26,7 +26,7 @@ export func BenchmarkChart({ compact }) {
 
     let maxVal = 1
     let upkitVal = 0
-    for (let i = 0; i < sorted.length; i = i + 1) {
+    for (let i = 0; i < sorted.length; i += 1) {
         const v = getMetricValue(sorted[i], metric.id)
         if v > maxVal { maxVal = v }
         if sorted[i].highlight { upkitVal = v }

@@ -1143,7 +1143,7 @@ class SuspendedItem {
 }
 
 func termShellQuoteSingle(s: str) -> str {
-    return "'" + s.replace("'", "'\\''") + "'"
+    return process.shellQuote(s)
 }
 
 func termResolveSelfAgentExe() -> str {
