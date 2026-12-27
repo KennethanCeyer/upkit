@@ -1,6 +1,7 @@
 # upkit/src/native/js_native.up - Pure up in-process JavaScriptCore FTL JIT bindings
 
 import c
+import json
 import os
 import platformCurrentOs from platform.platform
 
@@ -30,22 +31,7 @@ func jscLibSpec() -> str {
 }
 
 func jscEscapeErrJson(raw: str) -> str {
-    sb = StrBuf()
-    sb.append("{\"__error\":\"")
-    sp = raw.readN(0, len(raw))
-    for i in range(len(raw)) {
-        b = sp.byteAt(i)
-        if b == 34 || b == 92 {
-            sb.appendByte(byte(92))
-            sb.appendByte(byte(b))
-        } else if b == 10 || b == 13 {
-            sb.appendByte(byte(32))
-        } else {
-            sb.appendByte(byte(b))
-        }
-    }
-    sb.append("\"}")
-    return sb.str()
+    return "{\"__error\":" + json.quote(raw.replace("\r", " ").replace("\n", " ")) + "}"
 }
 
 class NativeJsManager {
