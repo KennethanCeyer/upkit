@@ -13,6 +13,7 @@
 import c
 import os
 import file
+import process
 import path
 import time
 import platformCurrentOs from platform.platform
@@ -967,23 +968,17 @@ class NativeAudioPlayer {
             }
             return false
         }
-        # Linux: launch first available headless player in background and record PID
-        cmd = "sh -c '(ffplay -nodisp -autoexit -loglevel quiet \"$1\" || paplay \"$1\" || aplay -q \"$1\" || mpv --no-video --really-quiet \"$1\") >/dev/null 2>&1 & echo $!' _ '" + filePath + "'"
-        fp = mpCPopen(cmd, "r")
-        if !fp.isNull() {
-            buf = c.alloc(64)
-            n = mpCFread(buf.ptr(), 1, 63, fp)
-            mpCPclose(fp)
-            if n > 0 {
-                ps = buf.readStrN(n).trim()
-                pid = 0
-                for i in range(len(ps)) {
-                    b = ps.byteAt(i)
-                    if b >= 48 && b <= 57 { pid = pid * 10 + (b - 48) }
-                    else { break }
-                }
-                this.linuxPid = pid
+        # Linux: launch first available headless player in background and record PID safely
+        res = process.run(["sh", "-c", "(ffplay -nodisp -autoexit -loglevel quiet \"$1\" || paplay \"$1\" || aplay -q \"$1\" || mpv --no-video --really-quiet \"$1\") >/dev/null 2>&1 & echo $!", "_", filePath], "", "", 5000)
+        if res.ok() {
+            ps = res.stdout().trim()
+            pid = 0
+            for i in range(len(ps)) {
+                b = ps.byteAt(i)
+                if b >= b'0' && b <= b'9' { pid = pid * 10 + (b - b'0') }
+                else { break }
             }
+            this.linuxPid = pid
         }
         this.playingPath = filePath
         return true

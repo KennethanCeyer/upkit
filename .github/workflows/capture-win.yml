@@ -7,11 +7,11 @@ jobs:
   capture-win:
     runs-on: windows-latest
     env:
-      UP_VERSION: "0.5.4"
+      UP_VERSION: "0.5.5"
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install standalone up v0.5.4
+      - name: Install standalone up v0.5.5
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
