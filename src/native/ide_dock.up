@@ -694,7 +694,7 @@ func ideHandleKey(state: IdeDockState, keyName: str, ch: str, modCmd: bool) -> b
             return true
         }
         if !modCmd && ch != "" && ch.byteAt(0) >= 32 {
-            state.paletteQuery = state.paletteQuery + ch
+            state.paletteQuery += ch
             state.paletteSelected = 0
             return true
         }

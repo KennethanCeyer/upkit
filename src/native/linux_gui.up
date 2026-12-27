@@ -626,7 +626,7 @@ func linuxSmokeTest(app: TermAppState) -> int {
         chunk = app.pty.read(p.sid)
         if chunk != "" {
             p.vt.feed(chunk)
-            got = got + chunk
+            got += chunk
             if got.contains("UPKIT_PURE_UP_LINUX_OK") { break }
         }
         time.sleepMs(15)

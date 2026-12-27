@@ -1058,7 +1058,7 @@ func macRunIdeApp(state: IdeDockState, title: str, initW: int, initH: int) -> in
                 state.imeComposing = false
                 state.imePreedit = ""
                 if flushed != "" && state.paletteOpen {
-                    state.paletteQuery = state.paletteQuery + flushed
+                    state.paletteQuery += flushed
                     state.paletteSelected = 0
                     dirty = true
                 }
@@ -1086,7 +1086,7 @@ func macRunIdeApp(state: IdeDockState, title: str, initW: int, initH: int) -> in
                     state.imeComposing = false
                     state.imePreedit = ""
                     if flushed != "" && state.paletteOpen {
-                        state.paletteQuery = state.paletteQuery + flushed
+                        state.paletteQuery += flushed
                         state.paletteSelected = 0
                         dirty = true
                     }

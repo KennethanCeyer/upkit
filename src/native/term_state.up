@@ -1363,7 +1363,7 @@ class TermAppState {
         if isNil(po) { return false }
         p = expect(po, "pane")
         if p.inlineAtActive {
-            p.inlineAtBuf = p.inlineAtBuf + text
+            p.inlineAtBuf += text
             win.paintPending = true
             return true
         }
@@ -1375,7 +1375,7 @@ class TermAppState {
         this.ensurePanePty(p)
         if p.sid > 0 {
             p.vt.scrollOffset = 0
-            p.curInput = p.curInput + text
+            p.curInput += text
             this.pty.write(p.sid, text)
             p.clearSelection()
             win.paintPending = true

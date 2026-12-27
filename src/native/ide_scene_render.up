@@ -532,7 +532,7 @@ func ideBuildCommandPalette(sc: IdeDockScene, st: IdeDockState, t: IdeThemeToken
     sc.icon("search", float(mx + 16), float(my + 16), 15.0, t.textPrimary)
     qDisp = st.paletteQuery
     if st.imeComposing && st.imePreedit != "" {
-        qDisp = qDisp + st.imePreedit
+        qDisp += st.imePreedit
     }
     qCol = t.textPrimary
     if qDisp == "" { qDisp = "Type a command, file, or symbol..."; qCol = t.textMuted }

@@ -472,7 +472,7 @@ func docsSceneWidgets(w: int, h: int, isDark: bool, isMac: bool) -> GuiScene {
         sc.fillRound(bx, 258, bw, 24, 4.0, p.bgElevated)
         sc.strokeRound(bx, 258, bw, 24, 4.0, p.borderStrong, 1.0)
         sc.drawText(bx + 9, 263, bw - 14, 14, p.fgPrimary, SC_FONT_SMALL, badges[i])
-        bx = bx + bw + 8
+        bx += bw + 8
     }
 
     # Slider & Toggle
