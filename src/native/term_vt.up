@@ -316,12 +316,8 @@ class TermVt {
     }
 
     func hex4Chan(v: int) -> str {
-        d = "0123456789abcdef"
-        hi = (v >> 4) & 15
-        lo = v & 15
-        h1 = d.readN(hi, 1).toStr()
-        h2 = d.readN(lo, 1).toStr()
-        return h1 + h2 + h1 + h2
+        h = format("{:02x}", v & 255)
+        return h + h
     }
 
     func formatOscRgb(rgb: int) -> str {

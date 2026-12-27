@@ -3,6 +3,7 @@
 import os
 import io
 import file
+import json
 import time
 import process
 
@@ -253,7 +254,7 @@ func mustExec(cmd: str) -> nil {
 ## @param s Raw string.
 ## @returns JSON-escaped string body.
 func jsonEsc(s: str) -> str {
-    return s.replace("\\", "\\\\").replace("\"", "\\\"")
+    return json.escape(s)
 }
 
 ## Builds the shell command string for a given toolkit key and target frame count.
@@ -315,7 +316,7 @@ func main() {
     file.mkdirAll(buildDir)
     home = os.env("HOME")
     dotnetRoot = home + "/.dotnet"
-    dotnetBin = process.capture("which dotnet 2>/dev/null").trim()
+    dotnetBin = os.lookPath("dotnet")
     if dotnetBin == "" { dotnetBin = dotnetRoot + "/dotnet" }
 
     print("1. Compiling native and managed benchmark apps...")
@@ -392,10 +393,8 @@ func main() {
     ]
     isMulti = [false, false, false, false, false, true, true]
 
-    osInfo = process.capture("uname -srm").trim()
-    if osInfo == "" { osInfo = "Linux x86_64" }
-    cpuInfo = process.capture("uname -m").trim()
-    if cpuInfo == "" { cpuInfo = "x86_64" }
+    osInfo = os.platform() + " " + os.arch()
+    cpuInfo = os.arch()
 
     entriesJson = Map<str, str>()
     print("\n2. Running fair desktop GUI benchmarks (warmup + median of 5 cold starts + median of 3 x 60-frame runs)...")

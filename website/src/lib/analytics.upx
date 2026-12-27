@@ -10,7 +10,7 @@
 
 const SITE_ID = "upkit"
 
-const SAFE_CAPABILITY_RE = new RegExp("^(import:)?(fs|file|net|http|https|tcp|udp|os|process|env|c|ffi|crypto|dynlib|syscall|threads|worker_threads|node:[a-z_]+)(\\.[a-zA-Z0-9_]+)?$")
+const SAFE_CAPABILITY_RE = /^(import:)?(fs|file|net|http|https|tcp|udp|os|process|env|c|ffi|crypto|dynlib|syscall|threads|worker_threads|node:[a-z_]+)(\.[a-zA-Z0-9_]+)?$/
 const SAFE_TYPE_TOKENS = new Set([
     "int", "float", "str", "bool", "byte", "nil", "void", "any",
     "List", "Map", "Set", "Array", "Tuple", "Option", "Result", "Error"
@@ -43,8 +43,8 @@ export func sanitizeSlug(raw, maxLen) {
     const s = String(raw || "")
         .trim()
         .toLowerCase()
-        .replace(new RegExp("[^a-z0-9._:/-]+", "g"), "_")
-        .replace(new RegExp("^_+|_+$", "g"), "")
+        .replace(/[^a-z0-9._:\/-]+/g, "_")
+        .replace(/^_+|_+$/g, "")
     if !s { return "unknown" }
     return s.length > cap ? s.slice(0, cap) : s
 }
@@ -58,7 +58,7 @@ export func normalizeEngine(rawEngine) {
     }
     if raw.indexOf("upx") >= 0 { return "upx_vm" }
     if raw.indexOf("wasm") >= 0 { return "wasm_vm" }
-    return sanitizeSlug(raw.replace(new RegExp("[\\s()-]+", "g"), "_"), 40)
+    return sanitizeSlug(raw.replace(/[\s()-]+/g, "_"), 40)
 }
 
 export func sanitizeCapability(rawCap) {
@@ -73,11 +73,11 @@ export func extractErrorLineNumber(rawError, explicitLine) {
     }
     const msg = String(rawError || "")
     if !msg { return 0 }
-    const mArrow = new RegExp("-->\\s*[^\\s:]+:(\\d+):(\\d+)").exec(msg)
+    const mArrow = /-->\s*[^\s:]+:(\d+):(\d+)/.exec(msg)
     if mArrow { return parseInt(mArrow[1], 10) || 0 }
-    const mFile = new RegExp("(?:main\\.up|script\\.up|<eval>|<source>|[A-Za-z0-9_.-]+\\.upx?):(\\d+)(?::\\d+)?").exec(msg)
+    const mFile = /(?:main\.up|script\.up|<eval>|<source>|[A-Za-z0-9_.-]+\.upx?):(\d+)(?::\d+)?/.exec(msg)
     if mFile { return parseInt(mFile[1], 10) || 0 }
-    const mLine = new RegExp("\\bline\\s+(\\d+)\\b", "i").exec(msg)
+    const mLine = /\bline\s+(\d+)\b/i.exec(msg)
     if mLine { return parseInt(mLine[1], 10) || 0 }
     return 0
 }
@@ -87,7 +87,7 @@ export func sanitizeErrorSignature(rawError) {
     if !raw.trim() { return "unknown_error" }
 
     // Keep only the first non-empty diagnostic line to avoid stack dumps or source excerpts.
-    const lines = raw.split(new RegExp("\\r?\\n"))
+    const lines = raw.split(/\r?\n/)
     let line = ""
     for (let i = 0; i < lines.length; i += 1) {
         const t = lines[i].trim()
@@ -99,24 +99,24 @@ export func sanitizeErrorSignature(rawError) {
     if !line { return "unknown_error" }
 
     // Strip assertion operand values completely so user runtime values never leave the browser.
-    if new RegExp("^assert(Eq|Ne|Lt|Gt|Le|Ge|True|False)?\\s+failed", "i").test(line) {
-        const am = new RegExp("^(assert(?:Eq|Ne|Lt|Gt|Le|Ge|True|False)?\\s+failed)", "i").exec(line)
+    if /^assert(Eq|Ne|Lt|Gt|Le|Ge|True|False)?\s+failed/i.test(line) {
+        const am = /^(assert(?:Eq|Ne|Lt|Gt|Le|Ge|True|False)?\s+failed)/i.exec(line)
         return am ? am[1] : "assertion failed"
     }
-    if new RegExp("^assertion\\s+failed", "i").test(line) {
+    if /^assertion\s+failed/i.test(line) {
         return "assertion failed"
     }
 
     // Redact emails, URLs, IP addresses, auth headers, and filesystem paths.
-    line = line.replace(new RegExp("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "g"), "<email>")
-    line = line.replace(new RegExp("https?://[^\\s'\"`)]+", "gi"), "<url>")
-    line = line.replace(new RegExp("\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d+)?\\b", "g"), "<ip>")
-    line = line.replace(new RegExp("\\b(Bearer|Basic|Token)\\s+[A-Za-z0-9._~+/=-]+", "gi"), "$1 <redacted>")
-    line = line.replace(new RegExp("\\b(?:sk|pk|ghp|gho|ghu|ghs|ghr|AIza|xox[baprs])[-_A-Za-z0-9]{8,}", "g"), "<redacted>")
-    line = line.replace(new RegExp("(?:[A-Za-z]:\\\\|/(?:Users|home|tmp|var|etc|opt|srv|root|workspace)/)[^\\s'\"`:;)]+", "g"), "<path>")
+    line = line.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "<email>")
+    line = line.replace(/https?:\/\/[^\s'"`)]+/gi, "<url>")
+    line = line.replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, "<ip>")
+    line = line.replace(/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+\/=-]+/gi, "$1 <redacted>")
+    line = line.replace(/\b(?:sk|pk|ghp|gho|ghu|ghs|ghr|AIza|xox[baprs])[-_A-Za-z0-9]{8,}/g, "<redacted>")
+    line = line.replace(/(?:[A-Za-z]:\\|\/(?:Users|home|tmp|var|etc|opt|srv|root|workspace)\/)[^\s'"`:;)]+/g, "<path>")
 
     // Redact quoted strings except strictly allowlisted sandbox capabilities and primitive type names.
-    line = line.replace(new RegExp("([\"'`])([^\"'`\\\\]*(?:\\\\.[^\"'`\\\\]*)*)\\1", "g"), (_m, _q, inner) => {
+    line = line.replace(/(["'`])([^"'`\\]*(?:\\.[^"'`\\]*)*)\1/g, (_m, _q, inner) => {
         const trimmed = String(inner || "").trim()
         if SAFE_CAPABILITY_RE.test(trimmed) { return "'" + trimmed + "'" }
         if SAFE_TYPE_TOKENS.has(trimmed) { return "'" + trimmed + "'" }
@@ -124,18 +124,18 @@ export func sanitizeErrorSignature(rawError) {
     })
 
     // Redact user identifier names in standard JS/runtime error messages.
-    line = line.replace(new RegExp("\\b(ReferenceError:\\s*)([A-Za-z_$][A-Za-z0-9_$]*)(\\s+is\\s+not\\s+defined)", "g"), "$1<ident>$3")
-    line = line.replace(new RegExp("(Cannot\\s+read\\s+propert(?:y|ies)\\s+of\\s+(?:null|undefined)\\s*\\(reading\\s+)[^)]+(\\))", "gi"), "$1<prop>$2")
-    line = line.replace(new RegExp("(Unexpected\\s+(?:token|identifier|end\\s+of\\s+input))(?:\\s+[^\\s,;]+)?", "gi"), "$1")
-    line = line.replace(new RegExp("([A-Za-z0-9_.-]+\\.upx?):\\d+(?::\\d+)?", "g"), "$1:<line>")
+    line = line.replace(/\b(ReferenceError:\s*)([A-Za-z_$][A-Za-z0-9_$]*)(\s+is\s+not\s+defined)/g, "$1<ident>$3")
+    line = line.replace(/(Cannot\s+read\s+propert(?:y|ies)\s+of\s+(?:null|undefined)\s*\(reading\s+)[^)]+(\))/gi, "$1<prop>$2")
+    line = line.replace(/(Unexpected\s+(?:token|identifier|end\s+of\s+input))(?:\s+[^\s,;]+)?/gi, "$1")
+    line = line.replace(/([A-Za-z0-9_.-]+\.upx?):\d+(?::\d+)?/g, "$1:<line>")
 
     // Redact long high-entropy tokens and standalone numeric literals.
-    line = line.replace(new RegExp("\\b[0-9a-fA-F]{16,}\\b", "g"), "<redacted>")
-    line = line.replace(new RegExp("\\b[A-Za-z0-9_-]{24,}\\b", "g"), "<redacted>")
-    line = line.replace(new RegExp("\\b\\d+(?:\\.\\d+)?\\b", "g"), "<num>")
+    line = line.replace(/\b[0-9a-fA-F]{16,}\b/g, "<redacted>")
+    line = line.replace(/\b[A-Za-z0-9_-]{24,}\b/g, "<redacted>")
+    line = line.replace(/\b\d+(?:\.\d+)?\b/g, "<num>")
 
     // Collapse whitespace and enforce <= 96 chars (GA4 parameter value max is 100 chars).
-    line = line.replace(new RegExp("\\s+", "g"), " ").trim()
+    line = line.replace(/\s+/g, " ").trim()
     if !line { return "unknown_error" }
     return line.length > 96 ? line.slice(0, 96).trim() : line
 }
@@ -147,7 +147,7 @@ export func classifyRunError(rawError, blockedCapability) {
     const signature = sanitizeErrorSignature(raw)
 
     // 1. Explicit compiler / VM diagnostic codes (E_SANDBOX, E_UNDEFINED_CALL, E_CAST, etc.)
-    const codeMatch = new RegExp("\\b(E_[A-Z0-9_]{2,32})\\b").exec(raw)
+    const codeMatch = /\b(E_[A-Z0-9_]{2,32})\b/.exec(raw)
     let code = codeMatch ? codeMatch[1] : ""
 
     // 2. Fallback structured code classification
@@ -160,16 +160,16 @@ export func classifyRunError(rawError, blockedCapability) {
             code = "E_STEP_LIMIT"
         } else if lower.indexOf("buffer limit") >= 0 || lower.indexOf("byte limit") >= 0 || lower.indexOf("size limit") >= 0 || lower.indexOf("too large") >= 0 {
             code = "E_RESOURCE_LIMIT"
-        } else if new RegExp("assert(?:eq|ne|lt|gt|le|ge|true|false)?\\s+failed|assertion\\s+failed").test(lower) {
+        } else if /assert(?:eq|ne|lt|gt|le|ge|true|false)?\s+failed|assertion\s+failed/.test(lower) {
             code = "E_ASSERT"
-        } else if new RegExp("^(syntaxerror|referenceerror|typeerror|rangeerror|urierror|evalerror)\\b", "i").test(raw) {
-            const jsMatch = new RegExp("^([A-Za-z]+Error)\\b").exec(raw)
+        } else if /^(syntaxerror|referenceerror|typeerror|rangeerror|urierror|evalerror)\b/i.test(raw) {
+            const jsMatch = /^([A-Za-z]+Error)\b/.exec(raw)
             code = jsMatch ? jsMatch[1] : "E_RUNTIME"
         } else if lower.indexOf("failed to fetch") >= 0 || lower.indexOf("networkerror") >= 0 || lower.indexOf("http 5") >= 0 || lower.indexOf("http 4") >= 0 || lower.indexOf("unreachable") >= 0 || lower.indexOf("invalid json request") >= 0 {
             code = "E_API_NETWORK"
         } else if lower.indexOf("out of bounds") >= 0 || lower.indexOf("index out") >= 0 {
             code = "E_BOUNDS"
-        } else if lower.indexOf("unexpected token") >= 0 || lower.indexOf("unexpected end") >= 0 || lower.indexOf("parse error") >= 0 || lower.indexOf("syntax error") >= 0 || new RegExp("\\bexpected\\s").test(lower) {
+        } else if lower.indexOf("unexpected token") >= 0 || lower.indexOf("unexpected end") >= 0 || lower.indexOf("parse error") >= 0 || lower.indexOf("syntax error") >= 0 || /\bexpected\s/.test(lower) {
             code = "E_SYNTAX"
         } else if lower.indexOf("undefined") >= 0 || lower.indexOf("not defined") >= 0 || lower.indexOf("is not a function") >= 0 || lower.indexOf("unknown function") >= 0 {
             code = "E_UNDEFINED"

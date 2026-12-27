@@ -26,10 +26,7 @@ func guiUtf8DisplayCols(s: str) -> int {
 
 func guiTruncateUtf8(s: str, maxBytes: int) -> str {
     if len(s) <= maxBytes { return s }
-    cut = maxBytes
-    while cut > 0 && (s.byteAt(cut) & 192) == 128 {
-        cut -= 1
-    }
+    cut = strings.utf8SnapBoundary(s, maxBytes)
     if cut <= 0 { return "…" }
     return s.readN(0, cut).toStr() + "…"
 }
