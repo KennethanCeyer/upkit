@@ -2,6 +2,7 @@
 
 import c
 import os
+import strings
 import time
 import platformCurrentOs from platform.platform
 import Rect, SplitAxis, SplitNode, splitMakeBranch, layoutComputeSplit from core.layout
@@ -370,8 +371,7 @@ textview, textview text { background-color: #ffffff; color: #18181b; font-family
 }
 
 func deskPad2(n: int) -> str {
-    if n < 10 { return "0" + str(n) }
-    return str(n)
+    return strings.padLeft(str(n), 2, "0")
 }
 
 func deskDrawSplitFrame(

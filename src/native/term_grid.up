@@ -1,6 +1,5 @@
 # upkit/src/native/term_grid.up - Terminal cell grid primitives, ANSI colors, Unicode/CJK width, procedural glyphs & RGBA PNG writer
 
-import c
 import os
 import bytes
 import file

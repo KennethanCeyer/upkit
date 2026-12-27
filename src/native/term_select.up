@@ -5,6 +5,7 @@ import c
 import os
 import file
 import path
+import strings
 import time
 import http
 import platformCurrentOs from platform.platform
@@ -15,7 +16,6 @@ import mediaKindFromPath, trimMediaPathToken, mpThumbGen, mpBumpThumbGen, mpGetW
 
 const TS_ADVAPI32_LIB: str = "advapi32.dll"
 const TS_KERNEL32_LIB: str = "kernel32.dll"
-const TS_URLMON_LIB: str = "urlmon.dll"
 const TS_USER32_LIB: str = "user32.dll"
 const TS_GLIB_LIB: str = "libglib-2.0.so.0"
 const TS_PTHREAD_LIB: str = "libpthread.so.0|libc.so.6|/usr/lib/libSystem.B.dylib"
@@ -34,16 +34,9 @@ const TS_PTHREAD_LIB: str = "libpthread.so.0|libc.so.6|/usr/lib/libSystem.B.dyli
 @c.extern(lib = TS_KERNEL32_LIB) {
     @c.extern(sym = "GetFileAttributesW")
     func winGetFileAttributesW(filePath: Ptr) -> uint32
-    @c.extern(sym = "MoveFileExW")
-    func winMoveFileExW(existing: Ptr, newName: Ptr, flags: uint32) -> int32
-    @c.extern(sym = "CopyFileW")
-    func winCopyFileW(existing: Ptr, newName: Ptr, failIfExists: int32) -> int32
     @c.extern(sym = "CloseHandle")
     func winCloseHandleYt(h: Ptr) -> int32
 }
-
-@c.extern(lib = TS_URLMON_LIB, sym = "URLDownloadToFileW")
-func winUrlDownloadToFileW(pCaller: Ptr, szUrl: Ptr, szFile: Ptr, dwReserved: uint32, lpfnCB: Ptr) -> int32
 
 @c.extern(lib = TS_USER32_LIB, sym = "PostMessageW")
 func winPostWakeMsg(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int32
@@ -324,10 +317,7 @@ func ytExtractJsonTitle(body: str) -> str {
 }
 
 func ytHashId(vid: str) -> int {
-    h = 2166136261
-    for i in range(len(vid)) {
-        h = ((h ^ vid.byteAt(i)) * 16777619) & 0x7FFFFFFFFFFFFFFF
-    }
+    h = strings.fnv1a64(vid) & 0x7FFFFFFFFFFFFFFF
     if h == 0 { h = 1 }
     return h
 }
@@ -353,50 +343,22 @@ func ytFetchWorker(arg: Ptr) -> Ptr {
     urlMq = "https://i.ytimg.com/vi/" + vid + "/mqdefault.jpg"
     oembedUrl = "https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=" + vid + "&format=json"
 
-    if isWin {
-        tmpW = c.utf16(tmpPath)
-        jpgW = c.utf16(jpgPath)
-        u1W = c.utf16(urlHq)
-        rc = winUrlDownloadToFileW(c.null(), u1W.ptr(), tmpW.ptr(), 0, c.null())
-        if rc != 0 {
-            u2W = c.utf16(urlMq)
-            rc = winUrlDownloadToFileW(c.null(), u2W.ptr(), tmpW.ptr(), 0, c.null())
-        }
-        if rc == 0 {
-            # MOVEFILE_REPLACE_EXISTING = 1
-            winMoveFileExW(tmpW.ptr(), jpgW.ptr(), 1)
-        }
-        # Fetch oEmbed JSON to extract human-readable video title
-        jsonTmp = titlePath + ".json"
-        jtW = c.utf16(jsonTmp)
-        oeW = c.utf16(oembedUrl)
-        if winUrlDownloadToFileW(c.null(), oeW.ptr(), jtW.ptr(), 0, c.null()) == 0 {
-            try {
-                jb = file.readAll(jsonTmp)
-                title = ytExtractJsonTitle(jb)
-                if title != "" { file.writeAll(titlePath, title) }
-            } catch { pass }
-            try { file.remove(jsonTmp) } catch { pass }
-        }
-    } else {
-        hdrs = Map<str, str>()
-        res = http.request("GET", urlHq, hdrs, "", 6000)
-        if !res.ok() || res.bodyBytes().len() == 0 {
-            res = http.request("GET", urlMq, hdrs, "", 6000)
-        }
-        if res.ok() && res.bodyBytes().len() > 0 {
-            try {
-                if file.writeBytes(tmpPath, res.bodyBytes()) >= 0 {
-                    _ = file.rename(tmpPath, jpgPath)
-                }
-            } catch { pass }
-        }
-        oRes = http.request("GET", oembedUrl, hdrs, "", 4000)
-        if oRes.ok() {
-            title = ytExtractJsonTitle(oRes.body())
-            if title != "" {
-                try { file.writeAll(titlePath, title) } catch { pass }
-            }
+    hdrs = Map<str, str>()
+    st = http.downloadFile(urlHq, tmpPath, hdrs, 6000)
+    if st < 200 || st >= 300 || !file.exists(tmpPath) || file.size(tmpPath) <= 0 {
+        st = http.downloadFile(urlMq, tmpPath, hdrs, 6000)
+    }
+    if st >= 200 && st < 300 && file.exists(tmpPath) && file.size(tmpPath) > 0 {
+        try {
+            if file.exists(jpgPath) { file.remove(jpgPath) }
+            _ = file.rename(tmpPath, jpgPath)
+        } catch { pass }
+    }
+    oRes = http.request("GET", oembedUrl, hdrs, "", 4000)
+    if oRes.ok() {
+        title = ytExtractJsonTitle(oRes.body())
+        if title != "" {
+            try { file.writeAll(titlePath, title) } catch { pass }
         }
     }
 
@@ -1224,12 +1186,7 @@ func formatShellPathForPane(rawPath: str, isWslShell: bool) -> str {
 
 func copyFileBinary(srcPath: str, dstPath: str) -> bool {
     if srcPath == "" || dstPath == "" || !winPathExists(srcPath) { return false }
-    if platformCurrentOs() == "windows" {
-        sw = c.utf16(srcPath)
-        dw = c.utf16(dstPath)
-        return winCopyFileW(sw.ptr(), dw.ptr(), 0) != 0 && winPathExists(dstPath)
-    }
-    return file.copy(srcPath, dstPath) && file.exists(dstPath)
+    return file.copy(srcPath, dstPath) && winPathExists(dstPath)
 }
 
 func buildTempDropTargetPath(srcPath: str, tsMs: int, idx: int, total: int) -> str {

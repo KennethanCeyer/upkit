@@ -239,7 +239,7 @@ up lint src/ tests/ examples/`
             {
                 id: "packaging-commands",
                 heading: "Building Release Artifacts",
-                body: "Pin your `up` toolchain in `upkg.toml` (`[toolchain] up = \"0.5.4\"`) so local builds and GitHub Actions produce reproducible binaries across all three operating systems.",
+                body: "Pin your `up` toolchain in `upkg.toml` (`[toolchain] up = \"0.5.7\"`) so local builds and GitHub Actions produce reproducible binaries across all three operating systems.",
                 codeTitle: "shell",
                 codeLang: "bash",
                 code: `# Build a single stripped release binary on the current OS

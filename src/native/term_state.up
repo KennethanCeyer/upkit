@@ -912,13 +912,8 @@ class TermAppState {
         } else if ql == "pwd" || ql.contains("current directory") {
             out = workDir
         } else if ql == "ls" || ql.contains("list files") {
-            if platformCurrentOs() == "windows" {
-                r = process.run(["cmd", "/c", "dir", "/b", workDir])
-                out = (r.stdout() + r.stderr()).trim()
-            } else {
-                r = process.run(["ls", "-1", workDir])
-                out = (r.stdout() + r.stderr()).trim()
-            }
+            entries = file.listDir(workDir)
+            out = entries.join("\n").trim()
         } else {
             out = "[" + this.agentModelId + "] Local agent harness (" + workDir + ") for: " + q + " — use `run <cmd>`, `list files`, `git status`, or start Ollama for chat."
         }

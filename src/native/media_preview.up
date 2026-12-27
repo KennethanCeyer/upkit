@@ -15,52 +15,18 @@ import os
 import file
 import process
 import path
+import strings
 import time
 import platformCurrentOs from platform.platform
 
-const MP_KERNEL32_LIB: str = "kernel32.dll"
 const MP_WINMM_LIB: str = "winmm.dll"
-const MP_LIBC_LIB: str = "libc.so.6|/usr/lib/libSystem.B.dylib"
 const MP_GLIB_LIB: str = "libglib-2.0.so.0"
-
-@c.extern(lib = MP_KERNEL32_LIB) {
-    @c.extern(sym = "CreateFileW")
-    func mpWinCreateFileW(name: Ptr, access: uint32, share: uint32, sec: Ptr, disp: uint32, flags: uint32, tmpl: Ptr) -> Ptr
-    @c.extern(sym = "ReadFile")
-    func mpWinReadFile(h: Ptr, buf: Ptr, toRead: uint32, didRead: Ptr, ov: Ptr) -> int32
-    @c.extern(sym = "GetFileSizeEx")
-    func mpWinGetFileSizeEx(h: Ptr, outSz: Ptr) -> int32
-    @c.extern(sym = "CloseHandle")
-    func mpWinCloseHandle(h: Ptr) -> int32
-}
 
 @c.extern(lib = MP_WINMM_LIB, sym = "mciSendStringW")
 func mpWinMciSendStringW(cmd: Ptr, retBuf: Ptr, retLen: uint32, cbHwnd: Ptr) -> uint32
 
-@c.extern(lib = MP_LIBC_LIB) {
-    @c.extern(sym = "fopen")
-    func mpCFopen(p: str, mode: str) -> Ptr
-    @c.extern(sym = "fread")
-    func mpCFread(buf: Ptr, sz: int64, cnt: int64, fp: Ptr) -> int64
-    @c.extern(sym = "fseek")
-    func mpCFseek(fp: Ptr, off: int64, whence: int32) -> int32
-    @c.extern(sym = "ftell")
-    func mpCFtell(fp: Ptr) -> int64
-    @c.extern(sym = "fclose")
-    func mpCFclose(fp: Ptr) -> int32
-    @c.extern(sym = "popen")
-    func mpCPopen(cmd: str, mode: str) -> Ptr
-    @c.extern(sym = "pclose")
-    func mpCPclose(fp: Ptr) -> int32
-    @c.extern(sym = "rename")
-    func mpCRename(oldPath: str, newPath: str) -> int32
-}
-
 @c.extern(lib = MP_GLIB_LIB, sym = "g_idle_add")
 func mpLxPostWakeIdle(fn: Ptr, data: Ptr) -> uint32
-
-@c.extern(lib = MP_LIBC_LIB, sym = "kill")
-func mpCKill(pid: int32, sig: int32) -> int32
 
 # === Kind Classification & Extension Trimming ===
 
@@ -230,38 +196,13 @@ class BinaryFileSample {
 func readFileHeadBinary(filePath: str, maxBytes: int) -> BinaryFileSample {
     out = BinaryFileSample()
     if filePath == "" || maxBytes <= 0 { return out }
+    sz = file.size(filePath)
+    if sz < 0 { return out }
+    out.fileSize = sz
     cap = clamp(maxBytes, 64, 131072)
-    buf = c.alloc(cap)
-
-    if platformCurrentOs() == "windows" {
-        wp = c.utf16(filePath)
-        # GENERIC_READ = 0x80000000 (2147483648), FILE_SHARE_READ|WRITE (3), OPEN_EXISTING (3), FILE_ATTRIBUTE_NORMAL (128)
-        h = mpWinCreateFileW(wp.ptr(), 2147483648, 3, c.null(), 3, 128, c.null())
-        # INVALID_HANDLE_VALUE = -1
-        if h.isNull() || h.addr() == -1 { return out }
-        szBox = c.alloc(8)
-        if mpWinGetFileSizeEx(h, szBox.ptr()) != 0 {
-            out.fileSize = szBox.readI64(0)
-        }
-        rdBox = c.alloc(8)
-        ok = mpWinReadFile(h, buf.ptr(), cap, rdBox.ptr(), c.null())
-        mpWinCloseHandle(h)
-        if ok != 0 {
-            got = rdBox.readU32(0)
-            for i in range(got) { out.bytes.push(buf.readU8(i)) }
-        }
-        return out
-    }
-
-    fp = mpCFopen(filePath, "rb")
-    if fp.isNull() { return out }
-    mpCFseek(fp, 0, 2)
-    out.fileSize = mpCFtell(fp)
-    mpCFseek(fp, 0, 0)
-    got = mpCFread(buf.ptr(), 1, cap, fp)
-    mpCFclose(fp)
-    if got > 0 {
-        for i in range(got) { out.bytes.push(buf.readU8(i)) }
+    raw = file.readBytesRange(filePath, 0, cap)
+    for i in range(raw.len()) {
+        out.bytes.push(raw[i])
     }
     return out
 }
@@ -336,10 +277,7 @@ class MediaPreviewInfo {
 # === Async Thumbnail Generator for PDF (pdftoppm) & Video (ffmpeg) on Linux ===
 
 func mpHashPath(s: str) -> int {
-    h = 2166136261
-    for i in range(len(s)) {
-        h = ((h ^ s.byteAt(i)) * 16777619) & 0x7FFFFFFFFFFFFFFF
-    }
+    h = strings.fnv1a64(s) & 0x7FFFFFFFFFFFFFFF
     if h == 0 { h = 1 }
     return h
 }
@@ -351,19 +289,21 @@ func mpRunThumbJob(mode: int, srcPath: str, outPath: str) -> nil {
     if mode == 1 {
         # PDF page 1 via pdftoppm
         stem = outPath + "_p"
-        fp = mpCPopen("pdftoppm -png -f 1 -l 1 -scale-to 480 '" + srcPath + "' '" + stem + "' 2>/dev/null", "r")
-        if !fp.isNull() { mpCPclose(fp) }
+        _ = process.run(["pdftoppm", "-png", "-f", "1", "-l", "1", "-scale-to", "480", srcPath, stem])
         c1 = stem + "-1.png"
         c2 = stem + "-01.png"
         c3 = stem + "-001.png"
-        if file.exists(c1) { mpCRename(c1, outPath) }
-        else if file.exists(c2) { mpCRename(c2, outPath) }
-        else if file.exists(c3) { mpCRename(c3, outPath) }
+        if file.exists(c1) { _ = file.rename(c1, outPath) }
+        else if file.exists(c2) { _ = file.rename(c2, outPath) }
+        else if file.exists(c3) { _ = file.rename(c3, outPath) }
     } else if mode == 2 {
         # Video frame via ffmpeg
-        fp = mpCPopen("ffmpeg -y -loglevel error -ss 00:00:01 -i '" + srcPath + "' -frames:v 1 -vf scale=480:-1 '" + tmpPath + ".jpg' 2>/dev/null || ffmpeg -y -loglevel error -i '" + srcPath + "' -frames:v 1 -vf scale=480:-1 '" + tmpPath + ".jpg' 2>/dev/null", "r")
-        if !fp.isNull() { mpCPclose(fp) }
-        if file.exists(tmpPath + ".jpg") { mpCRename(tmpPath + ".jpg", outPath) }
+        jpgTmp = tmpPath + ".jpg"
+        _ = process.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "00:00:01", "-i", srcPath, "-frames:v", "1", "-vf", "scale=480:-1", jpgTmp])
+        if !file.exists(jpgTmp) {
+            _ = process.run(["ffmpeg", "-y", "-loglevel", "error", "-i", srcPath, "-frames:v", "1", "-vf", "scale=480:-1", jpgTmp])
+        }
+        if file.exists(jpgTmp) { _ = file.rename(jpgTmp, outPath) }
     }
 }
 
@@ -379,7 +319,7 @@ func mpThumbGen() -> int {
 }
 
 func mpBumpThumbGen() -> nil {
-    gMpThumbGen = gMpThumbGen + 1
+    gMpThumbGen += 1
 }
 
 func mpGetWakeTarget() -> Ptr {
@@ -403,7 +343,7 @@ func mpThumbWorker(arg: Ptr) -> Ptr {
     c.free(arg)
     mpRunThumbJob(mode, srcPath, outPath)
 
-    gMpThumbGen = gMpThumbGen + 1
+    gMpThumbGen += 1
     if !gMpWakeTarget.isNull() {
         mpLxPostWakeIdle(gMpWakeTarget, gMpWakeData)
     }
@@ -943,7 +883,7 @@ class NativeAudioPlayer {
             mpWinMciSendStringW(cmd.ptr(), c.null(), 0, c.null())
         } else {
             if this.linuxPid > 0 {
-                mpCKill(this.linuxPid, 15)
+                _ = process.kill(this.linuxPid, 15)
                 this.linuxPid = 0
             }
         }
