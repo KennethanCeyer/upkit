@@ -276,7 +276,7 @@ func lxExecuteScene(ctx: LxGuiCtx, cr: Ptr, sc: GuiScene) -> nil {
         } else if op == SC_CIRCLE {
             lxCairoSetHex(cr, col, float(clamp(aux, 0, 255)) / 255.0)
             lxCairoNewPath(cr)
-            lxCairoArc(cr, float(x), float(y), rad, 0.0, 6.283185307179586)
+            lxCairoArc(cr, float(x), float(y), rad, 0.0, math.tau())
             lxCairoFill(cr)
         }
     }
@@ -810,7 +810,7 @@ func linuxIdePaintScene(ctx: LxIdeGuiCtx, cr: Ptr, sc: IdeDockScene, scale: floa
         } else if cmd.kind == "circle" {
             lxCairoSetHex(cr, cmd.color, cmd.alpha)
             lxCairoNewPath(cr)
-            lxCairoArc(cr, cmd.x, cmd.y, cmd.r, 0.0, 6.283185307179586)
+            lxCairoArc(cr, cmd.x, cmd.y, cmd.r, 0.0, math.tau())
             lxCairoFill(cr)
         } else if cmd.kind == "icon" {
             subs = decodeRemixIcon(cmd.text)

@@ -6,6 +6,7 @@ import os
 import file
 import path
 import time
+import math
 import TermTheme, boxDrawingMask, classifyProceduralGlyph, gridWriteRgbaPng from native.term_grid
 import decodeFileUriToPath from native.term_select
 import TermWindow, TermPane from native.term_workspace
@@ -409,7 +410,7 @@ func macExecuteScene(ctx: MacGuiCtx, cg: Ptr, fh: float, sc: GuiScene) -> nil {
         } else if op == SC_CIRCLE {
             macSetHexFill(cg, col, float(clamp(aux, 0, 255)) / 255.0)
             macCgBeginPath(cg)
-            macCgAddArc(cg, float(x), fh - float(y), rad, 0.0, 6.283185307179586, 0)
+            macCgAddArc(cg, float(x), fh - float(y), rad, 0.0, math.tau(), 0)
             macCgFillPath(cg)
         }
     }
@@ -969,7 +970,7 @@ func macIdePaintScene(ctx: MacIdeGuiCtx, sc: IdeDockScene) -> nil {
         } else if cmd.kind == "circle" {
             macSetHexFill(cg, cmd.color, cmd.alpha)
             macCgBeginPath(cg)
-            macCgAddArc(cg, cmd.x, winH - cmd.y, cmd.r, 0.0, 6.283185307179586, 0)
+            macCgAddArc(cg, cmd.x, winH - cmd.y, cmd.r, 0.0, math.tau(), 0)
             macCgFillPath(cg)
         } else if cmd.kind == "icon" {
             subs = decodeRemixIcon(cmd.text)
