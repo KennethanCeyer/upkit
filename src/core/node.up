@@ -163,7 +163,7 @@ func uiFindIdsByRole(root: UiNode, role: str, out: List<str>) -> nil {
 
 func uiCollectText(root: UiNode, acc: StrBuf) -> nil {
     if root.text != "" {
-        if len(acc.str()) > 0 { acc.append(" ") }
+        if len(acc) > 0 { acc.append(" ") }
         acc.append(root.text)
     }
     for i in range(len(root.children)) {

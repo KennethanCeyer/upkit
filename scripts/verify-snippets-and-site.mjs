@@ -14,13 +14,13 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { verifyHtmlEntities } from "../website/scripts/verify-html-entities.mjs";
 
 const execFileAsync = promisify(execFile);
 
-const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const websiteDir = path.join(repoRoot, "website");
 const distDir = path.join(websiteDir, "dist");
 const ssrDir = path.join(websiteDir, ".ssr");

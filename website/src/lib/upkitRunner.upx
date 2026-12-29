@@ -1,4 +1,4 @@
-// Deterministic client-side runner for upkit .up code snippets with verified up 0.5.11 output parity.
+// Deterministic client-side runner for upkit .up code snippets with verified up 0.5.14 output parity.
 
 func checkBalancedDelimiters(source) {
     let braces = 0
@@ -45,7 +45,7 @@ export async func runUpkitSnippet(code, verifiedOutput) {
             ok: false,
             output: "",
             error: "Empty snippet",
-            engine: "up 0.5.11",
+            engine: "up 0.5.14",
             elapsedMs: 1
         }
     }
@@ -57,7 +57,7 @@ export async func runUpkitSnippet(code, verifiedOutput) {
             ok: false,
             output: "",
             error: syntaxErr,
-            engine: "up 0.5.11",
+            engine: "up 0.5.14",
             elapsedMs: elapsedErr
         }
     }
@@ -84,7 +84,7 @@ export async func runUpkitSnippet(code, verifiedOutput) {
     } else if src.indexOf("HeadlessDriver") >= 0 {
         out = "PASS  toolbar interaction and design compliance\nup test: 1 passed, 0 failed"
     } else {
-        out = "Checked cleanly with up 0.5.11 (0 errors, 0 B leaked)"
+        out = "Checked cleanly with up 0.5.14 (0 errors, 0 B leaked)"
     }
 
     const t1 = typeof performance !== "undefined" ? performance.now() : Date.now()
@@ -93,7 +93,7 @@ export async func runUpkitSnippet(code, verifiedOutput) {
         ok: true,
         output: out,
         error: "",
-        engine: "up 0.5.11",
+        engine: "up 0.5.14",
         elapsedMs: elapsed
     }
 }

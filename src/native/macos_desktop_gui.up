@@ -79,16 +79,16 @@ class MacDeskCtx {
         this.bufH = 0
         this.scale = 1.0
         this.pixBuf = nil
-        this.cgCtx = c.null()
+        this.cgCtx = Ptr.null()
     }
 
     func loadFont(primary: str, fallback: str, sz: float) -> Ptr {
         cf1 = macCfStr(primary)
-        f1 = macCtFontCreate(cf1, sz, c.null())
+        f1 = macCtFontCreate(cf1, sz, Ptr.null())
         macCfRelease(cf1)
         if !f1.isNull() { return f1 }
         cf2 = macCfStr(fallback)
-        f2 = macCtFontCreate(cf2, sz, c.null())
+        f2 = macCtFontCreate(cf2, sz, Ptr.null())
         macCfRelease(cf2)
         return f2
     }
@@ -105,7 +105,7 @@ class MacDeskCtx {
         }
         if !this.cgCtx.isNull() {
             macCgContextRelease(this.cgCtx)
-            this.cgCtx = c.null()
+            this.cgCtx = Ptr.null()
         }
         this.pixBuf = nil
         mem = c.alloc(pw * ph * 4)
@@ -129,11 +129,11 @@ class MacDeskCtx {
         comps.writeF64(16, float(hex & 255) / 255.0)
         comps.writeF64(24, 1.0)
         col = macCgColorCreate(this.colorSpace, comps.ptr())
-        dict = macCfDictCreateMutable(c.null(), 4, this.cfKeyCbs, this.cfValCbs)
+        dict = macCfDictCreateMutable(Ptr.null(), 4, this.cfKeyCbs, this.cfValCbs)
         if !dict.isNull() {
             macCfDictSetValue(dict, this.ctFontKey, font)
             if !col.isNull() { macCfDictSetValue(dict, this.ctColorKey, col) }
-            astr = macCfAttrStrCreate(c.null(), cfStr, dict)
+            astr = macCfAttrStrCreate(Ptr.null(), cfStr, dict)
             if !astr.isNull() {
                 line = macCtLineCreate(astr)
                 if !line.isNull() {
@@ -154,10 +154,10 @@ class MacDeskCtx {
         cfStr = macCfStr(text)
         if cfStr.isNull() { return 0.0 }
         w = 0.0
-        dict = macCfDictCreateMutable(c.null(), 2, this.cfKeyCbs, this.cfValCbs)
+        dict = macCfDictCreateMutable(Ptr.null(), 2, this.cfKeyCbs, this.cfValCbs)
         if !dict.isNull() {
             macCfDictSetValue(dict, this.ctFontKey, font)
-            astr = macCfAttrStrCreate(c.null(), cfStr, dict)
+            astr = macCfAttrStrCreate(Ptr.null(), cfStr, dict)
             if !astr.isNull() {
                 line = macCtLineCreate(astr)
                 if !line.isNull() {
@@ -249,18 +249,18 @@ class MacDeskCtx {
     }
 
     func cleanup() -> nil {
-        if !this.cgCtx.isNull() { macCgContextRelease(this.cgCtx); this.cgCtx = c.null() }
+        if !this.cgCtx.isNull() { macCgContextRelease(this.cgCtx); this.cgCtx = Ptr.null() }
         this.pixBuf = nil
-        if !this.fontUi.isNull() { macCfRelease(this.fontUi); this.fontUi = c.null() }
-        if !this.fontUiMed.isNull() { macCfRelease(this.fontUiMed); this.fontUiMed = c.null() }
-        if !this.fontUiBold.isNull() { macCfRelease(this.fontUiBold); this.fontUiBold = c.null() }
-        if !this.fontUiSm.isNull() { macCfRelease(this.fontUiSm); this.fontUiSm = c.null() }
-        if !this.fontUiXs.isNull() { macCfRelease(this.fontUiXs); this.fontUiXs = c.null() }
-        if !this.fontMono.isNull() { macCfRelease(this.fontMono); this.fontMono = c.null() }
-        if !this.fontMonoBold.isNull() { macCfRelease(this.fontMonoBold); this.fontMonoBold = c.null() }
-        if !this.fontMonoSm.isNull() { macCfRelease(this.fontMonoSm); this.fontMonoSm = c.null() }
-        if !this.fontHeading.isNull() { macCfRelease(this.fontHeading); this.fontHeading = c.null() }
-        if !this.colorSpace.isNull() { macCgColorSpaceRelease(this.colorSpace); this.colorSpace = c.null() }
+        if !this.fontUi.isNull() { macCfRelease(this.fontUi); this.fontUi = Ptr.null() }
+        if !this.fontUiMed.isNull() { macCfRelease(this.fontUiMed); this.fontUiMed = Ptr.null() }
+        if !this.fontUiBold.isNull() { macCfRelease(this.fontUiBold); this.fontUiBold = Ptr.null() }
+        if !this.fontUiSm.isNull() { macCfRelease(this.fontUiSm); this.fontUiSm = Ptr.null() }
+        if !this.fontUiXs.isNull() { macCfRelease(this.fontUiXs); this.fontUiXs = Ptr.null() }
+        if !this.fontMono.isNull() { macCfRelease(this.fontMono); this.fontMono = Ptr.null() }
+        if !this.fontMonoBold.isNull() { macCfRelease(this.fontMonoBold); this.fontMonoBold = Ptr.null() }
+        if !this.fontMonoSm.isNull() { macCfRelease(this.fontMonoSm); this.fontMonoSm = Ptr.null() }
+        if !this.fontHeading.isNull() { macCfRelease(this.fontHeading); this.fontHeading = Ptr.null() }
+        if !this.colorSpace.isNull() { macCgColorSpaceRelease(this.colorSpace); this.colorSpace = Ptr.null() }
     }
 }
 
@@ -566,7 +566,7 @@ func macDesktopRunOrCapture(
     macMsgVoidI64(nsWin, macSel("setTitleVisibility:"), 1)
     macMsgVoidBool(nsWin, macSel("setAcceptsMouseMovedEvents:"), 1)
     macMsgVoid0(nsWin, macSel("center"))
-    macMsgVoid1(nsWin, macSel("makeKeyAndOrderFront:"), c.null())
+    macMsgVoid1(nsWin, macSel("makeKeyAndOrderFront:"), Ptr.null())
     macMsgVoidBool(nsApp, macSel("activateIgnoringOtherApps:"), 1)
 
     contentView = macMsgPtr0(nsWin, macSel("contentView"))
@@ -1165,7 +1165,7 @@ func macShowcaseWindowRun(scene: str, mode: str, width: int, height: int, iconPa
     macMsgVoidBool(nsWin, macSel("setTitlebarAppearsTransparent:"), 1)
     macMsgVoidI64(nsWin, macSel("setTitleVisibility:"), 1)
     macMsgVoid0(nsWin, macSel("center"))
-    macMsgVoid1(nsWin, macSel("makeKeyAndOrderFront:"), c.null())
+    macMsgVoid1(nsWin, macSel("makeKeyAndOrderFront:"), Ptr.null())
     macMsgVoidBool(nsApp, macSel("activateIgnoringOtherApps:"), 1)
 
     contentView = macMsgPtr0(nsWin, macSel("contentView"))

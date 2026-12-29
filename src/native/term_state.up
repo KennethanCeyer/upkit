@@ -185,7 +185,7 @@ class TermAppState {
                             p.readerThreadId = 0
                         }
                         c.free(p.readerCtl)
-                        p.readerCtl = c.null()
+                        p.readerCtl = Ptr.null()
                     }
                     if p.sid > 0 {
                         this.pty.close(p.sid)
@@ -505,7 +505,7 @@ class TermAppState {
                 p.readerThreadId = 0
             }
             c.free(p.readerCtl)
-            p.readerCtl = c.null()
+            p.readerCtl = Ptr.null()
         }
         if p.sid > 0 {
             this.pty.close(p.sid)
@@ -883,7 +883,13 @@ class TermAppState {
             this.recordSessionEvent("agent", q)
             if platformCurrentOs() == "windows" {
                 batPath = base + ".cmd"
-                file.writeAll(batPath, "@echo off\r\n\"" + selfExe + "\" --agent-run-file \"" + pPath + "\" --model \"" + this.agentModelId + "\" --cwd \"" + workDir + "\" --plain > \"" + oPath + "\" 2>&1\r\necho done > \"" + dPath + "\"\r\n")
+                safeExe = selfExe.replace("\"", "").replace("%", "").replace("\r", "").replace("\n", "")
+                safeP = pPath.replace("\"", "").replace("%", "").replace("\r", "").replace("\n", "")
+                safeMod = this.agentModelId.replace("\"", "").replace("%", "").replace("&", "").replace("|", "").replace("<", "").replace(">", "").replace("^", "").replace("\r", "").replace("\n", "")
+                safeWd = workDir.replace("\"", "").replace("%", "").replace("\r", "").replace("\n", "")
+                safeO = oPath.replace("\"", "").replace("%", "").replace("\r", "").replace("\n", "")
+                safeD = dPath.replace("\"", "").replace("%", "").replace("\r", "").replace("\n", "")
+                file.writeAll(batPath, "@echo off\r\n\"" + safeExe + "\" --agent-run-file \"" + safeP + "\" --model \"" + safeMod + "\" --cwd \"" + safeWd + "\" --plain > \"" + safeO + "\" 2>&1\r\necho done > \"" + safeD + "\"\r\ndel /f /q \"%~f0\" >nul 2>&1\r\n")
                 _ = process.spawnDetached(["cmd.exe", "/d", "/c", batPath], workDir)
             } else {
                 _ = process.spawnDetached(["sh", "-c", "\"$1\" --agent-run-file \"$2\" --model \"$3\" --cwd \"$4\" --plain > \"$5\" 2>&1; printf done > \"$6\"", "--", selfExe, pPath, this.agentModelId, workDir, oPath, dPath], workDir)

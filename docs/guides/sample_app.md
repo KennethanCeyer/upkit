@@ -15,10 +15,10 @@ Running the finished app opens a desktop OS window (AppKit on macOS, GTK3/X11 on
 
 ## Prerequisites
 
-Install standalone [`up` v0.5.11](https://github.com/KennethanCeyer/up/releases/tag/v0.5.11) (ships with the embedded LLVM 18 + LLD backend; no Zig or C compiler needed) and `git`:
+Install standalone [`up` v0.5.14](https://github.com/KennethanCeyer/up/releases/tag/v0.5.14) (ships with the embedded LLVM 18 + LLD backend; no Zig or C compiler needed) and `git`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.11/install.sh | UP_VERSION=0.5.11 sh
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.14/install.sh | UP_VERSION=0.5.14 sh
 ```
 
 Then add `upkit` via `up pkg add upkit` (or verify the pure-`up` package with `install.sh`):
@@ -37,7 +37,7 @@ name = "notes-app"
 version = "0.1.0"
 
 [toolchain]
-up = "0.5.11"
+up = "0.5.14"
 
 [dependencies]
 upkit = "../upkit"

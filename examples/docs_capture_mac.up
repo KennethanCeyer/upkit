@@ -1,6 +1,5 @@
 # upkit/examples/docs_capture_mac.up - Real live macOS AppKit NSWindow launcher for docs captures
 
-import c
 import os
 import time
 import MacDeskCtx from src.native.macos_desktop_gui
@@ -106,7 +105,7 @@ func main() {
     macMsgVoidBool(nsWin, macSel("setTitlebarAppearsTransparent:"), 1)
     macMsgVoidI64(nsWin, macSel("setTitleVisibility:"), 1)
     macMsgVoid0(nsWin, macSel("center"))
-    macMsgVoid1(nsWin, macSel("makeKeyAndOrderFront:"), c.null())
+    macMsgVoid1(nsWin, macSel("makeKeyAndOrderFront:"), Ptr.null())
     macMsgVoidBool(nsApp, macSel("activateIgnoringOtherApps:"), 1)
 
     contentView = macMsgPtr0(nsWin, macSel("contentView"))

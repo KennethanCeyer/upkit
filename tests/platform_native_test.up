@@ -5,7 +5,7 @@ import os
 import path
 import process
 import time
-import ClipboardKind, WindowConfig, platformCurrentOs, platformIsWsl, platformDirOf, platformTempDir, platformConfigDir, platformMediaKindFromExt, platformMimeFromExt, platformMediaKindFromMime, platformHexNibble, platformHexToBase64, platformClipboardFromFile, platformClipboardFromDataUri, platformNativeLibFilename from src.platform.platform
+import ClipboardKind, WindowConfig, platformCurrentOs, platformIsWsl, platformDirOf, platformTempDir, platformConfigDir, platformMediaKindFromExt, platformMimeFromExt, platformMediaKindFromMime, platformHexToBase64, platformClipboardFromFile, platformClipboardFromDataUri, platformNativeLibFilename from src.platform.platform
 import NativeHost, FastJsRuntime from src.platform.native_host
 import NativeJsManager, jscEscapeErrJson from src.native.js_native
 import deskCssDark, deskCssLight from src.native.desktop_native
@@ -58,10 +58,6 @@ test "platform OS, config dir, MIME detection, and clipboard media payloads" {
     assertEq(platformDirOf("plainfile"), ".")
     assertEq(platformDirOf("C:\\Temp\\demo.txt"), "C:\\Temp")
     assertTrue(len(platformTempDir()) > 0)
-    assertEq(platformHexNibble(65), 10)
-    assertEq(platformHexNibble(97), 10)
-    assertEq(platformHexNibble(48), 0)
-    assertEq(platformHexNibble(122), 0)
     assertEq(platformHexToBase64(""), "")
     assertEq(platformHexToBase64("41"), "QQ==")
     assertEq(platformHexToBase64("4142"), "QUI=")

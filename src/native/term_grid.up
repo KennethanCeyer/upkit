@@ -2,6 +2,7 @@
 
 import os
 import bytes
+import compress
 import file
 import path
 import time
@@ -256,71 +257,33 @@ class TermCell {
 
 # === Zero-Dependency Standard RGBA PNG Writer (for Clipboard Image -> Temp PNG Path Paste) ===
 
-func pngUpdateCrc(crcIn: int, b: int) -> int {
-    crc = crcIn ^ (b & 255)
-    for k in range(8) {
-        if (crc & 1) != 0 { crc = ((crc >> 1) & 0x7FFFFFFF) ^ 0xEDB88320 }
-        else { crc = (crc >> 1) & 0x7FFFFFFF }
-    }
-    return crc
-}
-
 func pngAppendChunk(out: ByteBuf, t0: int, t1: int, t2: int, t3: int, payload: Bytes) -> nil {
     n = payload.len()
     out.pushU32Be(n)
-    out.push(t0).push(t1).push(t2).push(t3)
-    crc = 0xFFFFFFFF
-    crc = pngUpdateCrc(crc, t0)
-    crc = pngUpdateCrc(crc, t1)
-    crc = pngUpdateCrc(crc, t2)
-    crc = pngUpdateCrc(crc, t3)
-    for i in range(n) {
-        v = payload[i] & 255
-        crc = pngUpdateCrc(crc, v)
-    }
-    if n > 0 { out.pushBytes(payload) }
-    out.pushU32Be(crc ^ 0xFFFFFFFF)
+    crcBuf = bytes.buf(4 + n)
+    _ = crcBuf.push(t0).push(t1).push(t2).push(t3)
+    if n > 0 { _ = crcBuf.pushBytes(payload) }
+    chunkBytes = crcBuf.toBytes()
+    _ = out.pushBytes(chunkBytes)
+    _ = out.pushU32Be(compress.crc32Bytes(chunkBytes))
 }
 
 func gridWriteRgbaPng(outPath: str, rgbaPtr: Ptr, w: int, h: int) -> bool {
     if outPath == "" || rgbaPtr.isNull() || w <= 0 || h <= 0 || w > 4096 || h > 4096 { return false }
-    rowBytes = 1 + w * 4
-    rawLen = rowBytes * h
-    zdata = bytes.buf(rawLen + 64)
-    zdata.push(0x78).push(0x01)
-    s1 = 1
-    s2 = 0
-    off = 0
-    while off < rawLen {
-        chunk = rawLen - off
-        if chunk > 65535 { chunk = 65535 }
-        isLast = 0
-        if off + chunk >= rawLen { isLast = 1 }
-        zdata.push(isLast)
-        zdata.pushU16Le(chunk)
-        zdata.pushU16Le((~chunk) & 65535)
-        for k in range(chunk) {
-            pos = off + k
-            y = pos / rowBytes
-            rem = pos % rowBytes
-            val = 0
-            if rem > 0 {
-                val = rgbaPtr.readU8(y * w * 4 + (rem - 1))
-            }
-            zdata.push(val)
-            s1 = (s1 + val) % 65521
-            s2 = (s2 + s1) % 65521
-        }
-        off += chunk
+    stride = w * 4
+    rawBuf = bytes.buf((1 + stride) * h)
+    for y in range(h) {
+        _ = rawBuf.push(0)
+        _ = rawBuf.pushPtr(rgbaPtr.offset(y * stride), stride)
     }
-    zdata.pushU32Be((s2 << 16) | s1)
+    zBytes = compress.zlibCompressBytes(rawBuf.toBytes(), 1)
 
-    png = bytes.buf(zdata.len() + 64)
+    png = bytes.buf(zBytes.len() + 64)
     png.push(137).push(80).push(78).push(71).push(13).push(10).push(26).push(10)
     ihdr = bytes.buf(13)
     ihdr.pushU32Be(w).pushU32Be(h).push(8).push(6).push(0).push(0).push(0)
     pngAppendChunk(png, 73, 72, 68, 82, ihdr.toBytes())
-    pngAppendChunk(png, 73, 68, 65, 84, zdata.toBytes())
+    pngAppendChunk(png, 73, 68, 65, 84, zBytes)
     pngAppendChunk(png, 73, 69, 78, 68, bytes.alloc(0))
     pngBytes = png.toBytes()
     return file.writeBytes(outPath, pngBytes) == pngBytes.len()

@@ -347,9 +347,13 @@ class FastJsRuntime {
         codeLit = json.quote(code)
         wrapped = "const vm = require('vm'); try { const __r = vm.runInThisContext(" + codeLit + "); if (__r !== undefined && __r !== null) { process.stdout.write(typeof __r === 'string' ? __r : JSON.stringify(__r)); } } catch (e) { process.stdout.write(JSON.stringify({__error: String(e)})); }"
         file.writeAll(tmpScript, wrapped)
-        res = process.run(["node", tmpScript])
-        out = res.stdout()
-        file.remove(tmpScript)
+        out = ""
+        try {
+            res = process.run(["node", tmpScript])
+            out = res.stdout()
+        } finally {
+            if file.exists(tmpScript) { file.remove(tmpScript) }
+        }
         dt = max(0, time.nowUs() - t0)
         if out.startsWith("{\"__error\":") {
             return JsEvalResult(false, "V8-Worker", "", out, dt)

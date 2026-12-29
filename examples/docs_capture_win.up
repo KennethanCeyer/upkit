@@ -116,7 +116,7 @@ class WinDocsRunner {
                 lw = max(1, int(sc.rad[i]))
                 pen = wCreatePen(0, lw, col)
                 oldPen = wSelectObject(memDc, pen)
-                wMoveToEx(memDc, rx, ry, c.null())
+                wMoveToEx(memDc, rx, ry, Ptr.null())
                 wLineTo(memDc, rw, rh)
                 wSelectObject(memDc, oldPen)
                 wDeleteObject(pen)
@@ -157,7 +157,7 @@ class WinDocsRunner {
     }
 }
 
-var gUpkitWinDocsRunner: Ptr = c.null()
+var gUpkitWinDocsRunner: Ptr = Ptr.null()
 
 @c.callback
 func winDocsWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
@@ -222,14 +222,14 @@ func main() {
     runner = WinDocsRunner(scene, autoCloseMs)
     gUpkitWinDocsRunner = c.handleOf(runner)
 
-    hInst = wGetModuleHandleW(c.null())
+    hInst = wGetModuleHandleW(Ptr.null())
     clsName = c.utf16("UpkitDocsCaptureWnd")
     wc = WinWndClassExW()
     wc.cbSize = 80
     wc.style = 3
     wc.lpfnWndProc = c.fnPtr(winDocsWndProc)
     wc.hInstance = hInst
-    wc.hCursor = wLoadCursorW(c.null(), c.null().offset(32512))
+    wc.hCursor = wLoadCursorW(Ptr.null(), Ptr.null().offset(32512))
     wc.lpszClassName = clsName.ptr()
     wRegisterClassExW(wc.cPtr())
 
@@ -238,7 +238,7 @@ func main() {
         winTitle = "Notes - upkit"
     }
     wTitle = c.utf16(winTitle)
-    hwnd = wCreateWindowExW(0x00040000, clsName.ptr(), wTitle.ptr(), 0x00CF0000, 120, 80, w + 16, h + 39, c.null(), c.null(), hInst, c.null())
+    hwnd = wCreateWindowExW(0x00040000, clsName.ptr(), wTitle.ptr(), 0x00CF0000, 120, 80, w + 16, h + 39, Ptr.null(), Ptr.null(), hInst, Ptr.null())
     if hwnd.isNull() {
         runner.cleanup()
         os.exit(1)
@@ -251,16 +251,16 @@ func main() {
 
     wShowWindow(hwnd, 5)
     wUpdateWindow(hwnd)
-    wInvalidateRect(hwnd, c.null(), 0)
+    wInvalidateRect(hwnd, Ptr.null(), 0)
     if autoCloseMs > 0 {
-        wSetTimer(hwnd, 1, autoCloseMs, c.null())
+        wSetTimer(hwnd, 1, autoCloseMs, Ptr.null())
     }
 
     msg = WinMsg()
-    while wGetMessageW(msg.cPtr(), c.null(), 0, 0) > 0 {
+    while wGetMessageW(msg.cPtr(), Ptr.null(), 0, 0) > 0 {
         wTranslateMessage(msg.cPtr())
         wDispatchMessageW(msg.cPtr())
     }
-    gUpkitWinDocsRunner = c.null()
+    gUpkitWinDocsRunner = Ptr.null()
     runner.cleanup()
 }

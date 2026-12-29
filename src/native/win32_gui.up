@@ -32,7 +32,7 @@ class WinImgCacheEntry {
     func init() {
         this.filePath = ""
         this.isDark = true
-        this.hbmp = c.null()
+        this.hbmp = Ptr.null()
         this.width = 0
         this.height = 0
         this.lastTick = 0
@@ -57,11 +57,11 @@ class WinGuiCtx {
 
     func init(app: TermAppState) {
         this.app = app
-        this.hInst = wGetModuleHandleW(c.null())
-        this.fontMono = c.null()
-        this.fontMonoBold = c.null()
-        this.fontUi = c.null()
-        this.fontUiSm = c.null()
+        this.hInst = wGetModuleHandleW(Ptr.null())
+        this.fontMono = Ptr.null()
+        this.fontMonoBold = Ptr.null()
+        this.fontUi = Ptr.null()
+        this.fontUiSm = Ptr.null()
         this.cellW = 8
         this.cellH = 18
         this.gdipStarted = false
@@ -78,7 +78,7 @@ class WinGuiCtx {
         inp = WinGdiplusStartupInput()
         inp.gdiplusVersion = 1
         tokBox = c.alloc(8)
-        if wGdipStartup(tokBox.ptr(), inp.cPtr(), c.null()) == 0 {
+        if wGdipStartup(tokBox.ptr(), inp.cPtr(), Ptr.null()) == 0 {
             this.gdipToken = tokBox.readI64(0)
             this.gdipStarted = true
             return true
@@ -151,7 +151,7 @@ class WinGuiCtx {
         this.fontUi = wCreateFontW(-14, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, fUi.ptr())
         this.fontUiSm = wCreateFontW(-12, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, fUi.ptr())
 
-        hdc = wGetDC(c.null())
+        hdc = wGetDC(Ptr.null())
         if !hdc.isNull() {
             old = wSelectObject(hdc, this.fontMono)
             tm = WinTextMetricW()
@@ -163,7 +163,7 @@ class WinGuiCtx {
             else if tm.tmAveCharWidth > 0 { this.cellW = tm.tmAveCharWidth }
             if tm.tmHeight > 0 { this.cellH = tm.tmHeight + 1 }
             wSelectObject(hdc, old)
-            wReleaseDC(c.null(), hdc)
+            wReleaseDC(Ptr.null(), hdc)
         }
         if this.cellW < 6 { this.cellW = 8 }
         if this.cellH < 12 { this.cellH = 18 }
@@ -174,10 +174,10 @@ class WinGuiCtx {
             if !this.imgCache[i].hbmp.isNull() { wDeleteObject(this.imgCache[i].hbmp) }
         }
         this.imgCache.clear()
-        if !this.fontMono.isNull() { wDeleteObject(this.fontMono); this.fontMono = c.null() }
-        if !this.fontMonoBold.isNull() { wDeleteObject(this.fontMonoBold); this.fontMonoBold = c.null() }
-        if !this.fontUi.isNull() { wDeleteObject(this.fontUi); this.fontUi = c.null() }
-        if !this.fontUiSm.isNull() { wDeleteObject(this.fontUiSm); this.fontUiSm = c.null() }
+        if !this.fontMono.isNull() { wDeleteObject(this.fontMono); this.fontMono = Ptr.null() }
+        if !this.fontMonoBold.isNull() { wDeleteObject(this.fontMonoBold); this.fontMonoBold = Ptr.null() }
+        if !this.fontUi.isNull() { wDeleteObject(this.fontUi); this.fontUi = Ptr.null() }
+        if !this.fontUiSm.isNull() { wDeleteObject(this.fontUiSm); this.fontUiSm = Ptr.null() }
     }
 }
 
@@ -195,7 +195,7 @@ func wFillBox(hdc: Ptr, x: int, y: int, w: int, h: int, rgb: int) -> nil {
 func wDrawLine(hdc: Ptr, x1: int, y1: int, x2: int, y2: int, rgb: int, thick: int) -> nil {
     pen = wCreatePen(0, max(1, thick), rgbToCref(rgb))
     old = wSelectObject(hdc, pen)
-    wMoveToEx(hdc, x1, y1, c.null())
+    wMoveToEx(hdc, x1, y1, Ptr.null())
     wLineTo(hdc, x2, y2)
     wSelectObject(hdc, old)
     wDeleteObject(pen)
@@ -444,24 +444,24 @@ func winPasteIntoPane(ctx: WinGuiCtx, hwnd: Ptr, p: TermPane) -> nil {
     txt = winClipboardReadText(hwnd)
     if txt == "" { return }
     _ = ctx.app.pasteTextToPane(p, txt)
-    wInvalidateRect(hwnd, c.null(), 0)
+    wInvalidateRect(hwnd, Ptr.null(), 0)
 }
 
 # === Event-Driven Zero-Poll Blocking ConPTY Reader Thread (0 Hz idle interrupts!) ===
 
 @c.callback
 func winPtyReaderWorker(ctl: Ptr) -> Ptr {
-    if ctl.isNull() { return c.null() }
+    if ctl.isNull() { return Ptr.null() }
     hOut = ctl.readPtr(16)
     hwnd = ctl.readPtr(24)
-    if hOut.isNull() || hwnd.isNull() { return c.null() }
+    if hOut.isNull() || hwnd.isNull() { return Ptr.null() }
     tmp = c.alloc(4096)
     gotBox = c.alloc(8)
     ringCap = 65536
     ringBase = ctl.offset(64)
     while ctl.readI32(0) == 0 {
         gotBox.writeU32(0, 0)
-        ok = wReadFileSync(hOut, tmp.ptr(), 4096, gotBox.ptr(), c.null())
+        ok = wReadFileSync(hOut, tmp.ptr(), 4096, gotBox.ptr(), Ptr.null())
         if ok == 0 || ctl.readI32(0) != 0 { break }
         got = gotBox.readU32(0)
         if got <= 0 { break }
@@ -497,7 +497,7 @@ func winPtyReaderWorker(ctl: Ptr) -> Ptr {
             wPostMessageW(hwnd, 32769, 0, 0)
         }
     }
-    return c.null()
+    return Ptr.null()
 }
 
 func winStartPaneReader(ctx: WinGuiCtx, win: TermWindow, p: TermPane) -> nil {
@@ -547,8 +547,8 @@ func winDrainPaneRing(p: TermPane) -> str {
 }
 
 func winFreeBackbuffer(win: TermWindow) -> nil {
-    if !win.backBmp.isNull() { wDeleteObject(win.backBmp); win.backBmp = c.null() }
-    if !win.backDc.isNull() { wDeleteDC(win.backDc); win.backDc = c.null() }
+    if !win.backBmp.isNull() { wDeleteObject(win.backBmp); win.backBmp = Ptr.null() }
+    if !win.backDc.isNull() { wDeleteDC(win.backDc); win.backDc = Ptr.null() }
     win.backW = 0
     win.backH = 0
 }
@@ -570,7 +570,7 @@ func winEnsureBackbuffer(hdc: Ptr, win: TermWindow) -> Ptr {
 
 func winEnsureSuspendTimer(ctx: WinGuiCtx, hwnd: Ptr) -> nil {
     if len(ctx.app.suspended) > 0 && !hwnd.isNull() {
-        wSetTimer(hwnd, 4, 250, c.null())
+        wSetTimer(hwnd, 4, 250, Ptr.null())
     }
 }
 
@@ -602,7 +602,7 @@ func winFlushIme(ctx: WinGuiCtx, win: TermWindow, hwnd: Ptr) -> nil {
         _ = ctx.app.routeImeCommit(win, win.imePreedit)
     }
     ctx.app.clearImeState(win)
-    if !hwnd.isNull() { wInvalidateRect(hwnd, c.null(), 0) }
+    if !hwnd.isNull() { wInvalidateRect(hwnd, Ptr.null(), 0) }
 }
 
 
@@ -616,7 +616,7 @@ func winApplyDispatchResult(ctx: WinGuiCtx, win: TermWindow, hwnd: Ptr, res: Gui
     }
     if res.openUrl != "" {
         wop = c.utf16("open"); wurl = c.utf16(res.openUrl)
-        _ = wShellExecuteW(hwnd, wop.ptr(), wurl.ptr(), c.null(), c.null(), 1)
+        _ = wShellExecuteW(hwnd, wop.ptr(), wurl.ptr(), Ptr.null(), Ptr.null(), 1)
     }
     if res.needSyncTheme { winSyncDwm(ctx, hwnd) }
     if res.needSyncFonts { ctx.initFonts(guiComputeDpiFontPx(ctx.app.fontSize, win.dpiScale)) }
@@ -629,7 +629,7 @@ func winApplyDispatchResult(ctx: WinGuiCtx, win: TermWindow, hwnd: Ptr, res: Gui
         if wIsZoomed(hwnd) != 0 { wShowWindow(hwnd, 9) } else { wShowWindow(hwnd, 3) }
     }
     if res.closeWindow { wDestroyWindow(hwnd) }
-    if res.needPaint { wInvalidateRect(hwnd, c.null(), 0) }
+    if res.needPaint { wInvalidateRect(hwnd, Ptr.null(), 0) }
 }
 
 func winKeyNameFromVk(vk: int) -> str {
@@ -723,7 +723,7 @@ func winHandleImeMsg(ctx: WinGuiCtx, win: TermWindow, hwnd: Ptr, msg: uint32, lp
     himc = wImmGetContext(hwnd)
     if himc.isNull() { return 0 }
     if (lp & 0x0800) != 0 {
-        nb = wImmGetCompStrW(himc, 0x0800, c.null(), 0)
+        nb = wImmGetCompStrW(himc, 0x0800, Ptr.null(), 0)
         if nb > 0 {
             buf = c.alloc(nb + 4)
             _ = wImmGetCompStrW(himc, 0x0800, buf.ptr(), nb)
@@ -732,7 +732,7 @@ func winHandleImeMsg(ctx: WinGuiCtx, win: TermWindow, hwnd: Ptr, msg: uint32, lp
         }
     }
     if (lp & 0x0008) != 0 {
-        nb = wImmGetCompStrW(himc, 0x0008, c.null(), 0)
+        nb = wImmGetCompStrW(himc, 0x0008, Ptr.null(), 0)
         pre = ""
         if nb > 0 {
             buf = c.alloc(nb + 4)
@@ -748,7 +748,7 @@ func winHandleImeMsg(ctx: WinGuiCtx, win: TermWindow, hwnd: Ptr, msg: uint32, lp
 
 func winHandleDropMsg(ctx: WinGuiCtx, win: TermWindow, hwnd: Ptr, wp: uint64) -> int64 {
     hDrop = c.ptr(wp)
-    cnt = int(wDragQueryFileW(hDrop, 4294967295, c.null(), 0))
+    cnt = int(wDragQueryFileW(hDrop, 4294967295, Ptr.null(), 0))
     paths = List<str>()
     buf = c.alloc(2048)
     for i in range(min(cnt, 32)) {
@@ -757,7 +757,7 @@ func winHandleDropMsg(ctx: WinGuiCtx, win: TermWindow, hwnd: Ptr, wp: uint64) ->
     }
     wDragFinish(hDrop)
     if len(paths) > 0 && win.openDropConfirm(paths, false) {
-        wInvalidateRect(hwnd, c.null(), 0)
+        wInvalidateRect(hwnd, Ptr.null(), 0)
     }
     return 0
 }
@@ -790,8 +790,8 @@ func winHandleNcHitTest(win: TermWindow, hwnd: Ptr, lp: int64) -> int64 {
     return 1
 }
 
-var gUpkitWinGuiCtx: Ptr = c.null()
-var gUpkitWinIdeCtx: Ptr = c.null()
+var gUpkitWinGuiCtx: Ptr = Ptr.null()
+var gUpkitWinIdeCtx: Ptr = Ptr.null()
 
 @c.callback
 func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
@@ -838,7 +838,7 @@ func winMainWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
                 if chunk != "" { tb.panes[pi].vt.feed(chunk); any = true }
             }
         }
-        if any { wInvalidateRect(hwnd, c.null(), 0) }
+        if any { wInvalidateRect(hwnd, Ptr.null(), 0) }
         return 0
     }
     if msg == 256 || msg == 260 || msg == 258 { return winHandleKeyMsg(ctx, win, hwnd, msg, wp) }
@@ -857,7 +857,7 @@ func winCreateHostWindow(ctx: WinGuiCtx, title: str, w: int, h: int, showIt: boo
         wc.style = 11
         wc.lpfnWndProc = c.fnPtr(winMainWndProc)
         wc.hInstance = ctx.hInst
-        wc.hCursor = wLoadCursorW(c.null(), c.ptr(32512))
+        wc.hCursor = wLoadCursorW(Ptr.null(), c.ptr(32512))
         clsW = c.utf16("UpkitNativeTermClass")
         wc.lpszClassName = clsW.ptr()
         wRegisterClassExW(wc.cPtr())
@@ -868,7 +868,7 @@ func winCreateHostWindow(ctx: WinGuiCtx, title: str, w: int, h: int, showIt: boo
     clsW = c.utf16("UpkitNativeTermClass")
     titW = c.utf16(title)
     # WS_OVERLAPPEDWINDOW = 0x00CF0000 = 13565952
-    hwnd = wCreateWindowExW(0, clsW.ptr(), titW.ptr(), 13565952, 100, 100, w, h, c.null(), c.null(), ctx.hInst, c.null())
+    hwnd = wCreateWindowExW(0, clsW.ptr(), titW.ptr(), 13565952, 100, 100, w, h, Ptr.null(), Ptr.null(), ctx.hInst, Ptr.null())
     if hwnd.isNull() { return nil }
     wDragAcceptFiles(hwnd, 1)
     win.handle = hwnd
@@ -878,7 +878,7 @@ func winCreateHostWindow(ctx: WinGuiCtx, title: str, w: int, h: int, showIt: boo
     if showIt {
         mpSetWakeTarget(hwnd)
         winEnsurePaneReaders(ctx, win)
-        wSetTimer(hwnd, 2, 520, c.null())
+        wSetTimer(hwnd, 2, 520, Ptr.null())
         wShowWindow(hwnd, 5)
         wUpdateWindow(hwnd)
     }
@@ -892,17 +892,17 @@ func win32RunApp(app: TermAppState, title: str, w: int, h: int) -> int {
     gUpkitWinGuiCtx = c.handleOf(ctx)
     wOpt = winCreateHostWindow(ctx, title, w, h, true)
     if isNil(wOpt) {
-        gUpkitWinGuiCtx = c.null()
+        gUpkitWinGuiCtx = Ptr.null()
         ctx.cleanup()
         return -1
     }
     msg = WinMsg()
-    while wGetMessageW(msg.cPtr(), c.null(), 0, 0) > 0 {
+    while wGetMessageW(msg.cPtr(), Ptr.null(), 0, 0) > 0 {
         wTranslateMessage(msg.cPtr())
         wDispatchMessageW(msg.cPtr())
     }
     app.shutdownAll()
-    gUpkitWinGuiCtx = c.null()
+    gUpkitWinGuiCtx = Ptr.null()
     ctx.cleanup()
     return 0
 }
@@ -938,7 +938,7 @@ func win32SmokeTest(app: TermAppState) -> int {
     errBefore = winCountErrorDialogs()
     wOpt = winCreateHostWindow(ctx, "upterm-smoke", 1024, 640, false)
     if isNil(wOpt) {
-        gUpkitWinGuiCtx = c.null()
+        gUpkitWinGuiCtx = Ptr.null()
         ctx.cleanup()
         return -1
     }
@@ -953,7 +953,7 @@ func win32SmokeTest(app: TermAppState) -> int {
     if ht != 2 {
         wDestroyWindow(hwnd)
         app.shutdownAll()
-        gUpkitWinGuiCtx = c.null()
+        gUpkitWinGuiCtx = Ptr.null()
         ctx.cleanup()
         return -2
     }
@@ -1021,7 +1021,7 @@ func win32SmokeTest(app: TermAppState) -> int {
 
     wDestroyWindow(hwnd)
     app.shutdownAll()
-    gUpkitWinGuiCtx = c.null()
+    gUpkitWinGuiCtx = Ptr.null()
     ctx.cleanup()
 
     errAfter = winCountErrorDialogs()
@@ -1036,7 +1036,7 @@ func win32CaptureE2e(app: TermAppState, outDir: str) -> int {
     gUpkitWinGuiCtx = c.handleOf(ctx)
     wOpt = winCreateHostWindow(ctx, "upterm-e2e", 1120, 720, false)
     if isNil(wOpt) {
-        gUpkitWinGuiCtx = c.null()
+        gUpkitWinGuiCtx = Ptr.null()
         ctx.cleanup()
         return -1
     }
@@ -1061,7 +1061,7 @@ func win32CaptureE2e(app: TermAppState, outDir: str) -> int {
 
     wDestroyWindow(hwnd)
     app.shutdownAll()
-    gUpkitWinGuiCtx = c.null()
+    gUpkitWinGuiCtx = Ptr.null()
     ctx.cleanup()
     if ok { return 0 }
     return -2
@@ -1087,8 +1087,8 @@ class WinIdeGuiCtx {
 
     func init(state: IdeDockState) {
         this.state = state
-        this.hInst = wGetModuleHandleW(c.null())
-        this.hwnd = c.null()
+        this.hInst = wGetModuleHandleW(Ptr.null())
+        this.hwnd = Ptr.null()
         this.lastScene = IdeDockScene(1440, 900, state.themeMode != "light")
         this.gdipStarted = false
         this.gdipToken = 0
@@ -1124,7 +1124,7 @@ class WinIdeGuiCtx {
         inp = WinGdiplusStartupInput()
         inp.gdiplusVersion = 1
         tokBox = c.alloc(8)
-        if wGdipStartup(tokBox.ptr(), inp.cPtr(), c.null()) == 0 {
+        if wGdipStartup(tokBox.ptr(), inp.cPtr(), Ptr.null()) == 0 {
             this.gdipToken = tokBox.readI64(0)
             this.gdipStarted = true
             return true
@@ -1133,13 +1133,13 @@ class WinIdeGuiCtx {
     }
 
     func cleanup() -> nil {
-        if !this.fontMono.isNull() { wDeleteObject(this.fontMono); this.fontMono = c.null() }
-        if !this.fontMonoBold.isNull() { wDeleteObject(this.fontMonoBold); this.fontMonoBold = c.null() }
-        if !this.fontMonoSm.isNull() { wDeleteObject(this.fontMonoSm); this.fontMonoSm = c.null() }
-        if !this.fontUi.isNull() { wDeleteObject(this.fontUi); this.fontUi = c.null() }
-        if !this.fontUiBold.isNull() { wDeleteObject(this.fontUiBold); this.fontUiBold = c.null() }
-        if !this.fontUiSm.isNull() { wDeleteObject(this.fontUiSm); this.fontUiSm = c.null() }
-        if !this.fontHeading.isNull() { wDeleteObject(this.fontHeading); this.fontHeading = c.null() }
+        if !this.fontMono.isNull() { wDeleteObject(this.fontMono); this.fontMono = Ptr.null() }
+        if !this.fontMonoBold.isNull() { wDeleteObject(this.fontMonoBold); this.fontMonoBold = Ptr.null() }
+        if !this.fontMonoSm.isNull() { wDeleteObject(this.fontMonoSm); this.fontMonoSm = Ptr.null() }
+        if !this.fontUi.isNull() { wDeleteObject(this.fontUi); this.fontUi = Ptr.null() }
+        if !this.fontUiBold.isNull() { wDeleteObject(this.fontUiBold); this.fontUiBold = Ptr.null() }
+        if !this.fontUiSm.isNull() { wDeleteObject(this.fontUiSm); this.fontUiSm = Ptr.null() }
+        if !this.fontHeading.isNull() { wDeleteObject(this.fontHeading); this.fontHeading = Ptr.null() }
     }
 }
 
@@ -1186,7 +1186,7 @@ func win32IdePaintScene(ctx: WinIdeGuiCtx, hdc: Ptr, sc: IdeDockScene) -> nil {
         } else if cmd.kind == "line" {
             oldP = wSelectObject(hdc, dcPen)
             wSetDCPenColor(hdc, rgbToCref(cmd.color))
-            wMoveToEx(hdc, int(cmd.x), int(cmd.y), c.null())
+            wMoveToEx(hdc, int(cmd.x), int(cmd.y), Ptr.null())
             wLineTo(hdc, int(cmd.w), int(cmd.h))
             wSelectObject(hdc, oldP)
         } else if cmd.kind == "circle" {
@@ -1313,7 +1313,7 @@ func winIdeWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         px = int(lp & 0xFFFF)
         py = int((lp >> 16) & 0xFFFF)
         if ideHandleClick(ctx.state, ctx.lastScene, px, py) {
-            wInvalidateRect(hwnd, c.null(), 0)
+            wInvalidateRect(hwnd, Ptr.null(), 0)
         }
         return 0
     }
@@ -1323,7 +1323,7 @@ func winIdeWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         if delta >= 32768 { delta = delta - 65536 }
         step = -2
         if delta < 0 { step = 2 }
-        if ideHandleScroll(ctx.state, step) { wInvalidateRect(hwnd, c.null(), 0) }
+        if ideHandleScroll(ctx.state, step) { wInvalidateRect(hwnd, Ptr.null(), 0) }
         return 0
     }
     if msg == 256 {
@@ -1344,7 +1344,7 @@ func winIdeWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
             kn = "\\"
         }
         if kn != "" && ideHandleKey(ctx.state, kn, ch, ctrl) {
-            wInvalidateRect(hwnd, c.null(), 0)
+            wInvalidateRect(hwnd, Ptr.null(), 0)
             return 0
         }
     }
@@ -1352,7 +1352,7 @@ func winIdeWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         cp = wp & 65535
         if cp >= 32 && ctx.state.paletteOpen {
             if ideHandleKey(ctx.state, "", gridEncodeUtf8Cp(cp), false) {
-                wInvalidateRect(hwnd, c.null(), 0)
+                wInvalidateRect(hwnd, Ptr.null(), 0)
             }
             return 0
         }
@@ -1366,7 +1366,7 @@ func winIdeWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
         himc = wImmGetContext(hwnd)
         if !himc.isNull() {
             if (lp & 8) != 0 {
-                sz = wImmGetCompStrW(himc, 8, c.null(), 0)
+                sz = wImmGetCompStrW(himc, 8, Ptr.null(), 0)
                 if sz > 0 && sz < 512 {
                     buf = c.alloc(sz + 4)
                     wImmGetCompStrW(himc, 8, buf.ptr(), sz)
@@ -1375,16 +1375,16 @@ func winIdeWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
                 } else {
                     ctx.state.imePreedit = ""
                 }
-                wInvalidateRect(hwnd, c.null(), 0)
+                wInvalidateRect(hwnd, Ptr.null(), 0)
             }
             if (lp & 2048) != 0 {
-                sz = wImmGetCompStrW(himc, 2048, c.null(), 0)
+                sz = wImmGetCompStrW(himc, 2048, Ptr.null(), 0)
                 if sz > 0 && sz < 512 {
                     buf = c.alloc(sz + 4)
                     wImmGetCompStrW(himc, 2048, buf.ptr(), sz)
                     res = buf.readUtf16()
                     if res != "" && ideHandleKey(ctx.state, "", res, false) {
-                        wInvalidateRect(hwnd, c.null(), 0)
+                        wInvalidateRect(hwnd, Ptr.null(), 0)
                     }
                     ctx.state.imePreedit = ""
                 }
@@ -1396,7 +1396,7 @@ func winIdeWndProc(hwnd: Ptr, msg: uint32, wp: uint64, lp: int64) -> int64 {
     if msg == 270 {
         ctx.state.imeComposing = false
         ctx.state.imePreedit = ""
-        wInvalidateRect(hwnd, c.null(), 0)
+        wInvalidateRect(hwnd, Ptr.null(), 0)
         return 0
     }
     if msg == 2 {
@@ -1417,14 +1417,14 @@ func win32RunIdeApp(state: IdeDockState, title: str, initW: int, initH: int) -> 
     wc.style = 3
     wc.lpfnWndProc = c.fnPtr(winIdeWndProc)
     wc.hInstance = ctx.hInst
-    wc.hCursor = wLoadCursorW(c.null(), c.ptr(32512))
+    wc.hCursor = wLoadCursorW(Ptr.null(), c.ptr(32512))
     wc.lpszClassName = clsName.ptr()
     wRegisterClassExW(wc.cPtr())
 
     wt = c.utf16(title)
-    hwnd = wCreateWindowExW(0, clsName.ptr(), wt.ptr(), 0x00CF0000, 120, 80, max(640, initW), max(420, initH), c.null(), c.null(), ctx.hInst, c.null())
+    hwnd = wCreateWindowExW(0, clsName.ptr(), wt.ptr(), 0x00CF0000, 120, 80, max(640, initW), max(420, initH), Ptr.null(), Ptr.null(), ctx.hInst, Ptr.null())
     if hwnd.isNull() {
-        gUpkitWinIdeCtx = c.null()
+        gUpkitWinIdeCtx = Ptr.null()
         ctx.cleanup()
         return -1
     }
@@ -1433,11 +1433,11 @@ func win32RunIdeApp(state: IdeDockState, title: str, initW: int, initH: int) -> 
     wUpdateWindow(hwnd)
 
     m = WinMsg()
-    while wGetMessageW(m.cPtr(), c.null(), 0, 0) > 0 {
+    while wGetMessageW(m.cPtr(), Ptr.null(), 0, 0) > 0 {
         wTranslateMessage(m.cPtr())
         wDispatchMessageW(m.cPtr())
     }
-    gUpkitWinIdeCtx = c.null()
+    gUpkitWinIdeCtx = Ptr.null()
     ctx.cleanup()
     return 0
 }
@@ -1446,7 +1446,7 @@ func win32IdeSmokeTest(state: IdeDockState) -> int {
     sc = buildIdeDockScene(state, 1440, 900)
     if len(ideAuditDesignCompliance(sc)) > 0 { return -1 }
     ctx = WinIdeGuiCtx(state)
-    hdc = wGetDC(c.null())
+    hdc = wGetDC(Ptr.null())
     memDc = wCreateCompatibleDC(hdc)
     bmp = wCreateCompatibleBitmap(hdc, 1440, 900)
     oldB = wSelectObject(memDc, bmp)
@@ -1454,7 +1454,7 @@ func win32IdeSmokeTest(state: IdeDockState) -> int {
     wSelectObject(memDc, oldB)
     wDeleteObject(bmp)
     wDeleteDC(memDc)
-    wReleaseDC(c.null(), hdc)
+    wReleaseDC(Ptr.null(), hdc)
     ctx.cleanup()
     return 0
 }
@@ -1467,7 +1467,7 @@ func win32IdeCaptureE2e(state: IdeDockState, outDir: str) -> int {
     sc = buildIdeDockScene(ws, 1440, 900)
     if len(ideAuditDesignCompliance(sc)) > 0 { return -1 }
     ctx = WinIdeGuiCtx(ws)
-    hdc = wGetDC(c.null())
+    hdc = wGetDC(Ptr.null())
     memDc = wCreateCompatibleDC(hdc)
     bmp = wCreateCompatibleBitmap(hdc, 1440, 900)
     oldB = wSelectObject(memDc, bmp)
@@ -1476,7 +1476,7 @@ func win32IdeCaptureE2e(state: IdeDockState, outDir: str) -> int {
     wSelectObject(memDc, oldB)
     wDeleteObject(bmp)
     wDeleteDC(memDc)
-    wReleaseDC(c.null(), hdc)
+    wReleaseDC(Ptr.null(), hdc)
     ctx.cleanup()
     if ok { return 0 }
     return -2

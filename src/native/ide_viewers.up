@@ -5,7 +5,7 @@ import path
 import json
 import LangDef, buildLangRegistry, langForPath from native.syntax
 import writeRgbaPng from native.term_state
-import c
+import bytes
 
 # === 21+ Language Registry & Monochrome-Restrained Syntax Palette ===
 
@@ -160,7 +160,7 @@ func ideInspectImage(filePath: str) -> IdeImageMeta {
 func ideGenerateSamplePng(outPath: str, w: int, h: int, dark: bool) -> bool {
     pw = clamp(w, 32, 512)
     ph = clamp(h, 32, 512)
-    mem = c.alloc(pw * ph * 4)
+    mem = bytes.alloc(pw * ph * 4)
     for y in range(ph) {
         for x in range(pw) {
             off = (y * pw + x) * 4
@@ -191,10 +191,10 @@ func ideGenerateSamplePng(outPath: str, w: int, h: int, dark: bool) -> bool {
                     v = mid / 2 + bg / 2
                 }
             }
-            mem.writeU8(off, v)
-            mem.writeU8(off + 1, v)
-            mem.writeU8(off + 2, v)
-            mem.writeU8(off + 3, 255)
+            mem.set(off, v)
+            mem.set(off + 1, v)
+            mem.set(off + 2, v)
+            mem.set(off + 3, 255)
         }
     }
     return writeRgbaPng(outPath, mem.ptr(), pw, ph)

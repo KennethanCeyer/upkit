@@ -392,11 +392,11 @@ class NativePtySlot {
         this.exitCode = 0
         this.masterFd = -1
         this.childPid = 0
-        this.hPc = c.null()
-        this.hInWrite = c.null()
-        this.hOutRead = c.null()
-        this.hProc = c.null()
-        this.hJob = c.null()
+        this.hPc = Ptr.null()
+        this.hInWrite = Ptr.null()
+        this.hOutRead = Ptr.null()
+        this.hProc = Ptr.null()
+        this.hJob = Ptr.null()
     }
 }
 
@@ -438,7 +438,7 @@ class NativePtyManager {
         ws.wsRow = 24
         mfdBox = c.alloc(8)
         mfdBox.writeI32(0, -1)
-        pid = lxForkpty(mfdBox.ptr(), c.null(), c.null(), ws.cPtr())
+        pid = lxForkpty(mfdBox.ptr(), Ptr.null(), Ptr.null(), ws.cPtr())
         if pid < 0 { return -2 }
         if pid == 0 {
             if cwd != "" { lxChdir(cwd) }
@@ -465,12 +465,12 @@ class NativePtyManager {
                 argv.writePtr(0, c.cstr("sh"))
                 argv.writePtr(8, c.cstr("-c"))
                 argv.writePtr(16, c.cstr(sh))
-                argv.writePtr(24, c.null())
+                argv.writePtr(24, Ptr.null())
                 lxExecv("/bin/sh", argv.ptr())
             } else {
                 argv = c.alloc(16)
                 argv.writePtr(0, c.cstr(sh))
-                argv.writePtr(8, c.null())
+                argv.writePtr(8, Ptr.null())
                 lxExecv(sh, argv.ptr())
             }
             lxExit(127)
@@ -509,8 +509,8 @@ class NativePtyManager {
         # SEM_FAILCRITICALERRORS (1) | SEM_NOGPFAULTERRORBOX (2) | SEM_NOOPENFILEERRORBOX (0x8000)
         winSetErrorMode(32771)
         pipes = c.alloc(32)
-        if winCreatePipe(pipes.ptr(), pipes.offset(8), c.null(), 0) == 0 { return -3 }
-        if winCreatePipe(pipes.offset(16), pipes.offset(24), c.null(), 0) == 0 {
+        if winCreatePipe(pipes.ptr(), pipes.offset(8), Ptr.null(), 0) == 0 { return -3 }
+        if winCreatePipe(pipes.offset(16), pipes.offset(24), Ptr.null(), 0) == 0 {
             winCloseHandle(pipes.readPtr(0))
             winCloseHandle(pipes.readPtr(8))
             return -4
@@ -545,7 +545,7 @@ class NativePtyManager {
         si.dwFlags = 257
         si.wShowWindow = 0
         szBox = c.alloc(8)
-        winInitProcAttrList(c.null(), 1, 0, szBox.ptr())
+        winInitProcAttrList(Ptr.null(), 1, 0, szBox.ptr())
         attrSz = szBox.readI64(0)
         if attrSz < 64 { attrSz = 64 }
         attrMem = c.alloc(attrSz)
@@ -559,7 +559,7 @@ class NativePtyManager {
             return -6
         }
         # PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = 0x00020016 = 131094
-        winUpdateProcAttr(attrMem.ptr(), 0, 131094, hpc, 8, c.null(), c.null())
+        winUpdateProcAttr(attrMem.ptr(), 0, 131094, hpc, 8, Ptr.null(), Ptr.null())
 
         rawCmd = shellCmd
         if rawCmd == "" { rawCmd = "powershell.exe -NoLogo" }
@@ -567,7 +567,7 @@ class NativePtyManager {
         cmdMem = c.alloc(len(normCmd) + 32)
         cmdMem.writeStr(0, normCmd)
 
-        hJob = winCreateJobObjectA(c.null(), c.null())
+        hJob = winCreateJobObjectA(Ptr.null(), Ptr.null())
         if !hJob.isNull() {
             jeli = WinJobExtLimitInfo()
             # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000 = 8192
@@ -577,10 +577,10 @@ class NativePtyManager {
         }
 
         pi = WinProcessInfo()
-        cwdPtr = c.null()
+        cwdPtr = Ptr.null()
         if cwd != "" { cwdPtr = c.cstr(cwd) }
         # EXTENDED_STARTUPINFO_PRESENT (0x80000) | CREATE_SUSPENDED (0x4) = 524292
-        ok = winCreateProcessA(c.null(), cmdMem.ptr(), c.null(), c.null(), 0, 524292, c.null(), cwdPtr, si.cPtr(), pi.cPtr())
+        ok = winCreateProcessA(Ptr.null(), cmdMem.ptr(), Ptr.null(), Ptr.null(), 0, 524292, Ptr.null(), cwdPtr, si.cPtr(), pi.cPtr())
         winCloseHandle(inRead)
         winCloseHandle(outWrite)
         winDeleteProcAttrList(attrMem.ptr())
@@ -594,7 +594,7 @@ class NativePtyManager {
         if !hJob.isNull() {
             if winAssignProcToJob(hJob, pi.hProcess) == 0 {
                 winCloseHandle(hJob)
-                hJob = c.null()
+                hJob = Ptr.null()
             }
         }
         winResumeThread(pi.hThread)
@@ -626,7 +626,7 @@ class NativePtyManager {
                 chunk = n - total
                 if chunk > 4096 { chunk = 4096 }
                 wrBox.writeU32(0, 0)
-                if winWriteFile(s.hInWrite, base.offset(total), chunk, wrBox.ptr(), c.null()) == 0 {
+                if winWriteFile(s.hInWrite, base.offset(total), chunk, wrBox.ptr(), Ptr.null()) == 0 {
                     if total > 0 { return total }
                     return -1
                 }
@@ -671,14 +671,14 @@ class NativePtyManager {
         s = this.slots[sid]
         if this.isWin {
             availBox = c.alloc(8)
-            if winPeekNamedPipe(s.hOutRead, c.null(), 0, c.null(), availBox.ptr(), c.null()) == 0 { return "" }
+            if winPeekNamedPipe(s.hOutRead, Ptr.null(), 0, Ptr.null(), availBox.ptr(), Ptr.null()) == 0 { return "" }
             avail = availBox.readU32(0)
             if avail == 0 { return "" }
             toRead = avail
             if toRead > 16383 { toRead = 16383 }
             buf = c.alloc(16384)
             gotBox = c.alloc(8)
-            if winReadFile(s.hOutRead, buf.ptr(), toRead, gotBox.ptr(), c.null()) == 0 { return "" }
+            if winReadFile(s.hOutRead, buf.ptr(), toRead, gotBox.ptr(), Ptr.null()) == 0 { return "" }
             got = gotBox.readU32(0)
             if got <= 0 { return "" }
             bp = buf.ptr()
@@ -783,7 +783,7 @@ class NativePtyManager {
     }
 
     func winOutReadHandle(sid: int) -> Ptr {
-        if sid <= 0 || sid >= len(this.slots) || !this.slots[sid].inUse { return c.null() }
+        if sid <= 0 || sid >= len(this.slots) || !this.slots[sid].inUse { return Ptr.null() }
         return this.slots[sid].hOutRead
     }
 
@@ -805,28 +805,28 @@ class NativePtyManager {
                 winTerminateProcess(s.hProc, 0)
                 winWaitSingleObj(s.hProc, 300)
                 winCloseHandle(s.hProc)
-                s.hProc = c.null()
+                s.hProc = Ptr.null()
             }
             if !s.hJob.isNull() {
                 acct = WinJobBasicAcctInfo()
                 for wi in range(60) {
-                    if winQueryJobInfo(s.hJob, 1, acct.cPtr(), c.sizeOf<WinJobBasicAcctInfo>(), c.null()) == 0 {
+                    if winQueryJobInfo(s.hJob, 1, acct.cPtr(), c.sizeOf<WinJobBasicAcctInfo>(), Ptr.null()) == 0 {
                         break
                     }
                     if acct.activeProcesses == 0 { break }
                     winSleep(5)
                 }
                 winCloseHandle(s.hJob)
-                s.hJob = c.null()
+                s.hJob = Ptr.null()
             }
             # Close PseudoConsole FIRST so conhost closes the write end of hOutRead, then CancelIoEx
             # to immediately unblock any thread waiting in synchronous ReadFile(hOutRead) without deadlocking CloseHandle!
             if !s.hPc.isNull() && c.hasSym("kernel32.dll", "ClosePseudoConsole") {
                 winClosePseudoConsole(s.hPc)
-                s.hPc = c.null()
+                s.hPc = Ptr.null()
             }
             if !s.hOutRead.isNull() && c.hasSym("kernel32.dll", "CancelIoEx") {
-                winCancelIoEx(s.hOutRead, c.null())
+                winCancelIoEx(s.hOutRead, Ptr.null())
             }
             s.alive = false
         }
@@ -837,8 +837,8 @@ class NativePtyManager {
         s = this.slots[sid]
         if this.isWin {
             this.stopSessionIo(sid)
-            if !s.hInWrite.isNull() { winCloseHandle(s.hInWrite); s.hInWrite = c.null() }
-            if !s.hOutRead.isNull() { winCloseHandle(s.hOutRead); s.hOutRead = c.null() }
+            if !s.hInWrite.isNull() { winCloseHandle(s.hInWrite); s.hInWrite = Ptr.null() }
+            if !s.hOutRead.isNull() { winCloseHandle(s.hOutRead); s.hOutRead = Ptr.null() }
             s.childPid = 0
             s.alive = false
             s.inUse = false

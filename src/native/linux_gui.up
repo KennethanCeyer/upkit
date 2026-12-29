@@ -55,17 +55,17 @@ class LxGuiCtx {
 
     func init(app: TermAppState) {
         this.app = app
-        this.gtkWin = c.null()
-        this.da = c.null()
-        this.imCtx = c.null()
-        this.fontMono = c.null()
-        this.fontMonoBold = c.null()
-        this.fontUi = c.null()
-        this.fontUiBold = c.null()
-        this.fontSmall = c.null()
-        this.pangoLayout = c.null()
-        this.pangoCr = c.null()
-        this.lastFontDesc = c.null()
+        this.gtkWin = Ptr.null()
+        this.da = Ptr.null()
+        this.imCtx = Ptr.null()
+        this.fontMono = Ptr.null()
+        this.fontMonoBold = Ptr.null()
+        this.fontUi = Ptr.null()
+        this.fontUiBold = Ptr.null()
+        this.fontSmall = Ptr.null()
+        this.pangoLayout = Ptr.null()
+        this.pangoCr = Ptr.null()
+        this.lastFontDesc = Ptr.null()
         this.cellW = 9
         this.cellH = 18
         this.running = true
@@ -74,14 +74,14 @@ class LxGuiCtx {
     }
 
     func freeFonts() -> nil {
-        if !this.pangoLayout.isNull() { lxGObjectUnref(this.pangoLayout); this.pangoLayout = c.null() }
-        this.pangoCr = c.null()
-        this.lastFontDesc = c.null()
-        if !this.fontMono.isNull() { lxPangoFontFree(this.fontMono); this.fontMono = c.null() }
-        if !this.fontMonoBold.isNull() { lxPangoFontFree(this.fontMonoBold); this.fontMonoBold = c.null() }
-        if !this.fontUi.isNull() { lxPangoFontFree(this.fontUi); this.fontUi = c.null() }
-        if !this.fontUiBold.isNull() { lxPangoFontFree(this.fontUiBold); this.fontUiBold = c.null() }
-        if !this.fontSmall.isNull() { lxPangoFontFree(this.fontSmall); this.fontSmall = c.null() }
+        if !this.pangoLayout.isNull() { lxGObjectUnref(this.pangoLayout); this.pangoLayout = Ptr.null() }
+        this.pangoCr = Ptr.null()
+        this.lastFontDesc = Ptr.null()
+        if !this.fontMono.isNull() { lxPangoFontFree(this.fontMono); this.fontMono = Ptr.null() }
+        if !this.fontMonoBold.isNull() { lxPangoFontFree(this.fontMonoBold); this.fontMonoBold = Ptr.null() }
+        if !this.fontUi.isNull() { lxPangoFontFree(this.fontUi); this.fontUi = Ptr.null() }
+        if !this.fontUiBold.isNull() { lxPangoFontFree(this.fontUiBold); this.fontUiBold = Ptr.null() }
+        if !this.fontSmall.isNull() { lxPangoFontFree(this.fontSmall); this.fontSmall = Ptr.null() }
     }
 
     func initFonts(ptSize: int) -> nil {
@@ -104,7 +104,7 @@ class LxGuiCtx {
         for i in range(len(this.imgCache)) {
             if this.imgCache[i].filePath == filePath { return this.imgCache[i] }
         }
-        pb = lxPixbufFromFile(filePath, c.null())
+        pb = lxPixbufFromFile(filePath, Ptr.null())
         if pb.isNull() { return nil }
         ent = LxImgCacheEntry(filePath, pb, int(lxPixbufWidth(pb)), int(lxPixbufHeight(pb)))
         if len(this.imgCache) >= 16 {
@@ -123,7 +123,7 @@ class LxGuiCtx {
             if !this.imgCache[i].pixbuf.isNull() { lxGObjectUnref(this.imgCache[i].pixbuf) }
         }
         this.imgCache.clear()
-        if !this.imCtx.isNull() { lxGObjectUnref(this.imCtx); this.imCtx = c.null() }
+        if !this.imCtx.isNull() { lxGObjectUnref(this.imCtx); this.imCtx = Ptr.null() }
         this.freeFonts()
     }
 }
@@ -198,7 +198,7 @@ func lxDrawText(ctx: LxGuiCtx, cr: Ptr, fontKind: int, text: str, x: int, y: int
     if ctx.pangoLayout.isNull() {
         ctx.pangoLayout = lxPangoCreateLayout(cr)
         ctx.pangoCr = cr
-        ctx.lastFontDesc = c.null()
+        ctx.lastFontDesc = Ptr.null()
     } else if ctx.pangoCr != cr {
         lxPangoUpdateLayout(cr, ctx.pangoLayout)
         ctx.pangoCr = cr
@@ -329,7 +329,7 @@ func lxApplyDispatchResult(ctx: LxGuiCtx, win: TermWindow, res: GuiDispatchResul
         if txt != "" { _ = ctx.app.routeImeCommit(win, txt); res.needPaint = true }
     }
     if res.openUrl != "" {
-        _ = process.run(["sh", "-c", "xdg-open \"$1\" >/dev/null 2>&1 &", "--", res.openUrl])
+        _ = process.spawnDetached(["xdg-open", res.openUrl])
     }
     if res.needSyncFonts { ctx.initFonts(ctx.app.fontSize) }
     if res.needLayout { lxLayoutWindow(ctx, win) }
@@ -475,9 +475,9 @@ func lxOnImPreeditChanged(im: Ptr, userData: Ptr) -> nil {
     win = ctx.app.windows[0]
     strOut = c.alloc(8)
     posOut = c.alloc(4)
-    strOut.writePtr(0, c.null())
+    strOut.writePtr(0, Ptr.null())
     posOut.writeI32(0, 0)
-    lxGtkImGetPreedit(ctx.imCtx, strOut.ptr(), c.null(), posOut.ptr())
+    lxGtkImGetPreedit(ctx.imCtx, strOut.ptr(), Ptr.null(), posOut.ptr())
     pStr = strOut.readPtr(0)
     pre = ""
     if !pStr.isNull() {
@@ -562,7 +562,7 @@ func linuxWindowAvailable() -> bool {
 
 func linuxRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
     if !linuxWindowAvailable() { return -1 }
-    if lxGtkInitCheck(c.null(), c.null()) == 0 { return -2 }
+    if lxGtkInitCheck(Ptr.null(), Ptr.null()) == 0 { return -2 }
     gw = lxGtkWindowNew(0)
     lxGtkWindowSetTitle(gw, title)
     lxGtkWindowSetDefSize(gw, max(640, w), max(420, h))
@@ -584,19 +584,19 @@ func linuxRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
     ctx.imCtx = lxGtkImNew()
     if !ctx.imCtx.isNull() {
         lxGtkImUsePreedit(ctx.imCtx, 1)
-        lxGSignalConnect(ctx.imCtx, "commit", c.fnPtr(lxOnImCommit), ud, c.null(), 0)
-        lxGSignalConnect(ctx.imCtx, "preedit-changed", c.fnPtr(lxOnImPreeditChanged), ud, c.null(), 0)
+        lxGSignalConnect(ctx.imCtx, "commit", c.fnPtr(lxOnImCommit), ud, Ptr.null(), 0)
+        lxGSignalConnect(ctx.imCtx, "preedit-changed", c.fnPtr(lxOnImPreeditChanged), ud, Ptr.null(), 0)
     }
-    lxGSignalConnect(da, "draw", c.fnPtr(lxOnDraw), ud, c.null(), 0)
-    lxGSignalConnect(da, "button-press-event", c.fnPtr(lxOnButton), ud, c.null(), 0)
-    lxGSignalConnect(da, "motion-notify-event", c.fnPtr(lxOnMotion), ud, c.null(), 0)
-    lxGSignalConnect(da, "button-release-event", c.fnPtr(lxOnButtonRelease), ud, c.null(), 0)
-    lxGSignalConnect(da, "scroll-event", c.fnPtr(lxOnScroll), ud, c.null(), 0)
-    lxGSignalConnect(gw, "key-press-event", c.fnPtr(lxOnKey), ud, c.null(), 0)
-    lxGSignalConnect(gw, "destroy", c.fnPtr(lxOnDestroy), ud, c.null(), 0)
-    lxGtkDragDestSet(da, 7, c.null(), 0, 1)
+    lxGSignalConnect(da, "draw", c.fnPtr(lxOnDraw), ud, Ptr.null(), 0)
+    lxGSignalConnect(da, "button-press-event", c.fnPtr(lxOnButton), ud, Ptr.null(), 0)
+    lxGSignalConnect(da, "motion-notify-event", c.fnPtr(lxOnMotion), ud, Ptr.null(), 0)
+    lxGSignalConnect(da, "button-release-event", c.fnPtr(lxOnButtonRelease), ud, Ptr.null(), 0)
+    lxGSignalConnect(da, "scroll-event", c.fnPtr(lxOnScroll), ud, Ptr.null(), 0)
+    lxGSignalConnect(gw, "key-press-event", c.fnPtr(lxOnKey), ud, Ptr.null(), 0)
+    lxGSignalConnect(gw, "destroy", c.fnPtr(lxOnDestroy), ud, Ptr.null(), 0)
+    lxGtkDragDestSet(da, 7, Ptr.null(), 0, 1)
     lxGtkDragDestAddUriTargets(da)
-    lxGSignalConnect(da, "drag-data-received", c.fnPtr(lxOnDragDataReceived), ud, c.null(), 0)
+    lxGSignalConnect(da, "drag-data-received", c.fnPtr(lxOnDragDataReceived), ud, Ptr.null(), 0)
     lxGtkShowAll(gw)
     if !ctx.imCtx.isNull() { lxGtkImSetWin(ctx.imCtx, lxGtkGetWindow(da)); lxGtkImFocusIn(ctx.imCtx) }
     lxGtkGrabFocus(da)
@@ -621,17 +621,18 @@ func linuxSmokeTest(app: TermAppState) -> int {
     if p.sid <= 0 { return -3 }
 
     app.pty.write(p.sid, "echo UPKIT_PURE_UP_LINUX_OK\n")
-    got = ""
+    gotSb = StrBuf()
+    sawOk = false
     for step in range(40) {
         chunk = app.pty.read(p.sid)
         if chunk != "" {
             p.vt.feed(chunk)
-            got += chunk
-            if got.contains("UPKIT_PURE_UP_LINUX_OK") { break }
+            gotSb.append(chunk)
+            if gotSb.str().contains("UPKIT_PURE_UP_LINUX_OK") { sawOk = true; break }
         }
         time.sleepMs(15)
     }
-    if !got.contains("UPKIT_PURE_UP_LINUX_OK") { app.shutdownAll(); ctx.cleanup(); return -4 }
+    if !sawOk { app.shutdownAll(); ctx.cleanup(); return -4 }
 
     p.vt.feed("\x1b[?2004h")
     if !p.vt.bracketedPaste { return -5 }
@@ -719,17 +720,17 @@ class LxIdeGuiCtx {
 
     func init(state: IdeDockState) {
         this.state = state
-        this.da = c.null()
+        this.da = Ptr.null()
         this.lastScene = IdeDockScene(1440, 900, state.themeMode != "light")
         this.hasPango = c.hasLib("libpangocairo-1.0.so.0") && c.hasLib("libpango-1.0.so.0")
         this.hasPixbuf = c.hasLib("libgdk_pixbuf-2.0.so.0")
-        this.fontMono = c.null()
-        this.fontMonoBold = c.null()
-        this.fontMonoSm = c.null()
-        this.fontUi = c.null()
-        this.fontUiBold = c.null()
-        this.fontUiSm = c.null()
-        this.fontHeading = c.null()
+        this.fontMono = Ptr.null()
+        this.fontMonoBold = Ptr.null()
+        this.fontMonoSm = Ptr.null()
+        this.fontUi = Ptr.null()
+        this.fontUiBold = Ptr.null()
+        this.fontUiSm = Ptr.null()
+        this.fontHeading = Ptr.null()
         if this.hasPango {
             this.fontMono = lxPangoFontFromStr("Roboto Mono, DejaVu Sans Mono, monospace 9.5")
             this.fontMonoBold = lxPangoFontFromStr("Roboto Mono, DejaVu Sans Mono, monospace Bold 9.5")
@@ -752,13 +753,13 @@ class LxIdeGuiCtx {
     }
 
     func cleanup() -> nil {
-        if !this.fontMono.isNull() { lxPangoFontFree(this.fontMono); this.fontMono = c.null() }
-        if !this.fontMonoBold.isNull() { lxPangoFontFree(this.fontMonoBold); this.fontMonoBold = c.null() }
-        if !this.fontMonoSm.isNull() { lxPangoFontFree(this.fontMonoSm); this.fontMonoSm = c.null() }
-        if !this.fontUi.isNull() { lxPangoFontFree(this.fontUi); this.fontUi = c.null() }
-        if !this.fontUiBold.isNull() { lxPangoFontFree(this.fontUiBold); this.fontUiBold = c.null() }
-        if !this.fontUiSm.isNull() { lxPangoFontFree(this.fontUiSm); this.fontUiSm = c.null() }
-        if !this.fontHeading.isNull() { lxPangoFontFree(this.fontHeading); this.fontHeading = c.null() }
+        if !this.fontMono.isNull() { lxPangoFontFree(this.fontMono); this.fontMono = Ptr.null() }
+        if !this.fontMonoBold.isNull() { lxPangoFontFree(this.fontMonoBold); this.fontMonoBold = Ptr.null() }
+        if !this.fontMonoSm.isNull() { lxPangoFontFree(this.fontMonoSm); this.fontMonoSm = Ptr.null() }
+        if !this.fontUi.isNull() { lxPangoFontFree(this.fontUi); this.fontUi = Ptr.null() }
+        if !this.fontUiBold.isNull() { lxPangoFontFree(this.fontUiBold); this.fontUiBold = Ptr.null() }
+        if !this.fontUiSm.isNull() { lxPangoFontFree(this.fontUiSm); this.fontUiSm = Ptr.null() }
+        if !this.fontHeading.isNull() { lxPangoFontFree(this.fontHeading); this.fontHeading = Ptr.null() }
     }
 }
 
@@ -778,7 +779,7 @@ func lxIdeRoundRectPath(cr: Ptr, x: float, y: float, w: float, h: float, rad: fl
 func linuxIdePaintScene(ctx: LxIdeGuiCtx, cr: Ptr, sc: IdeDockScene, scale: float) -> nil {
     lxCairoSave(cr)
     if scale != 1.0 { lxCairoScale(cr, scale, scale) }
-    lay = c.null()
+    lay = Ptr.null()
     if ctx.hasPango { lay = lxPangoCreateLayout(cr) }
 
     for i in range(len(sc.cmds)) {
@@ -833,7 +834,7 @@ func linuxIdePaintScene(ctx: LxIdeGuiCtx, cr: Ptr, sc: IdeDockScene, scale: floa
             }
         } else if cmd.kind == "image" {
             if ctx.hasPixbuf && cmd.text != "" && file.exists(cmd.text) {
-                pb = lxPixbufFromFile(cmd.text, c.null())
+                pb = lxPixbufFromFile(cmd.text, Ptr.null())
                 if !pb.isNull() {
                     iw = int(lxPixbufWidth(pb))
                     ih = int(lxPixbufHeight(pb))
@@ -942,7 +943,7 @@ func lxIdeOnKey(widget: Ptr, evPtr: Ptr, ud: Ptr) -> int32 {
 
 func linuxRunIdeApp(state: IdeDockState, title: str, initW: int, initH: int) -> int {
     if !linuxWindowAvailable() { return -1 }
-    if lxGtkInitCheck(c.null(), c.null()) == 0 { return -2 }
+    if lxGtkInitCheck(Ptr.null(), Ptr.null()) == 0 { return -2 }
     gw = lxGtkWindowNew(0)
     lxGtkWindowSetTitle(gw, title)
     lxGtkWindowSetDefSize(gw, max(640, initW), max(420, initH))
@@ -954,11 +955,11 @@ func linuxRunIdeApp(state: IdeDockState, title: str, initW: int, initH: int) -> 
     ctx = LxIdeGuiCtx(state)
     ctx.da = da
     ud = c.handleOf(ctx)
-    lxGSignalConnect(da, "draw", c.fnPtr(lxIdeOnDraw), ud, c.null(), 0)
-    lxGSignalConnect(da, "button-press-event", c.fnPtr(lxIdeOnButton), ud, c.null(), 0)
-    lxGSignalConnect(da, "scroll-event", c.fnPtr(lxIdeOnScroll), ud, c.null(), 0)
-    lxGSignalConnect(gw, "key-press-event", c.fnPtr(lxIdeOnKey), ud, c.null(), 0)
-    lxGSignalConnect(gw, "destroy", c.fnPtr(lxOnDestroy), ud, c.null(), 0)
+    lxGSignalConnect(da, "draw", c.fnPtr(lxIdeOnDraw), ud, Ptr.null(), 0)
+    lxGSignalConnect(da, "button-press-event", c.fnPtr(lxIdeOnButton), ud, Ptr.null(), 0)
+    lxGSignalConnect(da, "scroll-event", c.fnPtr(lxIdeOnScroll), ud, Ptr.null(), 0)
+    lxGSignalConnect(gw, "key-press-event", c.fnPtr(lxIdeOnKey), ud, Ptr.null(), 0)
+    lxGSignalConnect(gw, "destroy", c.fnPtr(lxOnDestroy), ud, Ptr.null(), 0)
     lxGtkShowAll(gw)
     lxGtkGrabFocus(da)
     lxGtkMain()

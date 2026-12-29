@@ -186,7 +186,7 @@ func macSel(name: str) -> Ptr {
 
 func macNsStr(s: str) -> Ptr {
     cls = macCls("NSString")
-    if cls.isNull() { return c.null() }
+    if cls.isNull() { return Ptr.null() }
     return macMsgPtrStr(cls, macSel("stringWithUTF8String:"), s)
 }
 
@@ -199,7 +199,7 @@ func macStrFromNs(nsStr: Ptr) -> str {
 
 func macCfStr(s: str) -> Ptr {
     # kCFStringEncodingUTF8 = 0x08000100 = 134217984
-    return macCfStrCreate(c.null(), s, 134217984)
+    return macCfStrCreate(Ptr.null(), s, 134217984)
 }
 
 func macStrFromCf(cfStr: Ptr) -> str {
@@ -212,17 +212,17 @@ func macStrFromCf(cfStr: Ptr) -> str {
 
 func macCtTryFontExact(psName: str, size: float, matchHint: str) -> Ptr {
     cf = macCfStr(psName)
-    if cf.isNull() { return c.null() }
-    f = macCtFontCreate(cf, size, c.null())
+    if cf.isNull() { return Ptr.null() }
+    f = macCtFontCreate(cf, size, Ptr.null())
     macCfRelease(cf)
-    if f.isNull() { return c.null() }
+    if f.isNull() { return Ptr.null() }
     if matchHint != "" {
         psCf = macCtFontCopyPsName(f)
         got = macStrFromCf(psCf).toLower()
         if !psCf.isNull() { macCfRelease(psCf) }
         if !got.contains(matchHint.toLower()) {
             macCfRelease(f)
-            return c.null()
+            return Ptr.null()
         }
     }
     return f
@@ -265,16 +265,16 @@ func macResolveCfCallbacks(symName: str) -> Ptr {
     if c.hasSym("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", symName) {
         return c.resolve("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", symName)
     }
-    return c.null()
+    return Ptr.null()
 }
 
 func macInvokeWindowInit(winAlloc: Ptr, x: float, y: float, w: float, h: float, styleMask: int, backing: int, deferFlag: int) -> Ptr {
-    if winAlloc.isNull() { return c.null() }
+    if winAlloc.isNull() { return Ptr.null() }
     sel = macSel("initWithContentRect:styleMask:backing:defer:")
     sig = macMsgPtr1(winAlloc, macSel("methodSignatureForSelector:"), sel)
-    if sig.isNull() { return c.null() }
+    if sig.isNull() { return Ptr.null() }
     inv = macMsgPtr1(macCls("NSInvocation"), macSel("invocationWithMethodSignature:"), sig)
-    if inv.isNull() { return c.null() }
+    if inv.isNull() { return Ptr.null() }
     macMsgVoid1(inv, macSel("setTarget:"), winAlloc)
     macMsgVoid1(inv, macSel("setSelector:"), sel)
 
@@ -462,8 +462,8 @@ class MacBitmapImage {
         this.height = 0
         this.bytesPerRow = 0
         this.samplesPerPixel = 0
-        this.dataPtr = c.null()
-        this.nsRep = c.null()
+        this.dataPtr = Ptr.null()
+        this.nsRep = Ptr.null()
     }
 }
 
@@ -497,12 +497,12 @@ func macLoadBitmapImage(filePath: str) -> MacBitmapImage? {
 # === Native macOS IME Host (NSTextView-backed <NSTextInputClient>, zero struct-by-value FFI) ===
 
 func macInvokeInitWithFrame(allocObj: Ptr, x: float, y: float, w: float, h: float) -> Ptr {
-    if allocObj.isNull() { return c.null() }
+    if allocObj.isNull() { return Ptr.null() }
     sel = macSel("initWithFrame:")
     sig = macMsgPtr1(allocObj, macSel("methodSignatureForSelector:"), sel)
-    if sig.isNull() { return c.null() }
+    if sig.isNull() { return Ptr.null() }
     inv = macMsgPtr1(macCls("NSInvocation"), macSel("invocationWithMethodSignature:"), sig)
-    if inv.isNull() { return c.null() }
+    if inv.isNull() { return Ptr.null() }
     macMsgVoid1(inv, macSel("setTarget:"), allocObj)
     macMsgVoid1(inv, macSel("setSelector:"), sel)
     rect = c.alloc(32)
@@ -559,7 +559,7 @@ func macInvokeSubstringWithRange(nsStr: Ptr, loc: int, length: int) -> str {
     return macStrFromNs(retBox.readPtr(0))
 }
 
-var gUpkitMacImeCmdSel: Ptr = c.null()
+var gUpkitMacImeCmdSel: Ptr = Ptr.null()
 
 @c.callback
 func macImeDoCommandCb(self: Ptr, cmd: Ptr, aSel: Ptr) -> nil {
@@ -571,7 +571,7 @@ func macEnsureImeTextViewClass() -> Ptr {
     existing = macCls("UpkitImeTextView")
     if !existing.isNull() { return existing }
     superCls = macCls("NSTextView")
-    if superCls.isNull() { return c.null() }
+    if superCls.isNull() { return Ptr.null() }
     cls = macObjcAllocClassPair(superCls, "UpkitImeTextView", 0)
     if cls.isNull() { return superCls }
     _ = macClassAddMethod(cls, macSel("doCommandBySelector:"), c.fnPtr(macImeDoCommandCb), "v@::")
@@ -609,8 +609,8 @@ class MacImeHost {
     rangeBuf: CMem?
 
     func init() {
-        this.nsWin = c.null()
-        this.textView = c.null()
+        this.nsWin = Ptr.null()
+        this.textView = Ptr.null()
         this.committedU16 = 0
         this.lastCaretX = -1.0
         this.lastCaretY = -1.0
@@ -738,7 +738,7 @@ class MacImeHost {
         ic = macMsgPtr0(this.textView, macSel("inputContext"))
         if ic.isNull() { return res }
         res.wasComposing = macMsgBool0(this.textView, macSel("hasMarkedText")) != 0
-        gUpkitMacImeCmdSel = c.null()
+        gUpkitMacImeCmdSel = Ptr.null()
         handled = macMsgBool1(ic, macSel("handleEvent:"), ev) != 0
         cmdSel = gUpkitMacImeCmdSel
         res.handled = handled
@@ -826,7 +826,7 @@ func macSampleMemPct() -> int {
     memSz = c.alloc(8)
     memLen = c.alloc(8)
     memLen.writeU64(0, 8)
-    if macSysctlByName("hw.memsize", memSz.ptr(), memLen.ptr(), c.null(), 0) != 0 {
+    if macSysctlByName("hw.memsize", memSz.ptr(), memLen.ptr(), Ptr.null(), 0) != 0 {
         return -1
     }
     totalBytes = int(memSz.readU64(0))
@@ -836,7 +836,7 @@ func macSampleMemPct() -> int {
     pgLen = c.alloc(8)
     pgLen.writeU64(0, 4)
     pageSize = 16384
-    if macSysctlByName("hw.pagesize", pgSz.ptr(), pgLen.ptr(), c.null(), 0) == 0 {
+    if macSysctlByName("hw.pagesize", pgSz.ptr(), pgLen.ptr(), Ptr.null(), 0) == 0 {
         ps = int(pgSz.readU32(0))
         if ps >= 4096 && ps <= 65536 { pageSize = ps }
     }

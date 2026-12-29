@@ -52,13 +52,13 @@ class MacGuiCtx {
         this.ctColorKey = macResolveCtAttrKey("kCTForegroundColorAttributeName", "CTForegroundColor")
         this.cfKeyCbs = macResolveCfCallbacks("kCFTypeDictionaryKeyCallBacks")
         this.cfValCbs = macResolveCfCallbacks("kCFTypeDictionaryValueCallBacks")
-        this.fontMono = c.null()
-        this.fontMonoBold = c.null()
-        this.fontNerd = c.null()
-        this.fontSymbol = c.null()
-        this.fontUi = c.null()
-        this.fontUiBold = c.null()
-        this.fontUiSm = c.null()
+        this.fontMono = Ptr.null()
+        this.fontMonoBold = Ptr.null()
+        this.fontNerd = Ptr.null()
+        this.fontSymbol = Ptr.null()
+        this.fontUi = Ptr.null()
+        this.fontUiBold = Ptr.null()
+        this.fontUiSm = Ptr.null()
         this.cellW = 8
         this.cellH = 18
         this.monoAscent = 13.0
@@ -68,7 +68,7 @@ class MacGuiCtx {
         this.bufW = 0
         this.bufH = 0
         this.pixBuf = nil
-        this.cgCtx = c.null()
+        this.cgCtx = Ptr.null()
         this.initFonts(app.fontSize)
     }
 
@@ -122,7 +122,7 @@ class MacGuiCtx {
         psDef = "Menlo-Regular"
         if bold { psDef = "Menlo-Bold" }
         cfDef = macCfStr(psDef)
-        fDef = macCtFontCreate(cfDef, fSize, c.null())
+        fDef = macCtFontCreate(cfDef, fSize, Ptr.null())
         macCfRelease(cfDef)
         return fDef
     }
@@ -168,20 +168,20 @@ class MacGuiCtx {
         this.fontSymbol = macCtTryFontExact("AppleSymbols", fSize, "applesymbols")
 
         nmUi = macCfStr("HelveticaNeue")
-        this.fontUi = macCtFontCreate(nmUi, 12.0, c.null())
+        this.fontUi = macCtFontCreate(nmUi, 12.0, Ptr.null())
         macCfRelease(nmUi)
 
         nmUiB = macCfStr("HelveticaNeue-Medium")
-        this.fontUiBold = macCtFontCreate(nmUiB, 12.0, c.null())
+        this.fontUiBold = macCtFontCreate(nmUiB, 12.0, Ptr.null())
         macCfRelease(nmUiB)
         if this.fontUiBold.isNull() {
             nmUiB2 = macCfStr("HelveticaNeue")
-            this.fontUiBold = macCtFontCreate(nmUiB2, 12.0, c.null())
+            this.fontUiBold = macCtFontCreate(nmUiB2, 12.0, Ptr.null())
             macCfRelease(nmUiB2)
         }
 
         nmUiSm = macCfStr("HelveticaNeue")
-        this.fontUiSm = macCtFontCreate(nmUiSm, 10.5, c.null())
+        this.fontUiSm = macCtFontCreate(nmUiSm, 10.5, Ptr.null())
         macCfRelease(nmUiSm)
 
         lhScale = float(clamp(this.app.lineHeightPct, 110, 220)) / 140.0
@@ -193,10 +193,10 @@ class MacGuiCtx {
 
         if !this.fontMono.isNull() {
             cfSample = macCfStr("MMMMMMMMMM")
-            dict = macCfDictCreateMutable(c.null(), 2, this.cfKeyCbs, this.cfValCbs)
+            dict = macCfDictCreateMutable(Ptr.null(), 2, this.cfKeyCbs, this.cfValCbs)
             if !dict.isNull() {
                 macCfDictSetValue(dict, this.ctFontKey, this.fontMono)
-                astr = macCfAttrStrCreate(c.null(), cfSample, dict)
+                astr = macCfAttrStrCreate(Ptr.null(), cfSample, dict)
                 if !astr.isNull() {
                     line = macCtLineCreate(astr)
                     if !line.isNull() {
@@ -229,13 +229,13 @@ class MacGuiCtx {
     }
 
     func freeFonts() -> nil {
-        if !this.fontMono.isNull() { macCfRelease(this.fontMono); this.fontMono = c.null() }
-        if !this.fontMonoBold.isNull() { macCfRelease(this.fontMonoBold); this.fontMonoBold = c.null() }
-        if !this.fontNerd.isNull() { macCfRelease(this.fontNerd); this.fontNerd = c.null() }
-        if !this.fontSymbol.isNull() { macCfRelease(this.fontSymbol); this.fontSymbol = c.null() }
-        if !this.fontUi.isNull() { macCfRelease(this.fontUi); this.fontUi = c.null() }
-        if !this.fontUiBold.isNull() { macCfRelease(this.fontUiBold); this.fontUiBold = c.null() }
-        if !this.fontUiSm.isNull() { macCfRelease(this.fontUiSm); this.fontUiSm = c.null() }
+        if !this.fontMono.isNull() { macCfRelease(this.fontMono); this.fontMono = Ptr.null() }
+        if !this.fontMonoBold.isNull() { macCfRelease(this.fontMonoBold); this.fontMonoBold = Ptr.null() }
+        if !this.fontNerd.isNull() { macCfRelease(this.fontNerd); this.fontNerd = Ptr.null() }
+        if !this.fontSymbol.isNull() { macCfRelease(this.fontSymbol); this.fontSymbol = Ptr.null() }
+        if !this.fontUi.isNull() { macCfRelease(this.fontUi); this.fontUi = Ptr.null() }
+        if !this.fontUiBold.isNull() { macCfRelease(this.fontUiBold); this.fontUiBold = Ptr.null() }
+        if !this.fontUiSm.isNull() { macCfRelease(this.fontUiSm); this.fontUiSm = Ptr.null() }
     }
 
     func ensureSurface(logW: int, logH: int, scale: float) -> bool {
@@ -250,7 +250,7 @@ class MacGuiCtx {
         }
         if !this.cgCtx.isNull() {
             macCgContextRelease(this.cgCtx)
-            this.cgCtx = c.null()
+            this.cgCtx = Ptr.null()
         }
         this.pixBuf = nil
         mem = c.alloc(pw * ph * 4)
@@ -270,13 +270,13 @@ class MacGuiCtx {
     func cleanup() -> nil {
         if !this.cgCtx.isNull() {
             macCgContextRelease(this.cgCtx)
-            this.cgCtx = c.null()
+            this.cgCtx = Ptr.null()
         }
         this.pixBuf = nil
         this.freeFonts()
         if !this.colorSpace.isNull() {
             macCgColorSpaceRelease(this.colorSpace)
-            this.colorSpace = c.null()
+            this.colorSpace = Ptr.null()
         }
     }
 }
@@ -297,10 +297,10 @@ func macDrawTextTd(ctx: MacGuiCtx, cg: Ptr, winH: float, font: Ptr, text: str, x
     comps.writeF64(16, b)
     comps.writeF64(24, 1.0)
     cgCol = macCgColorCreate(ctx.colorSpace, comps.ptr())
-    dict = macCfDictCreateMutable(c.null(), 2, ctx.cfKeyCbs, ctx.cfValCbs)
+    dict = macCfDictCreateMutable(Ptr.null(), 2, ctx.cfKeyCbs, ctx.cfValCbs)
     macCfDictSetValue(dict, ctx.ctFontKey, font)
     macCfDictSetValue(dict, ctx.ctColorKey, cgCol)
-    attr = macCfAttrStrCreate(c.null(), cfStr, dict)
+    attr = macCfAttrStrCreate(Ptr.null(), cfStr, dict)
     line = macCtLineCreate(attr)
     if !line.isNull() {
         macCgSetTextPos(cg, x, winH - (yTop + ascent))
@@ -479,8 +479,8 @@ func macApplyDispatchResult(ctx: MacGuiCtx, win: TermWindow, nsWin: Ptr, ime: Ma
     if res.flushIme { macFlushIme(ime, ctx, win) }
     if res.syncIme { macSyncImeCaret(ime, ctx, win) }
     if res.needPaint { win.paintPending = true }
-    if res.minimize && !nsWin.isNull() { macMsgVoid1(nsWin, macSel("miniaturize:"), c.null()) }
-    if res.toggleMaximize && !nsWin.isNull() { macMsgVoid1(nsWin, macSel("zoom:"), c.null()) }
+    if res.minimize && !nsWin.isNull() { macMsgVoid1(nsWin, macSel("miniaturize:"), Ptr.null()) }
+    if res.toggleMaximize && !nsWin.isNull() { macMsgVoid1(nsWin, macSel("zoom:"), Ptr.null()) }
     return res.closeWindow || res.quitApp
 }
 
@@ -576,7 +576,7 @@ func macRunApp(app: TermAppState, title: str, w: int, h: int) -> int {
     macMsgVoidI64(nsWin, macSel("setTitleVisibility:"), 1)
     macMsgVoidBool(nsWin, macSel("setAcceptsMouseMovedEvents:"), 1)
     macMsgVoid0(nsWin, macSel("center"))
-    macMsgVoid1(nsWin, macSel("makeKeyAndOrderFront:"), c.null())
+    macMsgVoid1(nsWin, macSel("makeKeyAndOrderFront:"), Ptr.null())
     macMsgVoidBool(nsApp, macSel("activateIgnoringOtherApps:"), 1)
 
     contentView = macMsgPtr0(nsWin, macSel("contentView"))
@@ -684,13 +684,18 @@ func macSmokeTest(app: TermAppState) -> int {
     if p.sid <= 0 { app.shutdownAll(); ctx.cleanup(); return -3 }
 
     app.pty.write(p.sid, "echo UPKIT_PURE_UP_MACOS_OK\n")
-    got = ""
+    gotSb = StrBuf()
+    sawOk = false
     for step in range(50) {
         chunk = app.pty.read(p.sid)
-        if chunk != "" { p.vt.feed(chunk); got = got + chunk; if got.contains("UPKIT_PURE_UP_MACOS_OK") { break } }
+        if chunk != "" {
+            p.vt.feed(chunk)
+            gotSb.append(chunk)
+            if gotSb.str().contains("UPKIT_PURE_UP_MACOS_OK") { sawOk = true; break }
+        }
         time.sleepMs(15)
     }
-    if !got.contains("UPKIT_PURE_UP_MACOS_OK") { app.shutdownAll(); ctx.cleanup(); return -4 }
+    if !sawOk { app.shutdownAll(); ctx.cleanup(); return -4 }
 
     p.vt.feed("\x1b[?2004h")
     if !p.vt.bracketedPaste { app.shutdownAll(); ctx.cleanup(); return -5 }
@@ -782,16 +787,16 @@ class MacIdeGuiCtx {
         this.bufH = 0
         this.scale = 1.0
         this.pixBuf = nil
-        this.cgCtx = c.null()
+        this.cgCtx = Ptr.null()
     }
 
     func loadFontFallback(primary: str, fallback: str, sz: float) -> Ptr {
         cf1 = macCfStr(primary)
-        f1 = macCtFontCreate(cf1, sz, c.null())
+        f1 = macCtFontCreate(cf1, sz, Ptr.null())
         macCfRelease(cf1)
         if !f1.isNull() { return f1 }
         cf2 = macCfStr(fallback)
-        f2 = macCtFontCreate(cf2, sz, c.null())
+        f2 = macCtFontCreate(cf2, sz, Ptr.null())
         macCfRelease(cf2)
         return f2
     }
@@ -821,7 +826,7 @@ class MacIdeGuiCtx {
         }
         if !this.cgCtx.isNull() {
             macCgContextRelease(this.cgCtx)
-            this.cgCtx = c.null()
+            this.cgCtx = Ptr.null()
         }
         this.pixBuf = nil
         mem = c.alloc(pw * ph * 4)
@@ -846,11 +851,11 @@ class MacIdeGuiCtx {
         comps.writeF64(16, float(colHex & 255) / 255.0)
         comps.writeF64(24, 1.0)
         col = macCgColorCreate(this.colorSpace, comps.ptr())
-        dict = macCfDictCreateMutable(c.null(), 4, this.cfKeyCbs, this.cfValCbs)
+        dict = macCfDictCreateMutable(Ptr.null(), 4, this.cfKeyCbs, this.cfValCbs)
         if !dict.isNull() {
             macCfDictSetValue(dict, this.ctFontKey, font)
             if !col.isNull() { macCfDictSetValue(dict, this.ctColorKey, col) }
-            astr = macCfAttrStrCreate(c.null(), cfStr, dict)
+            astr = macCfAttrStrCreate(Ptr.null(), cfStr, dict)
             if !astr.isNull() {
                 line = macCtLineCreate(astr)
                 if !line.isNull() {
@@ -867,16 +872,16 @@ class MacIdeGuiCtx {
     }
 
     func cleanup() -> nil {
-        if !this.cgCtx.isNull() { macCgContextRelease(this.cgCtx); this.cgCtx = c.null() }
+        if !this.cgCtx.isNull() { macCgContextRelease(this.cgCtx); this.cgCtx = Ptr.null() }
         this.pixBuf = nil
-        if !this.fontMono.isNull() { macCfRelease(this.fontMono); this.fontMono = c.null() }
-        if !this.fontMonoBold.isNull() { macCfRelease(this.fontMonoBold); this.fontMonoBold = c.null() }
-        if !this.fontMonoSm.isNull() { macCfRelease(this.fontMonoSm); this.fontMonoSm = c.null() }
-        if !this.fontUi.isNull() { macCfRelease(this.fontUi); this.fontUi = c.null() }
-        if !this.fontUiBold.isNull() { macCfRelease(this.fontUiBold); this.fontUiBold = c.null() }
-        if !this.fontUiSm.isNull() { macCfRelease(this.fontUiSm); this.fontUiSm = c.null() }
-        if !this.fontHeading.isNull() { macCfRelease(this.fontHeading); this.fontHeading = c.null() }
-        if !this.colorSpace.isNull() { macCgColorSpaceRelease(this.colorSpace); this.colorSpace = c.null() }
+        if !this.fontMono.isNull() { macCfRelease(this.fontMono); this.fontMono = Ptr.null() }
+        if !this.fontMonoBold.isNull() { macCfRelease(this.fontMonoBold); this.fontMonoBold = Ptr.null() }
+        if !this.fontMonoSm.isNull() { macCfRelease(this.fontMonoSm); this.fontMonoSm = Ptr.null() }
+        if !this.fontUi.isNull() { macCfRelease(this.fontUi); this.fontUi = Ptr.null() }
+        if !this.fontUiBold.isNull() { macCfRelease(this.fontUiBold); this.fontUiBold = Ptr.null() }
+        if !this.fontUiSm.isNull() { macCfRelease(this.fontUiSm); this.fontUiSm = Ptr.null() }
+        if !this.fontHeading.isNull() { macCfRelease(this.fontHeading); this.fontHeading = Ptr.null() }
+        if !this.colorSpace.isNull() { macCgColorSpaceRelease(this.colorSpace); this.colorSpace = Ptr.null() }
     }
 }
 
@@ -1019,7 +1024,7 @@ func macRunIdeApp(state: IdeDockState, title: str, initW: int, initH: int) -> in
     contentView = macMsgPtr0(nsWin, macSel("contentView"))
     macMsgVoidBool(contentView, macSel("setWantsLayer:"), 1)
     layer = macMsgPtr0(contentView, macSel("layer"))
-    macMsgVoid1(nsWin, macSel("makeKeyAndOrderFront:"), c.null())
+    macMsgVoid1(nsWin, macSel("makeKeyAndOrderFront:"), Ptr.null())
     macMsgVoidBool(nsApp, macSel("activateIgnoringOtherApps:"), 1)
 
     ime = MacImeHost()
@@ -1050,7 +1055,7 @@ func macRunIdeApp(state: IdeDockState, title: str, initW: int, initH: int) -> in
         }
         hadEv = false
         for _ in range(32) {
-            ev = macMsgPtrNextEvent(nsApp, macSel("nextEventMatchingMask:untilDate:inMode:dequeue:"), 0xFFFFFFFFFFFFFFFF, c.null(), modeStr, 1)
+            ev = macMsgPtrNextEvent(nsApp, macSel("nextEventMatchingMask:untilDate:inMode:dequeue:"), 0xFFFFFFFFFFFFFFFF, Ptr.null(), modeStr, 1)
             if ev.isNull() { break }
             hadEv = true
             evType = macMsgU64(ev, macSel("type"))

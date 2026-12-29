@@ -54,7 +54,7 @@ class TermInlineImg {
         this.height = 0
         this.anchorRow = 0
         this.anchorCol = 0
-        this.bgra = c.null()
+        this.bgra = Ptr.null()
         this.caption = ""
         this.sourcePath = ""
         this.isAutoPath = false
@@ -63,7 +63,7 @@ class TermInlineImg {
     func clear() -> nil {
         if !this.bgra.isNull() {
             c.free(this.bgra)
-            this.bgra = c.null()
+            this.bgra = Ptr.null()
         }
         this.active = false
         this.width = 0
@@ -188,7 +188,7 @@ class TermPane {
         this.shellIdx = shellIdx
         this.ptyLazy = false
         this.readerThreadId = 0
-        this.readerCtl = c.null()
+        this.readerCtl = Ptr.null()
         this.lxWatchId = 0
         this.cachedScanGen = -1
         this.cachedScanOff = -1
@@ -947,11 +947,11 @@ class TermWindow {
     func init(winId: int, w: int, h: int) {
         this.inUse = true
         this.winId = winId
-        this.handle = c.null()
-        this.drawArea = c.null()
-        this.imCtx = c.null()
-        this.backDc = c.null()
-        this.backBmp = c.null()
+        this.handle = Ptr.null()
+        this.drawArea = Ptr.null()
+        this.imCtx = Ptr.null()
+        this.backDc = Ptr.null()
+        this.backBmp = Ptr.null()
         this.backW = 0
         this.backH = 0
         this.winW = w

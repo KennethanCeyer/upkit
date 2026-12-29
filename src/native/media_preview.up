@@ -308,8 +308,8 @@ func mpRunThumbJob(mode: int, srcPath: str, outPath: str) -> nil {
 }
 
 var gMpThumbGen: int = 0
-var gMpWakeTarget: Ptr = c.null()
-var gMpWakeData: Ptr = c.null()
+var gMpWakeTarget: Ptr = Ptr.null()
+var gMpWakeData: Ptr = Ptr.null()
 var gMpWorkerCursor: int = 0
 var gMpWorkerTids: List<int> = [0, 0, 0, 0, 0, 0, 0, 0]
 var gMpDedupHashes: List<int> = []
@@ -336,7 +336,7 @@ func mpGetWakeData() -> Ptr {
 
 @c.callback
 func mpThumbWorker(arg: Ptr) -> Ptr {
-    if arg.isNull() { return c.null() }
+    if arg.isNull() { return Ptr.null() }
     mode = arg.readU8(0)
     srcPath = arg.offset(16).readStr()
     outPath = arg.offset(336).readStr()
@@ -347,7 +347,7 @@ func mpThumbWorker(arg: Ptr) -> Ptr {
     if !gMpWakeTarget.isNull() {
         mpLxPostWakeIdle(gMpWakeTarget, gMpWakeData)
     }
-    return c.null()
+    return Ptr.null()
 }
 
 func mpDrainAsyncThumbs() -> int {
@@ -880,7 +880,7 @@ class NativeAudioPlayer {
         if this.playingPath == "" { return }
         if platformCurrentOs() == "windows" {
             cmd = c.utf16("close upterm_aud")
-            mpWinMciSendStringW(cmd.ptr(), c.null(), 0, c.null())
+            mpWinMciSendStringW(cmd.ptr(), Ptr.null(), 0, Ptr.null())
         } else {
             if this.linuxPid > 0 {
                 _ = process.kill(this.linuxPid, 15)
@@ -899,10 +899,10 @@ class NativeAudioPlayer {
         this.stop()
         if platformCurrentOs() == "windows" {
             openCmd = c.utf16("open \"" + filePath + "\" alias upterm_aud")
-            rc = mpWinMciSendStringW(openCmd.ptr(), c.null(), 0, c.null())
+            rc = mpWinMciSendStringW(openCmd.ptr(), Ptr.null(), 0, Ptr.null())
             if rc == 0 {
                 playCmd = c.utf16("play upterm_aud")
-                mpWinMciSendStringW(playCmd.ptr(), c.null(), 0, c.null())
+                mpWinMciSendStringW(playCmd.ptr(), Ptr.null(), 0, Ptr.null())
                 this.playingPath = filePath
                 return true
             }

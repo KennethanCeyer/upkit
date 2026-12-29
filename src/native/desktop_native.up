@@ -293,8 +293,8 @@ class TraySlot {
         this.id = ""
         this.iconPath = ""
         this.tooltip = ""
-        this.indicator = c.null()
-        this.statusIcon = c.null()
+        this.indicator = Ptr.null()
+        this.statusIcon = Ptr.null()
         this.isIndicator = false
         this.winAdded = false
     }
@@ -486,7 +486,7 @@ class NativeDesktopManager {
         this.trays = List<TraySlot>()
         this.trays.push(TraySlot())
         this.isLinux = platformCurrentOs() == "linux"
-        this.gtkCssProvider = c.null()
+        this.gtkCssProvider = Ptr.null()
         this.gtkCssMode = ""
     }
 
@@ -510,8 +510,8 @@ class NativeDesktopManager {
         if id != "" { tr.id = id } else { tr.id = "upkit-tray" }
         tr.iconPath = iconPath
         tr.tooltip = tooltip
-        tr.indicator = c.null()
-        tr.statusIcon = c.null()
+        tr.indicator = Ptr.null()
+        tr.statusIcon = Ptr.null()
         tr.isIndicator = false
         tr.winAdded = false
         if this.isLinux && c.hasLib("libgtk-3.so.0") {
@@ -561,12 +561,12 @@ class NativeDesktopManager {
             if tr.isIndicator && !tr.indicator.isNull() {
                 dAppIndStatus(tr.indicator, 0)
                 dGObjectUnref(tr.indicator)
-                tr.indicator = c.null()
+                tr.indicator = Ptr.null()
             }
             if !tr.statusIcon.isNull() {
                 dGtkStatusIconVis(tr.statusIcon, 0)
                 dGObjectUnref(tr.statusIcon)
-                tr.statusIcon = c.null()
+                tr.statusIcon = Ptr.null()
             }
         }
         tr.inUse = false
@@ -602,7 +602,7 @@ class NativeDesktopManager {
         if !settings.isNull() {
             dv = 0
             if isDark { dv = 1 }
-            dGObjectSetInt(settings, "gtk-application-prefer-dark-theme", dv, c.null())
+            dGObjectSetInt(settings, "gtk-application-prefer-dark-theme", dv, Ptr.null())
         }
         cssMode = "light"
         if isDark { cssMode = "dark" }
@@ -612,15 +612,15 @@ class NativeDesktopManager {
             if !scr.isNull() { dGtkAddCssScreen(scr, this.gtkCssProvider, 800) }
         }
         if this.gtkCssMode != cssMode {
-            if isDark { dGtkCssLoad(this.gtkCssProvider, deskCssDark(), -1, c.null()) }
-            else { dGtkCssLoad(this.gtkCssProvider, deskCssLight(), -1, c.null()) }
+            if isDark { dGtkCssLoad(this.gtkCssProvider, deskCssDark(), -1, Ptr.null()) }
+            else { dGtkCssLoad(this.gtkCssProvider, deskCssLight(), -1, Ptr.null()) }
             this.gtkCssMode = cssMode
         }
 
         win = dGtkWindowNew(0)
         dGtkWindowSetTitle(win, title)
         dGtkWindowSetDefSize(win, w, h)
-        if this.winIconFile != "" { dGtkWindowSetIconFile(win, this.winIconFile, c.null()) }
+        if this.winIconFile != "" { dGtkWindowSetIconFile(win, this.winIconFile, Ptr.null()) }
 
         hb = dGtkHeaderBarNew()
         dGtkHeaderBarSetTitle(hb, title)
@@ -628,7 +628,7 @@ class NativeDesktopManager {
         dGtkHeaderBarSetClose(hb, 1)
         dGtkHeaderBarSetLayout(hb, ":minimize,maximize,close")
         if this.winIconFile != "" && c.hasLib("libgdk_pixbuf-2.0.so.0") {
-            pb = dGdkPixbufFromFileScale(this.winIconFile, 18, 18, 1, c.null())
+            pb = dGdkPixbufFromFileScale(this.winIconFile, 18, 18, 1, Ptr.null())
             if !pb.isNull() {
                 icImg = dGtkImageFromPixbuf(pb)
                 dGtkMarginStart(icImg, 4)
@@ -662,7 +662,7 @@ class NativeDesktopManager {
         dGtkStyleAddClass(dGtkStyleCtx(search), "up-search")
         dGtkBoxPackStart(sidebar, search, 0, 0, 0)
 
-        listScroll = dGtkScrolledNew(c.null(), c.null())
+        listScroll = dGtkScrolledNew(Ptr.null(), Ptr.null())
         dGtkScrolledPolicy(listScroll, 2, 1)
         listbox = dGtkListBoxNew()
         for i in range(len(this.items)) {
@@ -698,7 +698,7 @@ class NativeDesktopManager {
         dGtkBoxPackEnd(edBar, saveBtn, 0, 0, 0)
         dGtkBoxPackStart(right, edBar, 0, 0, 0)
 
-        edScroll = dGtkScrolledNew(c.null(), c.null())
+        edScroll = dGtkScrolledNew(Ptr.null(), Ptr.null())
         dGtkScrolledPolicy(edScroll, 1, 1)
         tv = dGtkTextViewNew()
         dGtkTextViewWrap(tv, 2)
@@ -727,9 +727,9 @@ class NativeDesktopManager {
         dGtkContainerAdd(win, rootBox)
 
         cbCtx = DeskCbContext(this, tbuf, docLbl, slbl)
-        dGSignalConnect(listbox, "row-selected", c.fnPtr(deskOnRowSelected), c.handleOf(cbCtx), c.null(), 0)
+        dGSignalConnect(listbox, "row-selected", c.fnPtr(deskOnRowSelected), c.handleOf(cbCtx), Ptr.null(), 0)
         if capturePng == "" {
-            dGSignalConnect(win, "destroy", c.fnPtr(deskOnDestroy), c.null(), c.null(), 0)
+            dGSignalConnect(win, "destroy", c.fnPtr(deskOnDestroy), Ptr.null(), Ptr.null(), 0)
         }
         if activeIdx >= 0 && activeIdx < len(this.items) {
             row = dGtkListBoxRowAt(listbox, activeIdx)
@@ -764,7 +764,7 @@ class NativeDesktopManager {
 
     func desktopBenchX11(frames: int) -> int {
         if !c.hasLib("libX11.so.6") || !c.hasLib("libcairo.so.2") { return -1 }
-        dpy = dXOpenDisplay(c.null())
+        dpy = dXOpenDisplay(Ptr.null())
         if dpy.isNull() { return -1 }
 
         w = 800
@@ -785,7 +785,7 @@ class NativeDesktopManager {
         dXSync(dpy, 0)
 
         pm = dXCreatePixmap(dpy, win, w, h, depth)
-        gc = dXCreateGC(dpy, win, 0, c.null())
+        gc = dXCreateGC(dpy, win, 0, Ptr.null())
         surf = dCairoXlibSurfCreate(dpy, pm, vis, w, h)
         cr = dCairoCreate(surf)
 

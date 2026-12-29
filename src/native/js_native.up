@@ -40,7 +40,7 @@ class NativeJsManager {
 
     func init() {
         this.ctxs = List<Ptr>()
-        this.ctxs.push(c.null())
+        this.ctxs.push(Ptr.null())
         if platformCurrentOs() == "windows" {
             this.available = false
         } else {
@@ -55,7 +55,7 @@ class NativeJsManager {
 
     func create() -> int {
         if !this.available { return -1 }
-        ctx = jscGlobalContextCreate(c.null())
+        ctx = jscGlobalContextCreate(Ptr.null())
         if ctx.isNull() { return -2 }
         for i in range(1, len(this.ctxs)) {
             if this.ctxs[i].isNull() {
@@ -82,14 +82,14 @@ class NativeJsManager {
             return "{\"__error\":\"failed to allocate js script string\"}"
         }
         excBox = c.alloc(8)
-        excBox.writePtr(0, c.null())
-        res = jscEvaluateScript(ctx, jscode, c.null(), c.null(), 1, excBox.ptr())
+        excBox.writePtr(0, Ptr.null())
+        res = jscEvaluateScript(ctx, jscode, Ptr.null(), Ptr.null(), 1, excBox.ptr())
         jscStrRelease(jscode)
 
         exc = excBox.readPtr(0)
         if !exc.isNull() {
             strExcBox = c.alloc(8)
-            strExcBox.writePtr(0, c.null())
+            strExcBox.writePtr(0, Ptr.null())
             es = jscValToStrCopy(ctx, exc, strExcBox.ptr())
             if es.isNull() {
                 return "{\"__error\":\"js exception\"}"
@@ -107,7 +107,7 @@ class NativeJsManager {
         }
         if res.isNull() { return "" }
         resExcBox = c.alloc(8)
-        resExcBox.writePtr(0, c.null())
+        resExcBox.writePtr(0, Ptr.null())
         rs = jscValToStrCopy(ctx, res, resExcBox.ptr())
         if rs.isNull() {
             return ""
@@ -127,7 +127,7 @@ class NativeJsManager {
             return -1
         }
         jscGlobalContextRelease(this.ctxs[ctxId])
-        this.ctxs[ctxId] = c.null()
+        this.ctxs[ctxId] = Ptr.null()
         return 0
     }
 
@@ -135,7 +135,7 @@ class NativeJsManager {
         for i in range(1, len(this.ctxs)) {
             if !this.ctxs[i].isNull() {
                 jscGlobalContextRelease(this.ctxs[i])
-                this.ctxs[i] = c.null()
+                this.ctxs[i] = Ptr.null()
             }
         }
     }

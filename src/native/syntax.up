@@ -210,10 +210,10 @@ func plainLangDef() -> LangDef {
 func langForPath(langs: List<LangDef>, filePath: str) -> LangDef {
     if filePath == "" { return plainLangDef() }
     base = path.base(filePath).toLower()
-    dot = base.lastIndexOf(".")
+    ext = path.ext(base)
     pat = ""
-    if dot >= 0 && dot + 1 < len(base) {
-        pat = "|" + base.readN(dot + 1, len(base) - dot - 1).toStr() + "|"
+    if len(ext) > 1 {
+        pat = "|" + ext.readN(1, len(ext) - 1).toStr() + "|"
     } else if base == "makefile" || base == "gnumakefile" {
         pat = "|makefile|"
     } else if base.startsWith("dockerfile") {
