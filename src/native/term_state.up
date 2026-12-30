@@ -441,7 +441,7 @@ class TermAppState {
         for i in range(len(this.cmdHistory)) {
             h = this.cmdHistory[i]
             if len(h) > len(prefix) && h.startsWith(prefix) {
-                return h.readN(len(prefix), len(h) - len(prefix)).toStr()
+                return h.stripPrefix(prefix)
             }
         }
         return ""

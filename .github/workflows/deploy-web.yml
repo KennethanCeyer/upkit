@@ -24,7 +24,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
           cache: "npm"
           cache-dependency-path: "website/package-lock.json"
 
@@ -35,7 +35,7 @@ jobs:
       - name: Install uptrans compiler
         run: |
           mkdir -p "$HOME/.local/bin"
-          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.14/uptrans-linux-x86_64" \
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.16/uptrans-linux-x86_64" \
             -o "$HOME/.local/bin/uptrans"
           chmod +x "$HOME/.local/bin/uptrans"
           echo "UPTRANS_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"

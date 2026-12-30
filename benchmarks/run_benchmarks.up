@@ -65,15 +65,15 @@ func treeRssKb(rootPid: int) -> int {
         rssOf[pid] = rssKb
     }
 
-    inTree = Map<int, int>()
-    inTree[rootPid] = 1
+    inTree = Set<int>()
+    inTree.add(rootPid)
     changed = true
     while changed {
         changed = false
         for i in range(len(pids)) {
             p = pids[i]
             if !inTree.has(p) && ppidOf.has(p) && inTree.has(ppidOf[p]) {
-                inTree[p] = 1
+                inTree.add(p)
                 changed = true
             }
         }
@@ -351,8 +351,8 @@ func main() {
 
     pyStage = stageDir + "/py_apps"
     file.mkdirAll(pyStage)
-    mustExec("cp -f '" + benchDir + "/apps/tkinter_py/main.py' '" + pyStage + "/tkinter_main.py'")
-    mustExec("cp -f '" + benchDir + "/apps/pyqt6_py/main.py' '" + pyStage + "/pyqt6_main.py'")
+    _ = file.copy(benchDir + "/apps/tkinter_py/main.py", pyStage + "/tkinter_main.py")
+    _ = file.copy(benchDir + "/apps/pyqt6_py/main.py", pyStage + "/pyqt6_main.py")
 
     keys = ["upkit", "gtk3_c", "tkinter_py", "pyqt6_py", "avalonia_cs", "webkit2gtk_c", "electron"]
     labels = ["upkit", "GTK3 (C)", "Tkinter", "PyQt6", "Avalonia", "WebKit2GTK", "Electron"]

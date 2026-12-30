@@ -48,7 +48,7 @@ export func CodeBlock({ code, title, lang, runnable, output, onRun, onExecute, a
                     ok: false,
                     output: "",
                     error: "Execution returned no result",
-                    engine: "up 0.5.14",
+                    engine: "up 0.5.16",
                     elapsedMs: elapsedFallback
                 }
             }
@@ -58,7 +58,7 @@ export func CodeBlock({ code, title, lang, runnable, output, onRun, onExecute, a
                 ok: false,
                 output: "",
                 error: err && err.message ? err.message : String(err),
-                engine: "up 0.5.14",
+                engine: "up 0.5.16",
                 elapsedMs: elapsedErr
             }
         }
@@ -112,7 +112,7 @@ export func CodeBlock({ code, title, lang, runnable, output, onRun, onExecute, a
                 <div className="code-output-meta">
                     <i className={runResult.ok ? "ri-terminal-line" : "ri-error-warning-line"} aria-hidden="true" />
                     <span>{runResult.ok ? "Output" : "Error"}</span>
-                    <span className="code-output-time tnum">{(runResult.engine || "up 0.5.14") + " | " + runResult.elapsedMs + " ms"}</span>
+                    <span className="code-output-time tnum">{(runResult.engine || "up 0.5.16") + " | " + runResult.elapsedMs + " ms"}</span>
                 </div>
                 <div className="code-actions">
                     {openAction && <button type="button" className="code-action-btn" onClick={() => openAction(code)} aria-label={"Open snippet in " + openLabel}>
@@ -135,7 +135,7 @@ export func CodeBlock({ code, title, lang, runnable, output, onRun, onExecute, a
                 <div className="code-output-meta">
                     <i className="ri-check-double-line" aria-hidden="true" />
                     <span>Output</span>
-                    <span className="code-output-time tnum">verified with up 0.5.14</span>
+                    <span className="code-output-time tnum">verified with up 0.5.16</span>
                 </div>
                 {runnable && <div className="code-actions">
                     <button type="button" className="code-action-btn" onClick={handleRun} disabled={running} aria-label="Run code snippet" data-ga-event="code_run" data-ga-site="upkit" data-ga-surface={surface}>

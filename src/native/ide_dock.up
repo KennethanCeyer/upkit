@@ -6,7 +6,7 @@ import LangDef, buildLangRegistry from native.syntax
 import hasRemixIcon from native.remix_icons
 import ideDetectViewerKind, ideViewerIconName from native.ide_viewers
 
-# === Flat Monochrome Design Tokens (design-style + wrapup v0.2.24 canonical radii) ===
+# === Flat Monochrome Design Tokens (design-style + wrapup v0.2.26 canonical radii) ===
 
 class IdeThemeTokens {
     mode: str

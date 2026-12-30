@@ -277,8 +277,7 @@ func ytReadCachedTitle(vid: str) -> str {
     if vid == "" { return "" }
     tp = ytTitlePathFor(vid)
     if !winPathExists(tp) { return "" }
-    raw = ""
-    try { raw = file.readAll(tp).trim() } catch { raw = "" }
+    raw = file.tryReadAll(tp).trim()
     if len(raw) > 84 { raw = raw.readN(0, 81).toStr() + "..." }
     return raw
 }

@@ -7,11 +7,11 @@ jobs:
   capture-win:
     runs-on: windows-latest
     env:
-      UP_VERSION: "0.5.14"
+      UP_VERSION: "0.5.16"
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install standalone up v0.5.14
+      - name: Install standalone up v0.5.16
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -52,7 +52,7 @@ jobs:
           "
 
       - name: Upload Windows captures artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: win-docs-captures
           path: website/public/images/captures/win_*.webp
